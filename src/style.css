@@ -706,7 +706,8 @@ tr.result.fail td:last-child { color: #8a1c1c; }
 .net.tool-select .dev { cursor: pointer; }
 .net.tool-cable .dev { cursor: crosshair; }
 .net.tool-cable .dev:hover .halo { fill: rgba(31, 111, 235, .12); stroke: var(--accent); stroke-dasharray: 4 3; }
-.net.tool-pdu .dev { cursor: copy; }
+/* Paket-Werkzeug: Cursor ist ein kleiner Umschlag */
+.net.tool-pdu, .net.tool-pdu .dev { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='20' viewBox='0 0 26 20'><rect x='1.5' y='1.5' width='23' height='16' rx='2' fill='%23db2777' stroke='white' stroke-width='1.5'/><path d='M2 2.5 L13 10.5 L24 2.5' fill='none' stroke='white' stroke-width='1.5' stroke-linejoin='round'/></svg>") 13 10, copy; }
 .net.tool-pdu .dev:hover .halo { fill: rgba(219, 39, 119, .10); stroke: #db2777; stroke-dasharray: 4 3; }
 .net.tool-place { cursor: copy; }
 .net.tool-place .dev { cursor: not-allowed; }
