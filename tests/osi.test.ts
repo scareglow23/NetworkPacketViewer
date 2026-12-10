@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { specToTopology, type NetworkSpec } from '../src/model/spec';
 import { Engine, type LogEntry } from '../src/sim/engine';
 import type { HostDevice } from '../src/sim/devices/host';
-import { encapsulation, hopChanges, inbound, previousHop, segmentsAfter } from '../src/ui/osi';
+import { encapsulation, hopChanges, inbound, isResponse, previousHop, segmentsAfter } from '../src/ui/osi';
 
 const net: NetworkSpec = {
   devices: [
@@ -139,5 +139,23 @@ describe('Entkapselung', () => {
     const e = find('R1', 'B');
     const steps = inbound(topo, engine, { ...e.frame!, dst: '00:11:22:33:44:55' }, { device: id('B'), port: 0 });
     expect(steps[steps.length - 1]).toMatchObject({ layer: 2, verdict: 'drop' });
+  });
+});
+
+describe('Antwort erkennen (In/Out am Endgerät)', () => {
+  it('Echo-Antwort gehört zur Echo-Anfrage, ARP-Antwort zur ARP-Anfrage', () => {
+    const { engine, find, id } = run('192.168.2.10');
+    const req = find('R1', 'B');
+    const rep = find('B', 'R1', 'echo-reply');
+    expect(isResponse(req.frame!, rep.frame!)).toBe(true);
+    expect(isResponse(rep.frame!, req.frame!)).toBe(false);
+    const arp = (op: string, from: string) =>
+      engine.log.find((e) => e.frame?.payload.kind === 'ARP' && e.frame.payload.op === op && e.link?.from.device === id(from))!;
+    expect(isResponse(arp('request', 'R1').frame!, arp('reply', 'B').frame!)).toBe(true);
+  });
+
+  it('weitergeleitetes Paket ist keine Antwort', () => {
+    const { find } = run('192.168.2.10');
+    expect(isResponse(find('SW1', 'R1').frame!, find('R1', 'B').frame!)).toBe(false);
   });
 });

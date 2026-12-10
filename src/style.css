@@ -461,6 +461,28 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-bott
 .encap-empty { border: 1px dashed #dde3ea; border-radius: 3px; min-height: 30px; display: flex; align-items: center; padding: 0 8px; font-size: 11px; font-style: italic; color: #9aa5b1; }
 .encap-progress { margin-left: auto; align-self: center; font-size: 12px; }
 .flow-head { margin: 12px 0 6px; font-size: 14px; }
+
+/* In/Out nebeneinander (U-Form) */
+.pdu-pop.wide { min-width: min(1120px, calc(100vw - 8px)); }
+.inout-grid { display: grid; gap: 4px 2px; align-items: stretch; overflow-x: auto; padding-bottom: 4px; }
+.inout-grid .encap-seg-detail { max-width: 150px; }
+.inout-head { padding: 4px 6px; font-size: 13px; border-bottom: 2px solid #dde3ea; opacity: 0.6; }
+.inout-head.active { opacity: 1; border-bottom-color: var(--accent); }
+.inout-head.mid { text-align: center; opacity: 1; color: #6b7785; }
+.inout-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 4px;
+  margin: 0 6px;
+  border-top: 3px solid var(--lc);
+  background: var(--lb);
+  border-radius: 3px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.inout-label b { color: var(--lc); }
 .flow-head .muted { font-weight: 400; }
 @keyframes encap-in {
   from { opacity: 0; transform: translateY(-6px); }

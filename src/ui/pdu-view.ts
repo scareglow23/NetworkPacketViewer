@@ -5,7 +5,7 @@ import type { Endpoint } from '../sim/engine';
 import type { Frame, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
 import { isNdp, shortBridge, summarize } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
-import { encapsulation, hopChanges, inbound, LAYER_NAMES, previousHop, samePacket, segmentsAfter, type InStep, type SenderRole } from './osi';
+import { encapsulation, hopChanges, inbound, isResponse, LAYER_NAMES, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
 import { L3Device } from '../sim/l3';
 import { DEVICE_LABELS } from '../model/topology';
 
@@ -311,6 +311,8 @@ interface OutPart {
   role: SenderRole;
   /** Ausgangsports (bei geflutetem Frame mehrere) */
   ports: string[];
+  /** Out ist die Antwort des Geräts (nicht das weitergeleitete Paket) */
+  reply?: boolean;
 }
 
 /** Ablauf im OSI-Reiter: nur raus (Absender), nur rein (Ziel / verworfen) oder rein + raus (Zwischengerät) */
@@ -446,31 +448,33 @@ export class PduWindow {
   }
 
   /** Den weitergeleiteten Frame suchen, der das Gerät nach dem Empfang wieder verlassen hat (oder gleich verlässt) */
-  private outgoing(device: string, inFrame: Frame, arrivedAt: number): OutPart | null {
+  private outgoing(device: string, inFrame: Frame, arrivedAt: number, reply = false): OutPart | null {
+    const match = (x: Frame) => (reply ? isResponse(inFrame, x) : samePacket(inFrame, x));
     const e = this.app.engine;
     type Cand = { frame: Frame; port: number; sentAt: number };
     const cands: Cand[] = [];
     for (const x of e.log) {
-      if (x.frame && x.link && x.link.from.device === device && x.time - 1 >= arrivedAt && samePacket(inFrame, x.frame)) {
+      if (x.frame && x.link && x.link.from.device === device && x.time - 1 >= arrivedAt && match(x.frame)) {
         cands.push({ frame: x.frame, port: x.link.from.port, sentAt: x.time - 1 });
       }
     }
     for (const d of e.inFlight()) {
-      if (d.from.device === device && d.sentAt >= arrivedAt && samePacket(inFrame, d.frame)) cands.push({ frame: d.frame, port: d.from.port, sentAt: d.sentAt });
+      if (d.from.device === device && d.sentAt >= arrivedAt && match(d.frame)) cands.push({ frame: d.frame, port: d.from.port, sentAt: d.sentAt });
     }
     const dev = e.device(device);
     if (!cands.length && dev instanceof L3Device) {
       for (const w of dev.waiting()) {
         const frame: Frame = { src: dev.cfg.ports[w.port]?.mac ?? '?', dst: '(noch unbekannt – ARP läuft)', payload: w.packet };
-        if (samePacket(inFrame, frame)) cands.push({ frame, port: w.port, sentAt: Infinity });
+        if (match(frame)) cands.push({ frame, port: w.port, sentAt: Infinity });
       }
     }
     if (!cands.length) return null;
     const first = Math.min(...cands.map((c) => c.sentAt));
     const now = cands.filter((c) => c.sentAt === first);
     const cfg = this.app.topo.devices.find((d) => d.id === device);
-    const role: SenderRole = cfg?.type === 'switch' ? 'switch' : 'router';
+    const role: SenderRole = reply ? 'origin' : cfg?.type === 'switch' ? 'switch' : 'router';
     return {
+      reply,
       frame: now[0].frame,
       steps: encapsulation(now[0].frame, role),
       role,
@@ -486,6 +490,10 @@ export class PduWindow {
       if (inp.final?.verdict === 'forward') {
         return { kind: 'through', device, in: inp, out: this.outgoing(device, info.frame, (info.sentAt ?? 0) + 1) };
       }
+      if (inp.final?.verdict === 'deliver') {
+        const answer = this.outgoing(device, info.frame, (info.sentAt ?? 0) + 1, true);
+        if (answer) return { kind: 'through', device, in: inp, out: answer };
+      }
       return { kind: 'decap', device, in: inp };
     }
     const device = info.link?.from.device ?? info.sender ?? '';
@@ -499,6 +507,15 @@ export class PduWindow {
     };
     if (role !== 'origin' && prev?.frame && prev.link) {
       return { kind: 'through', device, in: this.inPart(prev.frame, prev.link), out };
+    }
+    // Antwort auf ein empfangenes Paket? Dann In (die Anfrage) + Out (diese Antwort)
+    if (info.link && info.sentAt !== undefined) {
+      const log = this.app.engine.log;
+      for (let i = log.length - 1; i >= 0; i--) {
+        const e = log[i];
+        if (!e.frame || !e.link || e.link.to.device !== device || e.time > info.sentAt) continue;
+        if (isResponse(e.frame, info.frame)) return { kind: 'through', device, in: this.inPart(e.frame, e.link), out: { ...out, reply: true } };
+      }
     }
     return { kind: 'encap', device, out };
   }
@@ -530,7 +547,7 @@ export class PduWindow {
     this.titleEl.textContent = `PDU – ${info.title}`;
     const prev = this.prevHop(info);
     const flow = this.flow(info);
-    const osiLabel = !flow ? null : flow.kind === 'encap' ? 'OSI: Kapselung' : flow.kind === 'decap' ? 'OSI: Entkapselung' : 'OSI: rein & raus';
+    const osiLabel = !flow ? null : flow.kind === 'encap' ? 'OSI: Kapselung' : flow.kind === 'decap' ? 'OSI: Entkapselung' : 'OSI: In/Out';
     const tabs: [PduTab, string][] = [
       ['headers', 'Header & Inhalt'],
       ...(osiLabel ? ([['osi', osiLabel]] as [PduTab, string][]) : []),
@@ -556,6 +573,13 @@ export class PduWindow {
     const content =
       this.tab === 'headers' ? this.renderHeaders(info.frame) : this.tab === 'osi' && flow ? this.renderFlow(flow) : this.renderHop(info, prev);
     this.body.replaceChildren(...content.filter((x): x is HTMLElement => x !== null));
+    // In/Out nebeneinander braucht Platz: Popup breiter machen
+    const wide = this.tab === 'osi' && flow?.kind === 'through' && !!flow.out;
+    if (this.pop.classList.toggle('wide', wide) !== this.pop.classList.contains('was-wide')) {
+      this.pop.classList.toggle('was-wide', wide);
+      const r = this.pop.getBoundingClientRect();
+      this.place(r.left, r.top); // nach dem Verbreitern im sichtbaren Bereich halten
+    }
   }
 
   private renderHeaders(f: Frame): HTMLElement[] {
@@ -637,25 +661,84 @@ export class PduWindow {
         return;
       }
       const m = mark(i);
-      for (const sg of segmentsAfter(steps, i)) {
-        // 'wird geprüft': nur der gelesene Header (erster Teil) und ggf. die Prüfsumme
-        const own = st.add.includes(sg) && !sg.kept && (m !== 'inspect' || sg === st.add[0] || !!sg.trailer);
-        grid.append(
-          h(
-            'div',
-            { class: `encap-seg l${sg.layer}${own && m ? ` ${m}` : ''}${sg.kept ? ' kept' : ''}`, style: `grid-row: ${row}; grid-column: ${order.indexOf(sg) + 2}`, title: sg.detail },
-            h('span', { class: 'encap-seg-label' }, sg.label),
-            h('span', { class: 'encap-seg-detail' }, sg.detail),
-            own && m && m !== 'new' ? h('span', { class: 'encap-seg-action' }, MARK_TEXT[m]) : null,
-          ),
-        );
+      for (const sg of segmentsAfter(steps, i)) grid.append(this.segCell(sg, st, m, `grid-row: ${row}; grid-column: ${order.indexOf(sg) + 2}`));
+    });
+    return grid;
+  }
+
+  /** Ein Teil (Header, Daten, FCS) als Block */
+  private segCell(sg: Segment, st: Steps[number], m: SegMark, style: string): HTMLElement {
+    // 'wird geprüft': nur der gelesene Header (erster Teil) und ggf. die Prüfsumme
+    const own = st.add.includes(sg) && !sg.kept && (m !== 'inspect' || sg === st.add[0] || !!sg.trailer);
+    return h(
+      'div',
+      { class: `encap-seg l${sg.layer}${own && m ? ` ${m}` : ''}${sg.kept ? ' kept' : ''}`, style, title: `${sg.label}: ${sg.detail}` },
+      h('span', { class: 'encap-seg-label' }, sg.label),
+      h('span', { class: 'encap-seg-detail' }, sg.detail),
+      own && m && m !== 'new' ? h('span', { class: 'encap-seg-action' }, MARK_TEXT[m]) : null,
+    );
+  }
+
+  /**
+   * In und Out nebeneinander (U-Form): links In von unten nach oben, Mitte die Schichten, rechts Out von oben nach unten.
+   * Die Zeilen sind nach Schichten ausgerichtet.
+   */
+  private inOutGrid(p: InPart, o: OutPart, shown: number, inActive: boolean, inHead: [string, string], outHead: [string, string]): HTMLElement {
+    const inSteps = p.stages.length;
+    const nShownIn = Math.min(shown, inSteps);
+    const nShownOut = Math.max(0, shown - inSteps);
+    const inVisible = new Set(p.stages.slice(0, nShownIn).map((s) => s.i));
+    const inCurrent = nShownIn > 0 ? p.stages[nShownIn - 1].i : -1;
+    const inDone = nShownIn >= inSteps;
+    const verdict = p.final?.verdict ?? 'deliver';
+    const inOrder = segmentsAfter(p.steps, p.steps.length - 1);
+    const outOrder = segmentsAfter(o.steps, o.steps.length - 1);
+    const nIn = Math.max(1, inOrder.length);
+    const nOut = Math.max(1, outOrder.length);
+    const mid = nIn + 1;
+    const layers = [...new Set([...p.steps.map((s) => s.layer), ...o.steps.map((s) => s.layer)])].sort((a, b) => b - a);
+    const grid = h('div', { class: 'inout-grid', style: `grid-template-columns: repeat(${nIn}, auto) 112px repeat(${nOut}, auto)` });
+    grid.append(
+      h('div', { class: `inout-head${inActive ? ' active' : ''}`, style: `grid-row: 1; grid-column: 1 / span ${nIn}` }, h('b', {}, inHead[0]), h('span', { class: 'muted' }, ` – ${inHead[1]}`)),
+      h('div', { class: 'inout-head mid', style: `grid-row: 1; grid-column: ${mid}` }, 'Schicht'),
+      h('div', { class: `inout-head${inActive ? '' : ' active'}`, style: `grid-row: 1; grid-column: ${mid + 1} / span ${nOut}` }, h('b', {}, outHead[0]), h('span', { class: 'muted' }, ` – ${outHead[1]}`)),
+    );
+    const bits = '1010 … 1011 | 0110 1001 0011 …';
+    layers.forEach((layer, r) => {
+      const row = r + 2;
+      grid.append(h('div', { class: `inout-label l${layer}`, style: `grid-row: ${row}; grid-column: ${mid}` }, h('b', {}, String(layer)), ` ${LAYER_NAMES[layer]}`));
+      // In (links)
+      const ii = p.steps.findIndex((s) => s.layer === layer);
+      if (ii >= 0) {
+        const span = `grid-row: ${row}; grid-column: 1 / span ${nIn}`;
+        if (!inVisible.has(ii)) {
+          grid.append(h('div', { class: 'encap-empty', style: span }, inDone && layer > p.stop ? 'bleibt eingepackt' : ''));
+        } else if (layer === 1) {
+          grid.append(h('div', { class: 'encap-seg l1 bits', style: span }, bits));
+        } else {
+          const m: SegMark = !inActive || ii !== inCurrent ? '' : layer < p.stop ? 'strip' : verdict === 'deliver' ? 'use' : 'inspect';
+          for (const sg of segmentsAfter(p.steps, ii)) grid.append(this.segCell(sg, p.steps[ii], m, `grid-row: ${row}; grid-column: ${inOrder.indexOf(sg) + 1}`));
+        }
+      }
+      // Out (rechts)
+      const oi = o.steps.findIndex((s) => s.layer === layer);
+      if (oi >= 0) {
+        const span = `grid-row: ${row}; grid-column: ${mid + 1} / span ${nOut}`;
+        if (oi >= nShownOut) {
+          grid.append(h('div', { class: 'encap-empty', style: span }));
+        } else if (layer === 1) {
+          grid.append(h('div', { class: 'encap-seg l1 bits', style: span }, bits));
+        } else {
+          const m: SegMark = !inActive && oi === nShownOut - 1 ? 'new' : '';
+          for (const sg of segmentsAfter(o.steps, oi)) grid.append(this.segCell(sg, o.steps[oi], m, `grid-row: ${row}; grid-column: ${mid + 1 + outOrder.indexOf(sg)}`));
+        }
       }
     });
     return grid;
   }
 
   /** Rein: von unten nach oben bis zur Entscheidung; n = Anzahl aufgedeckter Stufen */
-  private renderIn(p: InPart, n: number): { grid: HTMLElement; note: HTMLElement | null } {
+  private renderIn(p: InPart, n: number, active = true): { grid: HTMLElement; note: HTMLElement | null } {
     const shown = Math.min(n, p.stages.length);
     const visibleIdx = new Set(p.stages.slice(0, shown).map((s) => s.i));
     const currentIdx = shown > 0 ? p.stages[shown - 1].i : -1;
@@ -664,7 +747,7 @@ export class PduWindow {
     const grid = this.staircase(
       p.steps,
       (i) => visibleIdx.has(i),
-      (i) => (i !== currentIdx ? '' : p.steps[i].layer < p.stop ? 'strip' : verdict === 'deliver' ? 'use' : 'inspect'),
+      (i) => (!active || i !== currentIdx ? '' : p.steps[i].layer < p.stop ? 'strip' : verdict === 'deliver' ? 'use' : 'inspect'),
       (i) => (done && p.steps[i].layer > p.stop ? 'sealed' : ''),
     );
     const note =
@@ -725,25 +808,41 @@ export class PduWindow {
       return out;
     }
 
-    // Zwischengerät: rein (auspacken bis zur Entscheidung) und raus (wieder einpacken)
+    // In/Out: Zwischengerät (auspacken bis zur Entscheidung, wieder einpacken) oder Endgerät (Anfrage rein, Antwort raus)
     const p = f.in!;
     const inSteps = p.stages.length;
     const inPort = this.portName(p.link.to.device, p.link.to.port);
+    const isReply = !!f.out?.reply;
+    const inActive = shown <= inSteps;
     out.push(
-      h('p', {}, `${who} leitet weiter: Beim Hereinkommen wird bis Schicht ${p.stop} ausgepackt, für den Ausgang wird von dort wieder eingepackt.`),
+      h(
+        'p',
+        {},
+        isReply
+          ? `${who} bekommt eine Anfrage und antwortet: In = die Anfrage wird bis Schicht ${p.stop} ausgepackt und verarbeitet, Out = die Antwort wird neu erzeugt und eingepackt.`
+          : `${who} leitet weiter: Beim Hereinkommen wird bis Schicht ${p.stop} ausgepackt, für den Ausgang wird von dort wieder eingepackt.`,
+      ),
       this.controls(total),
-      h('h3', { class: 'flow-head' }, `⬆ Rein über ${inPort}`, h('span', { class: 'muted' }, ` – auspacken bis Schicht ${p.stop}`)),
     );
-    const rin = this.renderIn(p, shown);
-    out.push(rin.grid);
-    if (shown <= inSteps) out.push(rin.note ?? h('div', { class: 'encap-note l1' }, 'Klicke auf „Schritt ▶“: Die Bits kommen am Port an.'));
     if (f.out) {
-      out.push(h('h3', { class: 'flow-head' }, `⬇ Raus über ${f.out.ports.join(', ')}`, h('span', { class: 'muted' }, f.out.ports.length > 1 ? ' – geflutet, an jedem Port derselbe Frame' : ' – wieder einpacken')));
-      const rout = this.renderOut(f.out, Math.max(0, shown - inSteps));
-      out.push(rout.grid);
-      if (shown > inSteps) out.push(rout.note);
-      if (done) out.push(h('div', { class: 'verdict forward' }, `Weitergeleitet: rein über ${inPort}, raus über ${f.out.ports.join(', ')}.`));
+      const outPorts = f.out.ports.join(', ');
+      const outSub = isReply ? 'Antwort erzeugen und einpacken' : f.out.ports.length > 1 ? 'geflutet, an jedem Port derselbe Frame' : 'wieder einpacken';
+      out.push(
+        this.inOutGrid(p, f.out, shown, inActive, [`⬆ In über ${inPort}`, isReply ? 'Anfrage auspacken' : `auspacken bis Schicht ${p.stop}`], [`⬇ Out über ${outPorts}`, outSub]),
+      );
+      const note = inActive ? this.renderIn(p, shown).note : this.renderOut(f.out, shown - inSteps).note;
+      out.push(note ?? h('div', { class: 'encap-note l1' }, 'Klicke auf „Schritt ▶“: Die Bits kommen am Port an.'));
+      if (done) {
+        out.push(
+          isReply
+            ? h('div', { class: 'verdict deliver' }, `Angekommen und beantwortet: ${summarize(f.out.frame)} geht über ${outPorts} zurück.`)
+            : h('div', { class: 'verdict forward' }, `Weitergeleitet: In über ${inPort}, Out über ${outPorts}.`),
+        );
+      }
     } else {
+      out.push(h('h3', { class: 'flow-head' }, `⬆ In über ${inPort}`, h('span', { class: 'muted' }, ` – auspacken bis Schicht ${p.stop}`)));
+      const rin = this.renderIn(p, shown);
+      out.push(rin.grid, rin.note);
       out.push(h('p', { class: 'muted' }, 'Der weitergeleitete Frame ist noch nicht unterwegs (z. B. weil das Gerät erst per ARP die MAC-Adresse des nächsten Hops ermittelt). Simulation weiterlaufen lassen.'));
       if (done) out.push(this.verdictBox(p));
     }

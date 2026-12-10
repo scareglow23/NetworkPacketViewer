@@ -342,6 +342,48 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
 // ---------- Vorheriger Hop: Was hat sich am Zwischengerät geändert? ----------
 
 /** Gehören zwei Frames zum selben (weitergeleiteten) Paket? */
+/** Ist `res` die Antwort eines Geräts auf das empfangene `req`? (ping, ARP, NDP, DNS, DHCP, DHCPv6, TCP/HTTP) */
+export function isResponse(req: Frame, res: Frame): boolean {
+  const q = req.payload;
+  const r = res.payload;
+  if (q.kind === 'ARP' && r.kind === 'ARP') return q.op === 'request' && r.op === 'reply' && r.senderIp === q.targetIp && r.targetIp === q.senderIp;
+  if ((q.kind !== 'IPv4' || r.kind !== 'IPv4') && (q.kind !== 'IPv6' || r.kind !== 'IPv6')) return false;
+  const a = q.payload;
+  const b = r.payload;
+  const same = (s: string, t: string) => (q.kind === 'IPv6' ? eq6(s, t) : s === t);
+  if ((a.kind === 'ICMP' && b.kind === 'ICMP') || (a.kind === 'ICMPv6' && b.kind === 'ICMPv6')) {
+    if (a.type === 'echo-request') return b.type === 'echo-reply' && a.id === b.id && a.seq === b.seq && same(r.dst, q.src);
+    if (a.kind === 'ICMPv6' && b.kind === 'ICMPv6') {
+      if (a.type === 'ns') return b.type === 'na' && !!a.target && b.target === a.target;
+      if (a.type === 'rs') return b.type === 'ra';
+    }
+    return false;
+  }
+  if (a.kind === 'UDP' && b.kind === 'UDP') {
+    const m = a.payload;
+    const n = b.payload;
+    if (m.kind === 'DNS' && n.kind === 'DNS') return !m.response && n.response && m.id === n.id && m.name === n.name;
+    if (m.kind === 'DHCP' && n.kind === 'DHCP') {
+      const next: Record<string, string> = { DISCOVER: 'OFFER', REQUEST: 'ACK' };
+      return m.xid === n.xid && next[m.op] === n.op;
+    }
+    if (m.kind === 'DHCPv6' && n.kind === 'DHCPv6') {
+      const next: Record<string, string> = { SOLICIT: 'ADVERTISE', REQUEST: 'REPLY', 'INFORMATION-REQUEST': 'REPLY' };
+      return m.xid === n.xid && next[m.op] === n.op;
+    }
+    return false;
+  }
+  if (a.kind === 'TCP' && b.kind === 'TCP') {
+    // Antwortsegment: Ports und Adressen vertauscht, bestätigt das empfangene Segment
+    if (a.srcPort !== b.dstPort || a.dstPort !== b.srcPort || !same(q.src, r.dst) || !same(q.dst, r.src)) return false;
+    if (a.flags.includes('SYN') && !a.flags.includes('ACK')) return b.flags.includes('SYN') && b.flags.includes('ACK');
+    if (a.http?.method) return !!b.http?.status;
+    if (a.flags.includes('SYN') && a.flags.includes('ACK')) return !b.flags.includes('SYN') && b.ack === a.seq + 1;
+    return false;
+  }
+  return false;
+}
+
 export function samePacket(a: Frame, b: Frame): boolean {
   const x = a.payload;
   const y = b.payload;
