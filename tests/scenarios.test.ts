@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createExample } from '../src/model/example';
+import { createExample, createStarter } from '../src/model/example';
 import { Engine } from '../src/sim/engine';
 import { HostDevice } from '../src/sim/devices/host';
 import { SwitchDevice } from '../src/sim/devices/switch';
@@ -94,6 +94,22 @@ describe('Ethernet / ARP / IP', () => {
     host('PC0').cfg.gateway = '';
     const r = run(engine, (p, d) => host('PC0').ping('8.8.8.8', p, d, 1));
     expect(r.lines.some((l) => l.includes('Keine Route'))).toBe(true);
+  });
+});
+
+describe('Startnetz', () => {
+  it('ist klein, läuft beim Öffnen nicht los und alle erreichen sich', () => {
+    const topo = createStarter();
+    expect(topo.devices.filter((d) => d.type === 'switch')).toHaveLength(1);
+    expect(topo.devices.filter((d) => d.type !== 'switch')).toHaveLength(3);
+    const engine = new Engine(topo);
+    engine.runUntilIdle();
+    expect(engine.log).toHaveLength(0); // kein DHCP, kein STP – nichts fliegt von selbst
+    const pc = engine.device(topo.devices.find((d) => d.type === 'pc')!.id) as HostDevice;
+    const lines: string[] = [];
+    pc.ping('192.168.1.12', (l) => lines.push(l), () => {}, 2);
+    engine.runUntilIdle();
+    expect(lines.filter((l) => l.includes('Bytes=')).length).toBe(2);
   });
 });
 

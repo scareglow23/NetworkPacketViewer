@@ -183,7 +183,13 @@ export class SimPanel {
     });
     if (rows.length === 0) {
       rows.push(
-        h('tr', { class: 'empty' }, h('td', { colspan: '3' }, 'Noch keine Ereignisse. Starte z. B. einen Ping in der Eingabeaufforderung eines PCs.')),
+        h('tr', { class: 'empty' }, h(
+          'td',
+          { colspan: '3' },
+          'Noch keine Ereignisse. Probier es aus: Klicke auf einen PC → Reiter „Eingabeaufforderung“ → z. B. ping 192.168.1.11. ' +
+            'Im Simulationsmodus geht es dann mit ⏭ Schritt (Leertaste) oder ▶ Abspielen weiter. ' +
+            'Schneller: Werkzeug „Paket“ (Briefumschlag) → Quelle und Ziel anklicken.',
+        )),
       );
     }
     this.logBody.replaceChildren(...rows);

@@ -53,14 +53,16 @@ export class Toolbar {
       this.toggleTaskMenu(taskBtn),
     );
 
+    const exampleBtnRef: { el: HTMLElement | null } = { el: null };
     const file = [
       iconButton(TOOL_ICONS.new, 'Neu', false, 'Neues, leeres Netzwerk', () => app.newTopology()),
       iconButton(TOOL_ICONS.open, 'Öffnen', false, 'Netzwerk aus .json-Datei laden', () => app.openFile()),
       iconButton(TOOL_ICONS.save, 'Speichern', false, 'Netzwerk als .json-Datei speichern', () => app.saveFile()),
-      iconButton(TOOL_ICONS.example, 'Beispiel', false, 'Beispielnetz laden', () => app.loadExample()),
+      iconButton(TOOL_ICONS.example, 'Beispiel', false, 'Beispielnetz laden', () => this.toggleExampleMenu(exampleBtnRef.el!)),
       iconButton(TOOL_ICONS.help, 'Hilfe', false, 'Kurzanleitung', () => app.showHelp()),
     ];
 
+    exampleBtnRef.el = file[3];
     this.el.replaceChildren(
       h('div', { class: 'brand', title: 'PacketViewer' }, 'PV'),
       ...devices,
@@ -82,28 +84,50 @@ export class Toolbar {
     // Klicks im Menü selbst oder auf den Menü-Knopf (der schaltet selbst um) nicht abfangen
     if (e && (this.menu?.contains(e.target as Node) || this.anchor?.contains(e.target as Node))) return;
     this.menu?.remove();
-    this.menu = null;
-    document.removeEventListener('pointerdown', this.closeMenu, true);
+    this.menu = null;    document.removeEventListener('pointerdown', this.closeMenu, true);
   };
 
-  private toggleTaskMenu(anchor: HTMLElement): void {
-    if (this.menu) {
-      this.closeMenu();
-      return;
-    }
-    const app = this.app;
-    const item = (label: string, onClick: () => void, title = '') =>
-      h(
-        'button',
-        {
-          title,
-          onClick: () => {
-            this.closeMenu();
-            onClick();
-          },
+  private item(label: string, onClick: () => void, title = ''): HTMLElement {
+    return h(
+      'button',
+      {
+        title,
+        onClick: () => {
+          this.closeMenu();
+          onClick();
         },
-        label,
-      );
+      },
+      label,
+    );
+  }
+
+  /** Klappt ein Menü unter dem Knopf auf (zweiter Klick schließt es wieder). */
+  private openMenu(anchor: HTMLElement, entries: HTMLElement[]): void {
+    const wasSame = this.anchor === anchor && this.menu;
+    this.closeMenu();
+    if (wasSame) return;
+    const r = anchor.getBoundingClientRect();
+    const menu = h('div', { class: 'dropdown' }, ...entries);
+    menu.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - 300))}px`;
+    menu.style.top = `${r.bottom + 4}px`;
+    document.body.append(menu);
+    this.menu = menu;
+    this.anchor = anchor;
+    setTimeout(() => document.addEventListener('pointerdown', this.closeMenu, true), 0);
+  }
+
+  private toggleExampleMenu(anchor: HTMLElement): void {
+    const app = this.app;
+    this.openMenu(anchor, [
+      h('div', { class: 'menu-title' }, 'Beispielnetze'),
+      this.item('Kleines Netz – Switch und 3 Geräte', () => app.loadExample('klein'), 'Gut zum Einstieg: ein Netz, feste IP-Adressen'),
+      this.item('Schulnetz – Router, Server, DHCP, DNS, Internet', () => app.loadExample('schule')),
+    ]);
+  }
+
+  private toggleTaskMenu(anchor: HTMLElement): void {
+    const app = this.app;
+    const item = (label: string, onClick: () => void, title = '') => this.item(label, onClick, title);
     const entries: HTMLElement[] = [h('div', { class: 'menu-title' }, 'Beispielaufgaben')];
     EXAMPLE_TASKS.forEach((ex, i) => entries.push(item(ex.task.title, () => app.loadExampleTask(i))));
     entries.push(h('div', { class: 'menu-title' }, 'Aufgabe öffnen / Abgabe prüfen'));
@@ -113,14 +137,6 @@ export class Toolbar {
     if (app.task && app.taskMode === 'student') entries.push(item('✎ Aufgabe bearbeiten', () => app.editTask()));
     if (app.task && app.taskMode === 'author') entries.push(item('👁 Als Schüler testen', () => app.testAsStudent()));
     if (app.task) entries.push(item('✕ Aufgabe schließen', () => app.closeTask()));
-
-    const r = anchor.getBoundingClientRect();
-    const menu = h('div', { class: 'dropdown' }, ...entries);
-    menu.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - 280))}px`;
-    menu.style.top = `${r.bottom + 4}px`;
-    document.body.append(menu);
-    this.menu = menu;
-    this.anchor = anchor;
-    setTimeout(() => document.addEventListener('pointerdown', this.closeMenu, true), 0);
+    this.openMenu(anchor, entries);
   }
 }

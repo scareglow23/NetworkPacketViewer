@@ -10,6 +10,25 @@ const SCHOOL_PAGE = `<!doctype html>
 </body>
 </html>`;
 
+/** Kleines Startnetz: ein Switch, drei Endgeräte mit festen Adressen – beim Öffnen läuft noch nichts. */
+export function createStarter(): Topology {
+  const topo: Topology = { devices: [], links: [] };
+  const add = (type: DeviceType, x: number, y: number, ip: string): DeviceConfig => {
+    const d = createDevice(type, x, y, topo);
+    d.ports[0].ip = ip;
+    d.dhcpClient = false;
+    topo.devices.push(d);
+    return d;
+  };
+  const sw = createDevice('switch', 420, 170, topo);
+  topo.devices.push(sw);
+  const pc = add('pc', 220, 380, '192.168.1.10');
+  const nb = add('laptop', 420, 400, '192.168.1.11');
+  const ph = add('phone', 620, 380, '192.168.1.12');
+  [pc, nb, ph].forEach((d, i) => connect(topo, { device: d.id, port: 0 }, { device: sw.id, port: i }));
+  return topo;
+}
+
 export function createExample(): Topology {
   const topo: Topology = { devices: [], links: [] };
   const add = (type: DeviceType, x: number, y: number, setup?: (d: DeviceConfig) => void): DeviceConfig => {

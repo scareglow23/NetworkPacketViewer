@@ -14,7 +14,7 @@ import {
   type LinkEnd,
   type Topology,
 } from '../model/topology';
-import { createExample } from '../model/example';
+import { createExample, createStarter } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
 import { PROTOS, protoOf, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
@@ -93,7 +93,8 @@ export class App {
   topo: Topology;
   readonly engine: Engine;
   tool: Tool = { kind: 'select' };
-  mode: 'realtime' | 'simulation' = 'realtime';
+  /** Start im Simulationsmodus: Nichts läuft los, bevor man ▶ oder ⏭ drückt */
+  mode: 'realtime' | 'simulation' = 'simulation';
   playing = false;
   stepRequested = false;
   speed = 1;
@@ -117,7 +118,7 @@ export class App {
   private uiPending = false;
 
   constructor(private readonly root: HTMLElement) {
-    this.topo = this.loadAutosave() ?? createExample();
+    this.topo = this.loadAutosave() ?? createStarter();
     this.loadView();
     this.loadTaskState();
     this.engine = new Engine(this.topo);
@@ -965,7 +966,8 @@ export class App {
     this.replaceTopology({ devices: [], links: [] });
   }
 
-  loadExample(): void {
+  /** Beispielnetz laden: "klein" = Switch + 3 Endgeräte, "schule" = Schulnetz mit Router, Server und Internet */
+  loadExample(kind: 'klein' | 'schule' = 'schule'): void {
     if (this.task && this.taskMode === 'student') {
       if (!confirm('Die Aufgabe schließen und das Beispielnetz laden?')) return;
       this.task = null;
@@ -975,7 +977,7 @@ export class App {
     } else if (this.topo.devices.length && !confirm('Das aktuelle Netzwerk durch das Beispielnetz ersetzen?')) {
       return;
     }
-    this.replaceTopology(createExample());
+    this.replaceTopology(kind === 'klein' ? createStarter() : createExample());
   }
 
   /** Öffnet Netzwerk (.json), Aufgabe (.pva) oder Abgabe (.pvr) – der Typ wird am Inhalt erkannt. */
