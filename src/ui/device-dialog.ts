@@ -4,11 +4,15 @@ import { h, makeDraggable, placeInView } from './dom';
 import { abortCommand, executeCommand } from './terminal';
 import {
   DEVICE_LABELS,
+  defaultFirewall,
   defaultPool6,
+  newFirewallRule,
   isValidVlan,
   parseVlanList,
   type DeviceConfig,
   type DhcpPoolConfig,
+  type FirewallAction,
+  type FirewallProto,
   type Dhcp6PoolConfig,
   type DnsRecord,
   type PortConfig,
@@ -18,6 +22,7 @@ import { isValidIp, isValidMask, prefixToMask } from '../net/addr';
 import { isValidIp6, isValidPrefixLen, linkLocal } from '../net/ipv6';
 import type { StatusTable } from '../sim/device';
 import { PUBLIC_DNS } from '../sim/devices/internet';
+import { isValidAddrSpec, isValidPortSpec } from '../sim/firewall';
 
 type TabId = 'config' | 'services' | 'cmd' | 'browser' | 'status';
 
@@ -613,7 +618,78 @@ export class DeviceDialog {
         'Der Router vergibt Adressen an der Schnittstelle, in deren Netz die Start-Adresse liegt.',
       ),
       this.relayFields(cfg),
+      this.firewallFields(cfg),
     ];
+  }
+
+  /** Firewall: Regeltabelle (von oben nach unten), Standardaktion, stateful */
+  private firewallFields(cfg: DeviceConfig): HTMLElement {
+    const fw = (cfg.firewall ??= defaultFirewall());
+    const redraw = () => {
+      this.commit();
+      this.renderTab();
+    };
+    const ifaces: [string, string][] = [['any', 'alle'], ...cfg.ports.map((p): [string, string] => [p.name, p.name])];
+    const rows = fw.rules.map((r, i) => {
+      const port = inlineInput(r.port, (v) => ((r.port = v.trim()), this.commit()), isValidPortSpec, 'alle');
+      port.classList.add('narrow');
+      port.disabled = r.proto === 'icmp';
+      return h(
+        'tr',
+        {},
+        h('td', { class: 'muted' }, String(i + 1)),
+        h('td', {}, select([['allow', 'erlauben'], ['deny', 'sperren']], r.action, (v) => ((r.action = v as FirewallAction), redraw()))),
+        h('td', {}, select([['any', 'alle'], ['icmp', 'ICMP'], ['tcp', 'TCP'], ['udp', 'UDP']], r.proto, (v) => ((r.proto = v as FirewallProto), redraw()))),
+        h('td', {}, inlineInput(r.src, (v) => ((r.src = v.trim() || 'any'), this.commit()), isValidAddrSpec, 'any')),
+        h('td', {}, inlineInput(r.dst, (v) => ((r.dst = v.trim() || 'any'), this.commit()), isValidAddrSpec, 'any')),
+        h('td', {}, port),
+        h('td', {}, select(ifaces, r.iface || 'any', (v) => ((r.iface = v), this.commit()))),
+        h(
+          'td',
+          { class: 'nowrap' },
+          h('button', { class: 'mini-btn', title: 'nach oben', disabled: i === 0, onClick: () => (fw.rules.splice(i - 1, 0, ...fw.rules.splice(i, 1)), redraw()) }, '↑'),
+          h('button', { class: 'mini-btn', title: 'nach unten', disabled: i === fw.rules.length - 1, onClick: () => (fw.rules.splice(i + 1, 0, ...fw.rules.splice(i, 1)), redraw()) }, '↓'),
+          h('button', { class: 'mini-btn', title: 'Regel löschen', onClick: () => (fw.rules.splice(i, 1), redraw()) }, '✕'),
+        ),
+      );
+    });
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, 'Firewall (IPv4)'),
+      checkField('aktiv', fw.enabled, (v) => {
+        fw.enabled = v;
+        redraw();
+      }),
+      fw.enabled
+        ? h(
+            'div',
+            {},
+            h('p', { class: 'muted' }, 'Geprüft wird jedes Paket, das am Router ankommt. Die Regeln gelten von oben nach unten – die erste passende entscheidet. Adressen: any, eine IP oder ein Netz wie 192.168.1.0/24. Port = Zielport.'),
+            h(
+              'table',
+              { class: 'tbl form fw-rules' },
+              h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Aktion'), h('th', {}, 'Protokoll'), h('th', {}, 'Quelle'), h('th', {}, 'Ziel'), h('th', {}, 'Port'), h('th', {}, 'Eingang'), h('th', {}, ''))),
+              h('tbody', {}, ...rows),
+            ),
+            h('div', { class: 'task-actions' }, h('button', { onClick: () => (fw.rules.push(newFirewallRule()), redraw()) }, '+ Regel')),
+            h(
+              'div',
+              { class: 'grid2' },
+              h(
+                'label',
+                { class: 'field' },
+                h('span', {}, 'Wenn keine Regel passt'),
+                select([['allow', 'erlauben'], ['deny', 'sperren']], fw.defaultAction, (v) => ((fw.defaultAction = v as FirewallAction), this.commit())),
+              ),
+            ),
+            checkField('Antworten auf erlaubte Verbindungen immer durchlassen (stateful)', fw.stateful, (v) => {
+              fw.stateful = v;
+              this.commit();
+            }),
+          )
+        : null,
+    );
   }
 
   /** Switch: VLAN pro Port (Access) bzw. Trunk mit erlaubten VLANs und Native VLAN */

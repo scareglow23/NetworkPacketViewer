@@ -647,3 +647,10 @@ button.primary:hover:not(:disabled) { background: #1a5fcc; }
 .seg-toggle button { border: 0; border-radius: 0; padding: 3px 8px; font-size: 12px; background: transparent; }
 .seg-toggle button + button { border-left: 1px solid var(--border); }
 .seg-toggle button.active { background: var(--accent); color: #fff; }
+
+/* Firewall-Regeln */
+.fw-rules td { padding: 2px 3px; vertical-align: middle; }
+.fw-rules input { width: 112px; }
+.fw-rules input.narrow { width: 52px; }
+.fw-rules select { width: auto; min-width: 70px; }
+.nowrap { white-space: nowrap; }

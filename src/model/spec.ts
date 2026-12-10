@@ -5,6 +5,7 @@ import {
   connect,
   defaultPool,
   defaultPool6,
+  defaultFirewall,
   isEndDevice,
   isValidVlan,
   serverPools,
@@ -83,6 +84,15 @@ export interface DeviceSpec {
   dns6?: string;
   /** Router: DHCPv6-Server */
   dhcp6Pool?: Dhcp6PoolSpec;
+  /**
+   * Router: Firewall (IPv4). rules von oben nach unten, erste passende entscheidet; default = wenn keine passt.
+   * z. B. { "rules": [{ "action": "allow", "proto": "tcp", "dst": "192.168.1.10", "port": 80 }], "default": "deny" }
+   */
+  firewall?: {
+    rules?: { action: 'allow' | 'deny'; proto?: 'any' | 'icmp' | 'tcp' | 'udp'; src?: string; dst?: string; port?: number | string; iface?: string }[];
+    default?: 'allow' | 'deny';
+    stateful?: boolean;
+  };
   /** Router: statische IPv6-Routen, z. B. [{ "prefix": "2001:db8:2::/64", "nextHop": "2001:db8:ff::2" }] */
   routes6?: { prefix: string; len?: number; nextHop: string }[];
   // Router
@@ -260,6 +270,27 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       if (s.nat !== undefined) d.nat = !!s.nat;
       if (s.dhcpPool) d.dhcpPool = { ...defaultPool(), enabled: true, ...s.dhcpPool };
       if (s.dhcp6Pool) d.dhcp6Pool = pool6FromSpec(s.dhcp6Pool);
+      if (s.firewall) {
+        const fw = s.firewall;
+        d.firewall = {
+          ...defaultFirewall(),
+          enabled: true,
+          defaultAction: fw.default ?? 'allow',
+          stateful: fw.stateful ?? true,
+          rules: (fw.rules ?? []).map((r) => ({
+            action: r.action === 'allow' ? 'allow' : 'deny',
+            proto: r.proto ?? 'any',
+            src: r.src ?? 'any',
+            dst: r.dst ?? 'any',
+            port: r.port !== undefined ? String(r.port) : '',
+            iface: r.iface ?? 'any',
+          })),
+        };
+        for (const r of d.firewall.rules) {
+          if (r.iface !== 'any' && findPort(d, r.iface) < 0) w(`Firewall: Schnittstelle „${r.iface}“ gibt es nicht.`);
+          else if (r.iface !== 'any') r.iface = d.ports[findPort(d, r.iface)].name;
+        }
+      }
     }
     if (s.type === 'server' && s.services && d.services) {
       const sv = s.services;
@@ -382,6 +413,20 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
       if (d.nat) s.nat = true;
       if (d.dhcpPool?.enabled) s.dhcpPool = d.dhcpPool;
       if (topo.ipv6 && d.dhcp6Pool?.enabled) s.dhcp6Pool = pool6ToSpec(d.dhcp6Pool);
+      if (d.firewall?.enabled) {
+        s.firewall = {
+          rules: d.firewall.rules.map((r) => ({
+            action: r.action,
+            ...(r.proto !== 'any' ? { proto: r.proto } : {}),
+            ...(r.src && r.src !== 'any' ? { src: r.src } : {}),
+            ...(r.dst && r.dst !== 'any' ? { dst: r.dst } : {}),
+            ...(r.port ? { port: Number(r.port) } : {}),
+            ...(r.iface && r.iface !== 'any' ? { iface: r.iface } : {}),
+          })),
+          default: d.firewall.defaultAction,
+          ...(d.firewall.stateful ? {} : { stateful: false }),
+        };
+      }
     }
     if (d.type === 'switch') {
       const ports: NonNullable<DeviceSpec['ports']> = {};

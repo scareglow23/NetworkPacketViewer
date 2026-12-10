@@ -7,6 +7,7 @@ import { BROADCAST_IP, BROADCAST_MAC } from '../net/addr';
 import { eq6, isMulticast6 } from '../net/ipv6';
 import { L3Device } from '../sim/l3';
 import { SwitchDevice } from '../sim/devices/switch';
+import { RouterDevice } from '../sim/devices/router';
 import type { Topology } from '../model/topology';
 
 export const LAYER_NAMES: Record<number, string> = {
@@ -332,6 +333,17 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
         s(3, `ICMPv6: ${summarize(f)} → das Ergebnis wird an ping/tracert gemeldet.`, 'deliver');
     }
     return steps;
+  }
+  if (dev instanceof RouterDevice) {
+    const fw = dev.firewallPreview(p, to.port);
+    const rule = fw && fw.rule >= 0 ? cfg.firewall?.rules[fw.rule] : undefined;
+    // Regeln mit Port oder TCP/UDP schauen bis in Schicht 4
+    const fwLayer = rule && (rule.port.trim() || rule.proto === 'tcp' || rule.proto === 'udp') ? 4 : 3;
+    if (fw && !fw.allow) {
+      s(fwLayer, `Firewall: ${fw.reason} → das Paket wird verworfen.`, 'drop');
+      return steps;
+    }
+    if (fw) s(3, `Firewall: ${fw.reason} → durchgelassen.`);
   }
   const local = p.dst === BROADCAST_IP || (dev instanceof L3Device && dev.isLocalIp(p.dst));
   if (!local) {

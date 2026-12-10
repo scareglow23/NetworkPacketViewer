@@ -4,7 +4,7 @@ Leichtgewichtiger Netzwerk-Simulator für den Unterricht, angelehnt an die Topol
 Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation und offline.
 
 **Online ausprobieren:** https://scareglow23.github.io/NetworkPacketViewer/
-(Beispielaufgaben direkt: `…/NetworkPacketViewer/#beispiel=1` bis `#beispiel=9`)
+(Beispielaufgaben direkt: `…/NetworkPacketViewer/#beispiel=1` bis `#beispiel=10`)
 
 **Offline:** `npm install && npm run build`, danach `dist/index.html` per Doppelklick öffnen (Details unter „Entwicklung“).
 
@@ -13,11 +13,12 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 - **Geräte:** Router, Switch, PC, Notebook, Handy, Server, Internet-Wolke. Es gibt einen Kabeltyp.
 - **Editor:** Geräte platzieren, verschieben und löschen, Kabel mit Portauswahl ziehen. IP-Adressen und Port-Namen lassen sich ein- und ausblenden.
 - **Protokolle:** Ethernet, ARP, IPv4, ICMP, UDP, TCP (vereinfacht), DHCP, DNS (mit Weiterleitung) und HTTP.
-- **Router:** IP-Adresse pro Schnittstelle, Default-Route, statische Routen, NAT/PAT am WAN-Port und DHCP-Server.
+- **Router:** IP-Adresse pro Schnittstelle, Default-Route, statische Routen, NAT/PAT am WAN-Port, DHCP-Server und eine **Firewall** (Regeln von oben nach unten: erlauben/sperren nach Protokoll, Quelle, Ziel, Zielport und Eingangs-Schnittstelle, Standardaktion, stateful; Trefferzähler im Status-Reiter).
 - **Server:** DHCP-, DNS- und Webserver lassen sich einzeln zuschalten.
 - **Endgeräte:** Eingabeaufforderung mit `ipconfig [/renew|/release]`, `ping [-n N]`, `tracert`, `nslookup`, `arp -a|-d` und `cls`, dazu ein Browser.
 - **Einfaches Paket:** Quelle und Ziel anklicken, dann wird ein einzelner Ping gesendet.
-- **Echtzeit- und Simulationsmodus:** Im Simulationsmodus lassen sich die Pakete abspielen, pausieren und in Einzelschritten (Leertaste) verfolgen. Dazu gibt es eine Ereignisliste mit Protokollfiltern und eine Paket-Detailansicht nach Schichten.
+- **Echtzeit- und Simulationsmodus:** Im Simulationsmodus lassen sich die Pakete abspielen, pausieren und in Einzelschritten (Leertaste) verfolgen. Dazu gibt es eine Ereignisliste mit Protokollfiltern und einer Spalte, bis zu welcher Schicht der Empfänger ausgepackt hat, sowie eine Paket-Detailansicht nach Schichten.
+- **OSI-Ansicht im Paket-Popup:** Kapselung beim Absender und Entkapselung beim Empfänger zum Durchschalten; an Switch, Router und antwortenden Geräten **In/Out** nebeneinander; Vergleich mit dem vorigen Hop (was hat der Router geändert?); umschaltbar zwischen OSI- (7) und TCP/IP-Modell (4).
 - **Status-Reiter:** zeigt ARP-, MAC-, Routing- und NAT-Tabelle sowie die DHCP-Vergaben.
 - **Speichern und Laden:** als `.json`-Datei. Zusätzlich wird automatisch im Browser zwischengespeichert.
 
@@ -115,8 +116,7 @@ tests/        Szenario-Tests
 
 ## Ideen für später
 
-- OSI-Modell-Ansicht: welche Schicht auf welchem Gerät verarbeitet wird (eingehend/ausgehend), wie in Packet Tracer
-- VLANs, WLAN, weitere Routertypen
+- WLAN, weitere Routertypen, dynamisches Routing
 
 ## Lizenz
 

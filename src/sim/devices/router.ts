@@ -6,6 +6,7 @@ import type { Route6Config, RouteConfig } from '../../model/topology';
 import { ALL_NODES, eq6, isLinkLocal, isValidIp6, network6, norm6, sameNet6 } from '../../net/ipv6';
 import { BROADCAST_IP, isValidIp, isValidMask, networkAddress, prefixLength, sameSubnet } from '../../net/addr';
 import { DhcpServer, Dhcp6Server, serveDhcp, serveDhcp6 } from '../services';
+import { decide, describeRule, flowKey, type FirewallDecision } from '../firewall';
 
 export const WAN = 2;
 
@@ -23,8 +24,13 @@ export class RouterDevice extends L3Device {
   private natOut = new Map<string, NatEntry>();
   private natIn = new Map<string, NatEntry>();
   private natNext = 1024;
+  /** Firewall: erlaubte Verbindungen (Hinrichtung) und Trefferzähler je Regel */
+  private fwFlows = new Set<string>();
+  readonly fwHits = new Map<number, number>();
 
   reset(): void {
+    this.fwFlows.clear();
+    this.fwHits.clear();
     super.reset();
     this.dhcpServer.reset();
     this.dhcp6Server.reset();
@@ -137,11 +143,36 @@ export class RouterDevice extends L3Device {
   }
 
   protected handleIp(pkt: Ipv4Packet, port: number): void {
-    if (this.natEnabled && port === WAN && pkt.dst === this.cfg.ports[WAN].ip && this.natInbound(pkt)) {
+    // NAT zuerst (Rückweg → innere Adresse), dann Firewall: Regeln sehen die echten Ziel-Adressen im LAN
+    const natted = this.natEnabled && port === WAN && pkt.dst === this.cfg.ports[WAN].ip && this.natInbound(pkt);
+    const fw = this.firewallDecision(pkt, port);
+    if (fw && !fw.allow) {
+      this.fwHits.set(fw.rule, (this.fwHits.get(fw.rule) ?? 0) + 1);
+      this.note(`Firewall: Paket ${pkt.src} → ${pkt.dst} gesperrt (${fw.reason})`);
+      this.drop(`Firewall – ${fw.reason}`);
+      return;
+    }
+    if (fw) this.fwHits.set(fw.rule, (this.fwHits.get(fw.rule) ?? 0) + 1);
+    if (natted) {
       this.forward(pkt, port);
       return;
     }
     super.handleIp(pkt, port);
+  }
+
+  /** Firewall-Entscheidung für ein eingehendes IPv4-Paket (null = Firewall aus) – ohne Nebenwirkungen */
+  firewallDecision(pkt: Ipv4Packet, port: number): FirewallDecision | null {
+    const fw = this.cfg.firewall;
+    if (!fw?.enabled) return null;
+    return decide(fw, pkt, this.cfg.ports[port]?.name ?? '', this.fwFlows);
+  }
+
+  /** Für die OSI-Ansicht: Wie würde die Firewall ein empfangenes Paket behandeln? (inkl. NAT-Rückübersetzung) */
+  firewallPreview(pkt: Ipv4Packet, port: number): FirewallDecision | null {
+    if (!this.cfg.firewall?.enabled) return null;
+    const copy = structuredClone(pkt);
+    if (this.natEnabled && port === WAN && copy.dst === this.cfg.ports[WAN].ip) this.natInbound(copy);
+    return this.firewallDecision(copy, port);
   }
 
   protected forward(pkt: Ipv4Packet, inPort: number): void {
@@ -158,6 +189,11 @@ export class RouterDevice extends L3Device {
       this.drop(`keine Route zu ${pkt.dst}`);
       this.icmpError(pkt, inPort, 'unreachable');
       return;
+    }
+    // Stateful: weitergeleitete Verbindung merken (vor NAT – mit den inneren Adressen)
+    if (this.cfg.firewall?.enabled) {
+      const k = flowKey(pkt);
+      if (k) this.fwFlows.add(k);
     }
     if (this.natEnabled && inPort !== WAN && r.port === WAN) this.natOutbound(pkt);
     this.sendIp(pkt);
@@ -289,6 +325,24 @@ export class RouterDevice extends L3Device {
     this.drop(`DHCP ${m.op}: Router hat hier weder DHCP-Server noch DHCP-Relay – Broadcast endet am Router`);
   }
 
+  /** Firewall-Regeln mit Trefferzähler */
+  private firewallStatus(): StatusTable[] {
+    const fw = this.cfg.firewall;
+    if (!fw?.enabled) return [];
+    const hits = (i: number) => String(this.fwHits.get(i) ?? 0);
+    return [
+      {
+        title: 'Firewall (IPv4)',
+        head: ['#', 'Regel', 'Treffer'],
+        rows: [
+          ...fw.rules.map((r, i) => [String(i + 1), describeRule(r), hits(i)]),
+          ...(fw.stateful ? [['–', 'Antworten auf erlaubte Verbindungen (stateful)', hits(-2)]] : []),
+          ['–', `sonst: ${fw.defaultAction === 'allow' ? 'erlauben' : 'sperren'}`, hits(-1)],
+        ],
+      },
+    ];
+  }
+
   status(): StatusTable[] {
     const ports = this.cfg.ports;
     const rows: string[][] = [];
@@ -346,6 +400,6 @@ export class RouterDevice extends L3Device {
     if (this.v6 && this.cfg.dhcp6Pool?.enabled) {
       tables.push({ title: 'DHCPv6-Vergaben', head: ['Client (MAC)', 'IPv6-Adresse'], rows: [...this.dhcp6Server.leases] });
     }
-    return [...tables, ...super.status()];
+    return [...tables, ...this.firewallStatus(), ...super.status()];
   }
 }

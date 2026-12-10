@@ -62,6 +62,12 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
                     "WAN":   {"ip":"203.0.113.2"} },
     "defaultRoute": "203.0.113.1", "routes": [{"network":"10.0.0.0","mask":"255.0.0.0","nextHop":"192.168.2.2"}],
     "nat": true (PAT am WAN-Port), "dhcpPool": {start,count,mask,gateway,dns}
+    "firewall": { "rules": [ {"action":"allow","proto":"tcp","dst":"192.168.2.10","port":80},
+                             {"action":"deny","proto":"any","src":"any","dst":"192.168.2.0/24","iface":"Gi0/0"} ],
+                  "default": "allow", "stateful": true }
+      (IPv4-Paketfilter für alle am Router ankommenden Pakete; erste passende Regel entscheidet;
+       proto any|icmp|tcp|udp, src/dst any|IP|Netz/Präfix, port = Zielport, iface = Eingangs-Schnittstelle;
+       stateful = Antworten auf erlaubte Verbindungen immer durchlassen; geprüft wird nach der NAT-Rückübersetzung)
 - router Subinterfaces (Router-on-a-Stick): "interfaces": { "Gi0/0.10": {"ip":"192.168.10.1"}, "Gi0/0.20": {"ip":"192.168.20.1"} }
     (VLAN = Zahl nach dem Punkt; Switch-Port zum Router muss Trunk sein)
 - switch VLANs: "ports": { "Fa0/1": {"vlan": 10}, "Fa0/2": {"vlan": 20}, "Fa0/8": {"mode": "trunk", "allowed": "10,20", "native": 1} }

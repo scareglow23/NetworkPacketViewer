@@ -143,6 +143,39 @@ export interface DeviceConfig {
   dns6?: string;
   /** Router: DHCPv6-Server */
   dhcp6Pool?: Dhcp6PoolConfig;
+  /** Router: Firewall (Paketfilter für IPv4) */
+  firewall?: FirewallConfig;
+}
+
+export type FirewallAction = 'allow' | 'deny';
+export type FirewallProto = 'any' | 'icmp' | 'tcp' | 'udp';
+
+/** Eine Firewall-Regel. Adressen: "any", eine IP oder ein Netz "192.168.1.0/24"; port = Zielport (leer = alle) */
+export interface FirewallRule {
+  action: FirewallAction;
+  proto: FirewallProto;
+  src: string;
+  dst: string;
+  port: string;
+  /** eingehende Schnittstelle (Portname) oder "any" */
+  iface: string;
+}
+
+export interface FirewallConfig {
+  enabled: boolean;
+  rules: FirewallRule[];
+  /** wenn keine Regel passt */
+  defaultAction: FirewallAction;
+  /** Antworten auf erlaubte Verbindungen immer durchlassen */
+  stateful: boolean;
+}
+
+export function defaultFirewall(): FirewallConfig {
+  return { enabled: false, rules: [], defaultAction: 'allow', stateful: true };
+}
+
+export function newFirewallRule(): FirewallRule {
+  return { action: 'deny', proto: 'any', src: 'any', dst: 'any', port: '', iface: 'any' };
 }
 
 export interface LinkEnd {

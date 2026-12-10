@@ -1,5 +1,5 @@
 // Mitgelieferte Beispielaufgaben (mit Musterlösung für die Tests).
-import { connect, createDevice, defaultPool6, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
+import { connect, createDevice, defaultFirewall, defaultPool6, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { createExample } from '../model/example';
 import { emptyTask, newId, type Check, type CheckDraft, type Task } from '../model/task';
 
@@ -508,6 +508,73 @@ function ipv6Dhcp(): ExampleTask {
   };
 }
 
+// ---------- 10: Firewall ----------
+
+function firewall(): ExampleTask {
+  const { topo, add, link } = builder();
+  const inet = add('internet', 430, 70);
+  const r = add('router', 430, 220, (d) => {
+    Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[1], { ip: '192.168.2.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
+    d.gateway = '203.0.113.1';
+    d.nat = true;
+  });
+  const sw = add('switch', 230, 360);
+  const pc0 = add('pc', 130, 500, (d) => Object.assign(d, { gateway: '192.168.1.1', dns: '8.8.8.8' }));
+  const nb0 = add('laptop', 330, 500, (d) => Object.assign(d, { gateway: '192.168.1.1', dns: '8.8.8.8' }));
+  const srv = add('server', 630, 360, (d) => {
+    d.name = 'Webserver';
+    d.gateway = '192.168.2.1';
+    d.services!.http = { enabled: true, page: '<h1>Schulserver</h1><p>Intranet</p>' };
+  });
+  pc0.ports[0].ip = '192.168.1.10';
+  pc0.ports[0].mask = '255.255.255.0';
+  nb0.ports[0].ip = '192.168.1.11';
+  nb0.ports[0].mask = '255.255.255.0';
+  srv.ports[0].ip = '192.168.2.10';
+  srv.ports[0].mask = '255.255.255.0';
+  link(inet, 0, r, 2);
+  link(r, 0, sw, 0);
+  link(pc0, 0, sw, 1);
+  link(nb0, 0, sw, 2);
+  link(r, 1, srv, 0);
+  const task = emptyTask(topo);
+  task.title = '10 · Firewall';
+  task.text = [
+    'Der Webserver steht in einem eigenen Netz (192.168.2.0/24). Aus dem Schülernetz soll nur noch die Webseite erreichbar sein – alles andere zum Server wird gesperrt.',
+    '',
+    '1. Schalte am Router die Firewall ein.',
+    '2. Erlaube TCP Port 80 zum Webserver 192.168.2.10 und sperre danach jeden anderen Verkehr zum Netz 192.168.2.0/24. Die Reihenfolge der Regeln ist wichtig!',
+    '3. Das Internet soll weiterhin funktionieren.',
+    '4. Beobachte im Simulationsmodus, wo ein gesperrtes Paket verworfen wird (OSI-Ansicht am Router).',
+  ].join('\n');
+  task.checks = [
+    c({ type: 'http', from: pc0.id, url: '192.168.2.10', contains: 'Schulserver', expect: true, points: 2, hint: 'Die Regel „erlauben TCP Port 80“ muss vor der Sperre stehen.' }),
+    c({ type: 'ping', from: pc0.id, to: srv.id, expect: false, points: 2, hint: 'Ping (ICMP) zum Server muss gesperrt sein.' }),
+    c({ type: 'ping', from: nb0.id, to: srv.id, expect: false, points: 1 }),
+    c({ type: 'http', from: nb0.id, url: 'www.example.com', contains: '', expect: true, points: 2, hint: 'Sperrt eine Regel zu viel? Nur das Netz 192.168.2.0/24 soll gesperrt werden.' }),
+  ];
+  task.locks.readonly = [pc0.id, nb0.id, srv.id, inet.id];
+  task.locks.allowAdd = false;
+  task.locks.allowDelete = false;
+  return {
+    task,
+    solution: () => {
+      const t = structuredClone(task.start);
+      byName(t, 'Router0').firewall = {
+        ...defaultFirewall(),
+        enabled: true,
+        rules: [
+          { action: 'allow', proto: 'tcp', src: 'any', dst: '192.168.2.10', port: '80', iface: 'any' },
+          { action: 'deny', proto: 'any', src: 'any', dst: '192.168.2.0/24', port: '', iface: 'any' },
+        ],
+      };
+      return t;
+    },
+  };
+}
+
 export const EXAMPLE_TASKS: ExampleTask[] = [
   firstNetwork(),
   dhcpDns(),
@@ -518,4 +585,5 @@ export const EXAMPLE_TASKS: ExampleTask[] = [
   routerOnAStick(),
   ipv6Slaac(),
   ipv6Dhcp(),
+  firewall(),
 ];
