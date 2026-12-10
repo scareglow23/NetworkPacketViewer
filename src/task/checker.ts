@@ -173,13 +173,19 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
       const h = s.host(c.from);
       if (typeof h === 'string') return { ok: false, detail: h };
       let answer: string | null = null;
-      h.resolve(c.name, (ip) => {
-        answer = ip;
-      });
+      const want = c.expectIp.trim();
+      const v6 = isValidIp6(want);
+      h.resolve(
+        c.name,
+        (ip) => {
+          answer = ip;
+        },
+        v6 ? 'AAAA' : want ? 'A' : 'any',
+      );
       s.engine.runUntilIdle();
       const a = answer as string | null;
       if (!a) return { ok: false, detail: 'Name wurde nicht aufgelöst' };
-      if (c.expectIp && a !== c.expectIp.trim()) return { ok: false, detail: `liefert ${a}` };
+      if (want && (v6 ? !eq6(a, want) : a !== want)) return { ok: false, detail: `liefert ${a}` };
       return { ok: true, detail: `→ ${a}` };
     }
     case 'http': {

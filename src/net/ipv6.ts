@@ -5,6 +5,8 @@ const MAX = (1n << 128n) - 1n;
 export const ALL_NODES = 'ff02::1';
 export const ALL_ROUTERS = 'ff02::2';
 export const UNSPECIFIED = '::';
+/** Multicast-Gruppe aller DHCPv6-Server und -Relays */
+export const ALL_DHCP6_SERVERS = 'ff02::1:2';
 
 /** "2001:db8::1" → 128-Bit-Zahl, oder null bei ungültiger Eingabe */
 export function parseIp6(s: string): bigint | null {

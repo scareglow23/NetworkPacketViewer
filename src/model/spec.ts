@@ -4,12 +4,14 @@ import {
   createDevice,
   connect,
   defaultPool,
+  defaultPool6,
   isEndDevice,
   isValidVlan,
   serverPools,
   type DeviceConfig,
   type DeviceType,
   type DhcpPoolConfig,
+  type Dhcp6PoolConfig,
   type DnsRecord,
   type RouteConfig,
   type Topology,
@@ -25,8 +27,33 @@ export interface InterfaceSpec {
   /** IPv6-Adresse (statisch), optional "/64" angehängt */
   ip6?: string;
   prefix6?: number;
-  /** Router Advertisements senden (SLAAC) */
-  ra?: boolean;
+  /**
+   * Router Advertisements senden: true/"slaac" = SLAAC, "slaac-dhcp6" = SLAAC + DNS per DHCPv6 (O-Flag),
+   * "dhcp6" = Adresse per DHCPv6 (M-Flag)
+   */
+  ra?: boolean | 'slaac' | 'slaac-dhcp6' | 'dhcp6';
+}
+
+/** DHCPv6-Bereich in Kurzform: "prefix" z. B. "2001:db8:1::/64", "start" Hex hinter dem Präfix */
+export interface Dhcp6PoolSpec {
+  prefix: string;
+  start?: string;
+  count?: number;
+  dns?: string;
+}
+
+function pool6FromSpec(p: Dhcp6PoolSpec): Dhcp6PoolConfig {
+  const { ip, len } = splitPrefix6(p.prefix);
+  return { ...defaultPool6(), enabled: true, prefix: ip, len, ...(p.start ? { start: p.start } : {}), ...(p.count ? { count: p.count } : {}), dns: p.dns ?? '' };
+}
+
+function pool6ToSpec(p: Dhcp6PoolConfig): Dhcp6PoolSpec {
+  return { prefix: `${p.prefix}/${p.len}`, start: p.start, count: p.count, ...(p.dns ? { dns: p.dns } : {}) };
+}
+
+function raFromSpec(ra: InterfaceSpec['ra']): { ra: boolean; raMode?: 'slaac-dhcp6' | 'dhcp6' } {
+  if (ra === 'slaac-dhcp6' || ra === 'dhcp6') return { ra: true, raMode: ra };
+  return { ra: !!ra };
 }
 
 /** IPv6-Präfixangabe "2001:db8::/64" + Länge lesen */
@@ -52,6 +79,10 @@ export interface DeviceSpec {
   prefix6?: number;
   ip6Mode?: 'slaac' | 'static';
   gateway6?: string;
+  /** Endgeräte/Server: DNS-Server über IPv6 */
+  dns6?: string;
+  /** Router: DHCPv6-Server */
+  dhcp6Pool?: Dhcp6PoolSpec;
   /** Router: statische IPv6-Routen, z. B. [{ "prefix": "2001:db8:2::/64", "nextHop": "2001:db8:ff::2" }] */
   routes6?: { prefix: string; len?: number; nextHop: string }[];
   // Router
@@ -66,6 +97,8 @@ export interface DeviceSpec {
     dhcp?: Partial<DhcpPoolConfig> | Partial<DhcpPoolConfig>[] | false;
     dns?: DnsRecord[] | false;
     http?: string | false;
+    /** DHCPv6-Server (bei IPv6) */
+    dhcp6?: Dhcp6PoolSpec | false;
   };
   // Internet
   records?: DnsRecord[];
@@ -158,6 +191,10 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       }
       if (s.ip6Mode) d.ip6Mode = s.ip6Mode;
       if (s.gateway6) d.gateway6 = s.gateway6;
+      if (s.dns6) {
+        if (!isValidIp6(s.dns6)) w(`DNS (IPv6): „${s.dns6}“ ist keine gültige IPv6-Adresse.`);
+        d.dns6 = s.dns6;
+      }
     }
     if (s.type === 'router') {
       for (const [portName, cfg] of Object.entries(s.interfaces ?? {})) {
@@ -180,7 +217,7 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
             vlan,
             ...(cfg.relay ? { relay: true, helper: cfg.relay } : {}),
             ...(v6 ? { ip6: v6.ip, prefix6: v6.len } : {}),
-            ...(cfg.ra ? { ra: true } : {}),
+            ...(cfg.ra ? raFromSpec(cfg.ra) : {}),
           });
           ipCheck(`${s.name} ${portName}`, cfg.ip);
           continue;
@@ -203,7 +240,12 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
           p.ip6 = ip;
           p.prefix6 = len;
         }
-        if (cfg.ra !== undefined) p.ra = !!cfg.ra;
+        if (cfg.ra !== undefined) {
+          const r = raFromSpec(cfg.ra);
+          p.ra = r.ra;
+          if (r.raMode) p.raMode = r.raMode;
+          else delete p.raMode;
+        }
         ipCheck(`${s.name} ${p.name}`, cfg.ip);
         maskCheck(`${s.name} ${p.name} Maske`, cfg.mask);
       }
@@ -217,6 +259,7 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       if (s.routes) d.routes = s.routes.map((r) => ({ network: r.network, mask: r.mask, nextHop: r.nextHop }));
       if (s.nat !== undefined) d.nat = !!s.nat;
       if (s.dhcpPool) d.dhcpPool = { ...defaultPool(), enabled: true, ...s.dhcpPool };
+      if (s.dhcp6Pool) d.dhcp6Pool = pool6FromSpec(s.dhcp6Pool);
     }
     if (s.type === 'server' && s.services && d.services) {
       const sv = s.services;
@@ -230,6 +273,7 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       else if (sv.dns) d.services.dns = { enabled: true, records: sv.dns.map((r) => ({ name: r.name, ip: r.ip })) };
       if (sv.http === false) d.services.http.enabled = false;
       else if (typeof sv.http === 'string') d.services.http = { enabled: true, page: sv.http };
+      if (sv.dhcp6) d.services.dhcp6 = pool6FromSpec(sv.dhcp6);
     }
     if (s.type === 'internet' && s.records && d.services) {
       d.services.dns.records = s.records.map((r) => ({ name: r.name, ip: r.ip }));
@@ -313,6 +357,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
       if (topo.ipv6 && d.ip6Mode === 'static' && d.ports[0].ip6) {
         s.ip6 = `${d.ports[0].ip6}/${d.ports[0].prefix6 ?? 64}`;
         if (d.gateway6) s.gateway6 = d.gateway6;
+        if (d.dns6) s.dns6 = d.dns6;
       }
     }
     if (d.type === 'internet') {
@@ -328,7 +373,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
           ...(p.ip ? { ip: p.ip, mask: p.mask } : {}),
           ...(p.relay && p.helper ? { relay: p.helper } : {}),
           ...(p.ip6 ? { ip6: `${p.ip6}/${p.prefix6 ?? 64}` } : {}),
-          ...(p.ra ? { ra: true } : {}),
+          ...(p.ra ? { ra: p.raMode ?? true } : {}),
         };
       }
       if (d.routes6?.length) s.routes6 = d.routes6.map((r) => ({ prefix: `${r.prefix}/${r.len}`, nextHop: r.nextHop }));
@@ -336,6 +381,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
       if (d.routes?.length) s.routes = d.routes;
       if (d.nat) s.nat = true;
       if (d.dhcpPool?.enabled) s.dhcpPool = d.dhcpPool;
+      if (topo.ipv6 && d.dhcp6Pool?.enabled) s.dhcp6Pool = pool6ToSpec(d.dhcp6Pool);
     }
     if (d.type === 'switch') {
       const ports: NonNullable<DeviceSpec['ports']> = {};
@@ -353,6 +399,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
         dhcp: pools.length > 1 ? pools : pools.length === 1 ? pools[0] : false,
         dns: d.services.dns.enabled ? d.services.dns.records : false,
         http: d.services.http.enabled ? d.services.http.page : false,
+        ...(topo.ipv6 && d.services.dhcp6?.enabled ? { dhcp6: pool6ToSpec(d.services.dhcp6) } : {}),
       };
     }
     return s;

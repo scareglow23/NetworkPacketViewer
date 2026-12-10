@@ -1,11 +1,11 @@
 // Router: Weiterleitung zwischen Netzen, statische Routen, Default-Route, NAT (PAT) am WAN-Port, DHCP-Server.
 import { L3Device } from '../l3';
 import type { StatusTable } from '../device';
-import type { DhcpMessage, IcmpType, Ipv4Packet, Ipv6Packet, UdpDatagram } from '../../net/packets';
+import type { DhcpMessage, IcmpType, IpPacket, Ipv4Packet, Ipv6Packet, UdpDatagram } from '../../net/packets';
 import type { Route6Config, RouteConfig } from '../../model/topology';
-import { ALL_NODES, eq6, isLinkLocal, isValidIp6, network6, norm6 } from '../../net/ipv6';
+import { ALL_NODES, eq6, isLinkLocal, isValidIp6, network6, norm6, sameNet6 } from '../../net/ipv6';
 import { BROADCAST_IP, isValidIp, isValidMask, networkAddress, prefixLength, sameSubnet } from '../../net/addr';
-import { DhcpServer, serveDhcp } from '../services';
+import { DhcpServer, Dhcp6Server, serveDhcp, serveDhcp6 } from '../services';
 
 export const WAN = 2;
 
@@ -19,6 +19,7 @@ interface NatEntry {
 export class RouterDevice extends L3Device {
   protected defaultTtl = 255;
   readonly dhcpServer = new DhcpServer();
+  readonly dhcp6Server = new Dhcp6Server();
   private natOut = new Map<string, NatEntry>();
   private natIn = new Map<string, NatEntry>();
   private natNext = 1024;
@@ -26,6 +27,7 @@ export class RouterDevice extends L3Device {
   reset(): void {
     super.reset();
     this.dhcpServer.reset();
+    this.dhcp6Server.reset();
     this.natOut.clear();
     this.natIn.clear();
     this.natNext = 1024;
@@ -58,7 +60,16 @@ export class RouterDevice extends L3Device {
         src: this.linkLocalOf(port),
         dst,
         hopLimit: 255,
-        payload: { kind: 'ICMPv6', type: 'ra', prefix: network6(g, this.prefixLen6(port)), prefixLen: this.prefixLen6(port), mac: p.mac },
+        payload: {
+          kind: 'ICMPv6',
+          type: 'ra',
+          prefix: network6(g, this.prefixLen6(port)),
+          prefixLen: this.prefixLen6(port),
+          mac: p.mac,
+          // Flags je nach Adressvergabe: M = Adresse per DHCPv6, O = DNS per DHCPv6
+          managed: p.raMode === 'dhcp6',
+          other: p.raMode === 'dhcp6' || p.raMode === 'slaac-dhcp6',
+        },
       },
       port,
     );
@@ -77,7 +88,8 @@ export class RouterDevice extends L3Device {
   }
 
   protected onRouterSolicit(pkt: Ipv6Packet, port: number): void {
-    if (pkt.payload.mac && !eq6(pkt.src, '::')) this.learn6(pkt.src, pkt.payload.mac, port);
+    const m = pkt.payload;
+    if (m.kind === 'ICMPv6' && m.mac && !eq6(pkt.src, '::')) this.learn6(pkt.src, m.mac, port);
     if (!this.cfg.ports[port]?.ra || !this.global6(port)) {
       this.drop(`Router Solicitation – an ${this.cfg.ports[port]?.name} sind keine Router Advertisements eingeschaltet`);
       return;
@@ -108,13 +120,15 @@ export class RouterDevice extends L3Device {
 
   private icmp6Error(pkt: Ipv6Packet, inPort: number, type: 'time-exceeded' | 'unreachable'): void {
     const m = pkt.payload;
-    if (m.type !== 'echo-request') return; // keine Fehlermeldung auf Fehlermeldungen/NDP
+    if (m.kind === 'ICMPv6' && m.type !== 'echo-request') return; // keine Fehlermeldung auf Fehlermeldungen/NDP
+    const id = m.kind === 'ICMPv6' ? m.id ?? 0 : 0;
+    const seq = m.kind === 'ICMPv6' ? m.seq ?? 0 : 0;
     this.sendIp6({
       kind: 'IPv6',
       src: this.srcFor6(inPort, pkt.src),
       dst: pkt.src,
       hopLimit: this.defaultHopLimit,
-      payload: { kind: 'ICMPv6', type, original: { dst: pkt.dst, id: m.id ?? 0, seq: m.seq ?? 0 } },
+      payload: { kind: 'ICMPv6', type, original: { dst: pkt.dst, id, seq } },
     });
   }
 
@@ -220,9 +234,21 @@ export class RouterDevice extends L3Device {
 
   // ---------- DHCP-Server ----------
 
-  protected onUdp(pkt: Ipv4Packet, udp: UdpDatagram, port: number): void {
+  protected servesDhcp6(): boolean {
+    return !!this.cfg.dhcp6Pool?.enabled;
+  }
+
+  protected onUdp(pkt: IpPacket, udp: UdpDatagram, port: number): void {
     const m = udp.payload;
-    if (m.kind !== 'DHCP' || udp.dstPort !== 67) {
+    // DHCPv6-Server des Routers: bedient die Schnittstelle, in deren Netz der Bereich liegt
+    if (m.kind === 'DHCPv6' && udp.dstPort === 547 && pkt.kind === 'IPv6') {
+      const pool = this.cfg.dhcp6Pool;
+      const g = this.global6(port);
+      if (pool?.enabled && g && sameNet6(pool.prefix, g, this.prefixLen6(port))) serveDhcp6(this, this.dhcp6Server, pool, pkt, m, port);
+      else this.drop(`DHCPv6 ${m.op}: kein DHCPv6-Bereich für das Netz an ${this.cfg.ports[port]?.name}`);
+      return;
+    }
+    if (pkt.kind !== 'IPv4' || m.kind !== 'DHCP' || udp.dstPort !== 67) {
       this.drop(`kein Dienst auf UDP-Port ${udp.dstPort}`);
       return;
     }
@@ -316,6 +342,9 @@ export class RouterDevice extends L3Device {
     }
     if (this.cfg.dhcpPool?.enabled) {
       tables.push({ title: 'DHCP-Vergaben', head: ['MAC-Adresse', 'IP-Adresse'], rows: [...this.dhcpServer.leases] });
+    }
+    if (this.v6 && this.cfg.dhcp6Pool?.enabled) {
+      tables.push({ title: 'DHCPv6-Vergaben', head: ['Client (MAC)', 'IPv6-Adresse'], rows: [...this.dhcp6Server.leases] });
     }
     return [...tables, ...super.status()];
   }

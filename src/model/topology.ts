@@ -52,6 +52,25 @@ export interface PortConfig {
   prefix6?: number;
   /** Router: Router Advertisements an dieser Schnittstelle senden (für SLAAC) */
   ra?: boolean;
+  /**
+   * Router: was das RA den Clients sagt –
+   * "slaac" (nur SLAAC), "slaac-dhcp6" (SLAAC + DNS per DHCPv6, O-Flag), "dhcp6" (Adresse per DHCPv6, M-Flag)
+   */
+  raMode?: 'slaac' | 'slaac-dhcp6' | 'dhcp6';
+}
+
+/** DHCPv6-Bereich: Adressen = Präfix + (Start … Start+Anzahl-1), Start als Hex-Zahl (z. B. "100") */
+export interface Dhcp6PoolConfig {
+  enabled: boolean;
+  prefix: string;
+  len: number;
+  start: string;
+  count: number;
+  dns: string;
+}
+
+export function defaultPool6(): Dhcp6PoolConfig {
+  return { enabled: false, prefix: '2001:db8:1::', len: 64, start: '100', count: 50, dns: '' };
 }
 
 export interface Route6Config {
@@ -84,6 +103,8 @@ export interface ServicesConfig {
   dhcpExtra?: DhcpPoolConfig[];
   dns: { enabled: boolean; records: DnsRecord[] };
   http: { enabled: boolean; page: string };
+  /** DHCPv6-Server (nur bei eingeschaltetem IPv6 wirksam) */
+  dhcp6?: Dhcp6PoolConfig;
 }
 
 export interface RouteConfig {
@@ -118,6 +139,10 @@ export interface DeviceConfig {
   gateway6?: string;
   /** Router: statische IPv6-Routen (Präfixlänge 0 = Default-Route) */
   routes6?: Route6Config[];
+  /** Endgeräte: DNS-Server über IPv6 (statisch oder per DHCPv6) */
+  dns6?: string;
+  /** Router: DHCPv6-Server */
+  dhcp6Pool?: Dhcp6PoolConfig;
 }
 
 export interface LinkEnd {
@@ -150,7 +175,13 @@ export const DEFAULT_INTERNET_RECORDS: DnsRecord[] = [
   { name: 'www.example.com', ip: '93.184.216.34' },
   { name: 'www.example.org', ip: '93.184.216.35' },
   { name: 'www.beispiel.de', ip: '198.51.100.20' },
+  // AAAA-Einträge (IPv6) – nur bei eingeschaltetem IPv6 nutzbar
+  { name: 'www.example.com', ip: '2001:db8:cafe::34' },
+  { name: 'www.beispiel.de', ip: '2001:db8:cafe::20' },
 ];
+
+/** IPv6-Adresse der Internet-Wolke (Provider-Gateway) */
+export const INTERNET_IP6 = '2001:db8:ffff::1';
 
 /** Alle DHCP-Bereiche eines Servers (erster + weitere) */
 export function serverPools(s: ServicesConfig | undefined): DhcpPoolConfig[] {
@@ -220,7 +251,7 @@ export function createDevice(type: DeviceType, x: number, y: number, topo: Topol
       d.dhcpPool = defaultPool();
       break;
     case 'internet':
-      d.ports = [port('Eth0', '203.0.113.1')];
+      d.ports = [{ ...port('Eth0', '203.0.113.1'), ip6: INTERNET_IP6, prefix6: 64 }];
       d.services = {
         dhcp: defaultPool(),
         dns: { enabled: true, records: DEFAULT_INTERNET_RECORDS.map((r) => ({ ...r })) },

@@ -71,11 +71,18 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
 - internet (Port Eth0, Standard-IP 203.0.113.1/24): "records": [{"name":"www.example.com","ip":"93.184.216.34"}]
   Öffentlicher DNS 8.8.8.8 ist immer da. Private Adressen werden im Internet nicht geroutet → Router braucht NAT.
 
-IPv6 (Stufe 1: Dual-Stack, Link-Local, SLAAC, NDP, ICMPv6, statische Routen) – nur mit "ipv6": true auf oberster Ebene:
-- Endgeräte: ohne Angabe SLAAC (Adresse aus Router Advertisement + EUI-64); statisch: "ip6": "2001:db8:1::10/64", "gateway6": "2001:db8:1::1"
-- Router-Schnittstellen: { "ip6": "2001:db8:1::1/64", "ra": true }  (ra = Router Advertisements für SLAAC senden)
+IPv6 (Dual-Stack, Link-Local, SLAAC, DHCPv6, NDP, ICMPv6, DNS AAAA, HTTP, statische Routen) – nur mit "ipv6": true auf oberster Ebene:
+- Endgeräte: ohne Angabe automatisch (folgt dem Router Advertisement); statisch: "ip6": "2001:db8:1::10/64", "gateway6": "2001:db8:1::1",
+  "dns6": "2001:db8:1::10" (DNS-Server über IPv6). Endgeräte ganz ohne "ip" sind reine IPv6-Geräte.
+- Router-Schnittstellen: { "ip6": "2001:db8:1::1/64", "ra": true | "slaac" | "slaac-dhcp6" | "dhcp6" }
+  true/"slaac" = SLAAC; "slaac-dhcp6" = SLAAC + DNS per DHCPv6 (O-Flag); "dhcp6" = Adresse + DNS per DHCPv6 (M-Flag)
+- DHCPv6-Server am Router: "dhcp6Pool": { "prefix": "2001:db8:1::/64", "start": "100", "count": 50, "dns": "2001:db8:1::10" }
+  (start = Hex hinter dem Präfix); am Server: "services": { "dhcp6": { …gleich… } }
+- DNS-Einträge mit IPv6-Adresse sind AAAA-Records: { "name": "www.schule.lan", "ip": "2001:db8:1::10" }
 - Router: "routes6": [{ "prefix": "2001:db8:3::/64", "nextHop": "2001:db8:ff::2" }]  (Default: "::/0")
-- ping/tracert erkennen IPv6-Adressen automatisch. DNS/HTTP über IPv6 gibt es noch nicht.
+- Internet: IPv6 2001:db8:ffff::1/64, öffentlicher DNS 2001:db8:53::53, www.example.com hat AAAA 2001:db8:cafe::34.
+  IPv6 ins Internet ohne NAT: WAN z. B. "2001:db8:ffff::2/64" und routes6 [{ "prefix": "::/0", "nextHop": "2001:db8:ffff::1" }].
+- ping/tracert/Browser erkennen IPv6-Adressen automatisch (Browser: http://[2001:db8:1::10]/).
 
 Links: "Gerät" (erster freier Port; Router→Internet nimmt automatisch WAN) oder "Gerät:Port".
 Standardmaske 255.255.255.0.

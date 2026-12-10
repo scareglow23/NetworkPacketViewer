@@ -1,5 +1,5 @@
 // Speichern/Laden der Topologie als JSON.
-import { DEVICE_TYPES, type DeviceConfig, type LinkConfig, type Topology } from './topology';
+import { DEVICE_TYPES, INTERNET_IP6, type DeviceConfig, type LinkConfig, type Topology } from './topology';
 
 export const FILE_FORMAT = 'packetviewer';
 export const FILE_VERSION = 1;
@@ -35,6 +35,11 @@ export function fromJson(text: string): Topology {
     for (const p of d.ports) {
       p.ip ??= '';
       p.mask ??= '';
+    }
+    // ältere Dateien: Internet-Wolke ohne IPv6-Adresse
+    if (d.type === 'internet' && d.ports[0] && !d.ports[0].ip6) {
+      d.ports[0].ip6 = INTERNET_IP6;
+      d.ports[0].prefix6 = 64;
     }
   }
   const links = (obj.links as LinkConfig[]).filter(

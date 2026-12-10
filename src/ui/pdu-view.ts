@@ -2,8 +2,8 @@
 import type { App } from './app';
 import { h } from './dom';
 import type { Endpoint } from '../sim/engine';
-import type { Frame, Ipv4Packet, TcpSegment, UdpDatagram } from '../net/packets';
-import { shortBridge, summarize } from '../net/packets';
+import type { Frame, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
+import { isNdp, shortBridge, summarize } from '../net/packets';
 import { BROADCAST_IP, BROADCAST_MAC } from '../net/addr';
 import { L3Device } from '../sim/l3';
 import { isMulticast6 } from '../net/ipv6';
@@ -31,19 +31,21 @@ const hex = (n: number, digits: number) => '0x' + n.toString(16).toUpperCase().p
 
 function appText(f: Frame): string {
   const p = f.payload;
-  if (p.kind !== 'IPv4' || p.payload.kind !== 'TCP' || !p.payload.http) return '';
+  if ((p.kind !== 'IPv4' && p.kind !== 'IPv6') || p.payload.kind !== 'TCP' || !p.payload.http) return '';
   const m = p.payload.http;
   if (m.method) return `${m.method} ${m.path ?? '/'} HTTP/1.1\r\nHost: ${m.host ?? ''}\r\nUser-Agent: PacketViewer\r\n\r\n`;
   const body = m.body ?? '';
   return `HTTP/1.1 ${m.status ?? 200} ${m.status === 404 ? 'Not Found' : 'OK'}\r\nContent-Type: text/html\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
 }
 
-function l4Length(p: Ipv4Packet, f: Frame): number {
+function l4Length(p: IpPacket, f: Frame): number {
   const l4 = p.payload;
   if (l4.kind === 'ICMP') return 8 + 32;
+  if (l4.kind === 'ICMPv6') return l4.type === 'echo-request' || l4.type === 'echo-reply' ? 8 + 32 : l4.type === 'ra' ? 16 + 32 + 8 : 24 + 8;
   if (l4.kind === 'TCP') return 20 + appText(f).length;
   const m = l4.payload;
   if (m.kind === 'DHCP') return 8 + 300;
+  if (m.kind === 'DHCPv6') return 8 + 4 + 18 + (m.address ? 28 : 0) + (m.dns ? 20 : 0);
   return 8 + 12 + m.name.length + 6 + (m.response && m.answer ? 16 : 0);
 }
 
@@ -104,49 +106,55 @@ function headers(f: Frame): Header[] {
     });
     return out;
   }
+  const l4 = p.payload;
+  const protoNum =
+    l4.kind === 'ICMP' ? '0x01 (ICMP)' : l4.kind === 'ICMPv6' ? '58 (ICMPv6)' : l4.kind === 'TCP' ? '6 (TCP)' : '17 (UDP)';
   if (p.kind === 'IPv6') {
-    const m = p.payload;
-    const icmpType: Record<string, number> = { 'echo-request': 128, 'echo-reply': 129, rs: 133, ra: 134, ns: 135, na: 136, 'time-exceeded': 3, unreachable: 1 };
-    const bodyLen = m.type === 'echo-request' || m.type === 'echo-reply' ? 8 + 32 : m.type === 'ra' ? 16 + 32 + 8 : 24 + 8;
     out.push({
       title: 'IPv6',
       width: 32,
       rows: [
         [c('Ver', 6, 4), c('Traffic Class', '0x00', 8), c('Flow Label', '0x00000', 20)],
-        [c('Payload Length', bodyLen, 16), c('Next Header', '58 (ICMPv6)', 8), c('Hop Limit', p.hopLimit, 8)],
+        [c('Payload Length', l4Length(p, f), 16), c('Next Header', protoNum, 8), c('Hop Limit', p.hopLimit, 8)],
         [c('Quelladresse (128 Bit)', p.src, 32)],
         [c('Zieladresse (128 Bit)', p.dst, 32)],
       ],
     });
-    const rows: Cell[][] = [[c('Typ', `${icmpType[m.type]} (${summarize({ ...f, vlan: undefined }).split(':')[0]})`, 8), c('Code', 0, 8), c('Prüfsumme', '0x0000', 16)]];
-    if (m.id !== undefined) rows.push([c('Identifier', m.id, 16), c('Sequenznummer', m.seq ?? 0, 16)]);
-    if (m.type === 'ra') rows.push([c('Hop Limit', 64, 8), c('Flags', 'M=0 O=0', 8), c('Router Lifetime', '1800 s', 16)]);
-    if (m.target) rows.push([c('Target Address', m.target, 32)]);
-    if (m.prefix) rows.push([c('Option: Prefix Information', `${m.prefix}/${m.prefixLen} (autonom → SLAAC)`, 32)]);
-    if (m.mac) rows.push([c(m.type === 'na' ? 'Option: Target Link-Layer Address' : 'Option: Source Link-Layer Address', m.mac, 32)]);
+  } else {
     out.push({
-      title: ['ns', 'na', 'rs', 'ra'].includes(m.type) ? 'ICMPv6 – Neighbor Discovery (NDP)' : 'ICMPv6',
+      title: 'IPv4',
+      width: 32,
+      rows: [
+        [c('Ver', 4, 4), c('IHL', 5, 4), c('DSCP', '0x00', 8), c('Gesamtlänge', 20 + l4Length(p, f), 16)],
+        [c('Identifikation', '0x0000', 16), c('Flags', '0b010', 3), c('Fragment-Offset', 0, 13)],
+        [c('TTL', p.ttl, 8), c('Protokoll', protoNum, 8), c('Prüfsumme', '0x0000', 16)],
+        [c('Quell-IP', p.src, 32)],
+        [c('Ziel-IP', p.dst, 32)],
+        [c('Optionen', '–', 24), c('Padding', 0, 8)],
+      ],
+    });
+  }
+  if (l4.kind === 'ICMPv6') {
+    const icmpType: Record<string, number> = { 'echo-request': 128, 'echo-reply': 129, rs: 133, ra: 134, ns: 135, na: 136, 'time-exceeded': 3, unreachable: 1 };
+    const rows: Cell[][] = [[c('Typ', `${icmpType[l4.type]} (${summarize({ ...f, vlan: undefined }).split(':')[0]})`, 8), c('Code', 0, 8), c('Prüfsumme', '0x0000', 16)]];
+    if (l4.id !== undefined) rows.push([c('Identifier', l4.id, 16), c('Sequenznummer', l4.seq ?? 0, 16)]);
+    if (l4.type === 'ra') rows.push([c('Hop Limit', 64, 8), c('Flags', `M=${l4.managed ? 1 : 0} O=${l4.other ? 1 : 0}`, 8), c('Router Lifetime', '1800 s', 16)]);
+    if (l4.target) rows.push([c('Target Address', l4.target, 32)]);
+    if (l4.prefix) rows.push([c('Option: Prefix Information', `${l4.prefix}/${l4.prefixLen} (autonom → SLAAC)`, 32)]);
+    if (l4.mac) rows.push([c(l4.type === 'na' ? 'Option: Target Link-Layer Address' : 'Option: Source Link-Layer Address', l4.mac, 32)]);
+    out.push({
+      title: isNdp(l4) ? 'ICMPv6 – Neighbor Discovery (NDP)' : 'ICMPv6',
       width: 32,
       rows,
-      content: m.original ? `Fehlermeldung zu einem Paket an ${m.original.dst}` : m.type.startsWith('echo') ? '32 Byte Testdaten' : undefined,
+      content: l4.original
+        ? `Fehlermeldung zu einem Paket an ${l4.original.dst}`
+        : l4.type === 'ra'
+          ? `M-Flag ${l4.managed ? 'gesetzt: Adresse per DHCPv6 holen' : 'nicht gesetzt: Adresse per SLAAC bilden'} · O-Flag ${l4.other ? 'gesetzt: DNS per DHCPv6 holen' : 'nicht gesetzt'}`
+          : l4.type.startsWith('echo')
+            ? '32 Byte Testdaten'
+            : undefined,
     });
-    return out;
-  }
-  const l4 = p.payload;
-  const protoNum = l4.kind === 'ICMP' ? '0x01 (ICMP)' : l4.kind === 'TCP' ? '0x06 (TCP)' : '0x11 (UDP)';
-  out.push({
-    title: 'IPv4',
-    width: 32,
-    rows: [
-      [c('Ver', 4, 4), c('IHL', 5, 4), c('DSCP', '0x00', 8), c('Gesamtlänge', 20 + l4Length(p, f), 16)],
-      [c('Identifikation', '0x0000', 16), c('Flags', '0b010', 3), c('Fragment-Offset', 0, 13)],
-      [c('TTL', p.ttl, 8), c('Protokoll', protoNum, 8), c('Prüfsumme', '0x0000', 16)],
-      [c('Quell-IP', p.src, 32)],
-      [c('Ziel-IP', p.dst, 32)],
-      [c('Optionen', '–', 24), c('Padding', 0, 8)],
-    ],
-  });
-  if (l4.kind === 'ICMP') {
+  } else if (l4.kind === 'ICMP') {
     const type = { 'echo-request': 8, 'echo-reply': 0, 'time-exceeded': 11, unreachable: 3 }[l4.type];
     out.push({
       title: 'ICMP',
@@ -189,7 +197,25 @@ function headers(f: Frame): Header[] {
           .filter(Boolean)
           .join('\n'),
       });
+    } else if (m.kind === 'DHCPv6') {
+      const types: Record<string, number> = { SOLICIT: 1, ADVERTISE: 2, REQUEST: 3, REPLY: 7, 'INFORMATION-REQUEST': 11 };
+      out.push({
+        title: 'DHCPv6',
+        width: 32,
+        rows: [[c('Msg-Type', `${types[m.op]} (${m.op})`, 8), c('Transaction-ID', hex(m.xid & 0xffffff, 6), 24)]],
+        content: [
+          'Optionen:',
+          `   1 Client Identifier (DUID-LL): ${m.clientMac}`,
+          m.serverId ? `   2 Server Identifier: ${m.serverId}` : '',
+          m.address ? `   3 IA_NA – Adresse: ${m.address}/${m.prefixLen ?? 64}` : m.op === 'SOLICIT' || m.op === 'REQUEST' ? '   3 IA_NA – Adresse wird angefragt' : '',
+          m.dns ? `  23 DNS Recursive Name Server: ${m.dns}` : '',
+          m.op === 'INFORMATION-REQUEST' ? '   6 Option Request: DNS-Server (stateless DHCPv6)' : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      });
     } else {
+      const t = m.qtype ?? 'A';
       out.push({
         title: 'DNS',
         width: 32,
@@ -199,8 +225,8 @@ function headers(f: Frame): Header[] {
           [c('Autorität', 0, 16), c('Zusätzlich', 0, 16)],
         ],
         content: [
-          `Frage:   ${m.name}  Typ A  Klasse IN`,
-          m.response ? (m.answer ? `Antwort: ${m.name}  A  ${m.answer}  (TTL 86400)` : 'Antwort: – (Name nicht gefunden, NXDOMAIN)') : '',
+          `Frage:   ${m.name}  Typ ${t}  Klasse IN`,
+          m.response ? (m.answer ? `Antwort: ${m.name}  ${t}  ${m.answer}  (TTL 86400)` : 'Antwort: – (kein Eintrag dieses Typs, NXDOMAIN)') : '',
         ]
           .filter(Boolean)
           .join('\n'),
@@ -214,7 +240,7 @@ function headers(f: Frame): Header[] {
   return out;
 }
 
-function udpHeader(u: UdpDatagram, p: Ipv4Packet, f: Frame): Header {
+function udpHeader(u: UdpDatagram, p: IpPacket, f: Frame): Header {
   return {
     title: 'UDP',
     width: 32,
@@ -254,15 +280,21 @@ function osiRows(f: Frame, fromPort: string, toPort: string): OsiRow[] {
   let app = '';
   let l4 = '';
   let l3 = '';
-  if (p.kind === 'IPv6') {
-    l3 = `IPv6 ${p.src} → ${p.dst}, Hop Limit ${p.hopLimit} · ${summarize({ ...f, vlan: undefined })}`;
-  }
-  if (p.kind === 'IPv4') {
+  if (p.kind === 'IPv4' || p.kind === 'IPv6') {
     const x = p.payload;
-    l3 = `IPv4 ${p.src} → ${p.dst}, TTL ${p.ttl}${x.kind === 'ICMP' ? ' · ICMP' : ''}`;
+    l3 =
+      p.kind === 'IPv6'
+        ? `IPv6 ${p.src} → ${p.dst}, Hop Limit ${p.hopLimit}${x.kind === 'ICMPv6' ? ` · ${summarize({ ...f, vlan: undefined })}` : ''}`
+        : `IPv4 ${p.src} → ${p.dst}, TTL ${p.ttl}${x.kind === 'ICMP' ? ' · ICMP' : ''}`;
     if (x.kind === 'UDP') {
       l4 = `UDP Port ${x.srcPort} → ${x.dstPort}`;
-      app = x.payload.kind === 'DHCP' ? `DHCP ${x.payload.op}` : `DNS ${x.payload.response ? 'Antwort' : 'Anfrage'} „${x.payload.name}“`;
+      const m = x.payload;
+      app =
+        m.kind === 'DHCP'
+          ? `DHCP ${m.op}`
+          : m.kind === 'DHCPv6'
+            ? `DHCPv6 ${m.op}`
+            : `DNS ${m.response ? 'Antwort' : 'Anfrage'} (${m.qtype ?? 'A'}) „${m.name}“`;
     } else if (x.kind === 'TCP') {
       l4 = `TCP Port ${x.srcPort} → ${x.dstPort} [${x.flags.join(', ')}]`;
       if (x.http) app = x.http.method ? `HTTP GET ${x.http.path ?? '/'}` : `HTTP ${x.http.status}`;
@@ -357,7 +389,14 @@ function inbound(app: App, f: Frame, to: Endpoint): string[] {
       }
       return steps;
     }
-    steps.push(`Schicht 3: Die Ziel-IP ${p.dst} ${isMulticast6(p.dst) ? 'ist eine Multicast-Gruppe, in der ich bin' : 'gehört mir'} → weiter an ICMPv6.`);
+    steps.push(
+      `Schicht 3: Die Ziel-IP ${p.dst} ${isMulticast6(p.dst) ? 'ist eine Multicast-Gruppe, in der ich bin' : 'gehört mir'} → weiter an ${m.kind === 'ICMPv6' ? 'ICMPv6' : m.kind}.`,
+    );
+    if (m.kind !== 'ICMPv6') {
+      steps.push(`Schicht 4: ${m.kind} Zielport ${m.dstPort} → zuständige Anwendung bzw. zuständiger Dienst.`);
+      steps.push(`Schicht 7: ${summarize(f)}`);
+      return steps;
+    }
     switch (m.type) {
       case 'ns':
         steps.push(`NDP: Gesucht wird ${m.target}. Ist das meine Adresse, antworte ich mit einem Neighbor Advertisement (meine MAC) – das ersetzt ARP.`);

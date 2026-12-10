@@ -1,20 +1,26 @@
-// Server: Endgerät mit zuschaltbaren Diensten (DHCP, DNS inkl. Weiterleitung, HTTP).
+// Server: Endgerät mit zuschaltbaren Diensten (DHCP, DHCPv6, DNS inkl. Weiterleitung, HTTP) – IPv4 und IPv6.
 import { HostDevice } from './host';
 import type { StatusTable } from '../device';
-import type { Ipv4Packet, TcpSegment, UdpDatagram } from '../../net/packets';
-import { DhcpServer, lookupRecord, replyDns, serveDhcp, serveHttp } from '../services';
-import { isValidIp } from '../../net/addr';
+import type { IpPacket, TcpSegment, UdpDatagram } from '../../net/packets';
+import { DhcpServer, Dhcp6Server, lookupRecord, replyDns, serveDhcp, serveDhcp6, serveHttp } from '../services';
 import { serverPools } from '../../model/topology';
+import { eq6 } from '../../net/ipv6';
 
 export class ServerDevice extends HostDevice {
   readonly dhcpServer = new DhcpServer();
+  readonly dhcp6Server = new Dhcp6Server();
 
   reset(): void {
     super.reset();
     this.dhcpServer.reset();
+    this.dhcp6Server.reset();
   }
 
-  protected onUdp(pkt: Ipv4Packet, udp: UdpDatagram, port: number): void {
+  protected servesDhcp6(): boolean {
+    return !!this.cfg.services?.dhcp6?.enabled;
+  }
+
+  protected onUdp(pkt: IpPacket, udp: UdpDatagram, port: number): void {
     const s = this.cfg.services;
     const m = udp.payload;
     if (s && udp.dstPort === 67 && m.kind === 'DHCP') {
@@ -23,24 +29,32 @@ export class ServerDevice extends HostDevice {
       else this.drop(`DHCP ${m.op}: DHCP-Dienst ist auf diesem Server aus`);
       return;
     }
+    if (s && udp.dstPort === 547 && m.kind === 'DHCPv6' && pkt.kind === 'IPv6') {
+      if (s.dhcp6?.enabled) serveDhcp6(this, this.dhcp6Server, s.dhcp6, pkt, m, port);
+      else this.drop(`DHCPv6 ${m.op}: DHCPv6-Dienst ist auf diesem Server aus`);
+      return;
+    }
     if (s && udp.dstPort === 53 && m.kind === 'DNS' && !m.response) {
       if (!s.dns.enabled) {
         this.drop('DNS-Anfrage: DNS-Dienst ist auf diesem Server aus');
         return;
       }
-      const local = lookupRecord(s.dns.records, m.name);
-      if (local || !isValidIp(this.cfg.dns) || this.isLocalIp(this.cfg.dns)) {
+      const qtype = m.qtype ?? 'A';
+      const local = lookupRecord(s.dns.records, m.name, qtype);
+      const upstream = this.dnsServer();
+      const isSelf = !upstream || this.isLocalIp(upstream) || (this.v6 && this.isLocalIp6(upstream)) || eq6(upstream, this.global6(0) ?? undefined);
+      if (local || isSelf) {
         replyDns(this, pkt, udp, m, local);
       } else {
         // Unbekannter Name: an den eigenen DNS-Server weiterleiten (z. B. 8.8.8.8 im Internet)
-        this.resolve(m.name, (ip) => replyDns(this, pkt, udp, m, ip));
+        this.resolve(m.name, (ip) => replyDns(this, pkt, udp, m, ip), qtype);
       }
       return;
     }
     super.onUdp(pkt, udp, port);
   }
 
-  protected onTcpServer(pkt: Ipv4Packet, seg: TcpSegment, port: number): void {
+  protected onTcpServer(pkt: IpPacket, seg: TcpSegment, port: number): void {
     const s = this.cfg.services;
     if (s && seg.dstPort === 80 && s.http.enabled) {
       serveHttp(this, pkt, seg, () => s.http.page);
@@ -65,8 +79,15 @@ export class ServerDevice extends HostDevice {
         rows: [...this.dhcpServer.leases],
       });
     }
+    if (this.v6 && s?.dhcp6?.enabled) {
+      tables.push({ title: 'DHCPv6-Vergaben', head: ['Client (MAC)', 'IPv6-Adresse'], rows: [...this.dhcp6Server.leases] });
+    }
     if (s?.dns.enabled) {
-      tables.push({ title: 'DNS-Einträge', head: ['Name', 'IP-Adresse'], rows: s.dns.records.map((r) => [r.name, r.ip]) });
+      tables.push({
+        title: 'DNS-Einträge',
+        head: ['Name', 'Typ', 'Adresse'],
+        rows: s.dns.records.map((r) => [r.name, r.ip.includes(':') ? 'AAAA' : 'A', r.ip]),
+      });
     }
     return tables;
   }

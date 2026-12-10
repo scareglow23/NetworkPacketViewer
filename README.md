@@ -4,7 +4,7 @@ Leichtgewichtiger Netzwerk-Simulator für den Unterricht, angelehnt an die Topol
 Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation und offline.
 
 **Online ausprobieren:** https://scareglow23.github.io/NetworkPacketViewer/
-(Beispielaufgaben direkt: `…/NetworkPacketViewer/#beispiel=1` bis `#beispiel=5`)
+(Beispielaufgaben direkt: `…/NetworkPacketViewer/#beispiel=1` bis `#beispiel=9`)
 
 **Offline:** `npm install && npm run build`, danach `dist/index.html` per Doppelklick öffnen (Details unter „Entwicklung“).
 
@@ -49,10 +49,12 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 
 - **VLANs (802.1Q):** Switch-Ports als Access-Port (VLAN-ID) oder Trunk (erlaubte VLANs, Native VLAN). Router-on-a-Stick über Subinterfaces wie `Gi0/0.10`.
 - **IPv6:** wird pro Netz mit dem Knopf **„IPv6“** in der Werkzeugleiste eingeschaltet, standardmäßig ist es aus. Ist es aus, gibt es keine IPv6-Felder und keine IPv6-Pakete.
-  - Endgeräte beziehen ihre Adresse automatisch per SLAAC oder bekommen sie statisch. Die Link-Local-Adresse entsteht aus der MAC (EUI-64).
-  - Router senden Router Advertisements je Schnittstelle. Statische IPv6-Routen werden unterstützt.
+  - Endgeräte beziehen ihre Adresse automatisch oder bekommen sie statisch. Die Link-Local-Adresse entsteht aus der MAC (EUI-64).
+  - Router senden Router Advertisements je Schnittstelle, wahlweise für **SLAAC**, **SLAAC + DNS per DHCPv6** (O-Flag) oder **DHCPv6** (M-Flag). Statische IPv6-Routen werden unterstützt.
+  - **DHCPv6-Server** am Router oder Server (SOLICIT/ADVERTISE/REQUEST/REPLY bzw. INFORMATION-REQUEST).
   - NDP (Neighbor Solicitation/Advertisement über Solicited-Node-Multicast) ersetzt ARP. `ping` und `tracert` funktionieren mit IPv6-Adressen.
-  - Noch nicht dabei: DHCPv6 und DNS bzw. HTTP über IPv6.
+  - **DNS** mit AAAA-Einträgen, `nslookup` zeigt IPv4 und IPv6. **Webseiten** auch über IPv6 (`http://[2001:db8:1::10]/`).
+  - **Internet über IPv6** ohne NAT: Die Wolke hat 2001:db8:ffff::1, der öffentliche DNS ist 2001:db8:53::53.
 
 ## KI-Schnittstelle (MCP)
 

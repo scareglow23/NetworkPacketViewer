@@ -4,10 +4,12 @@ import { h, makeDraggable, placeInView } from './dom';
 import { abortCommand, executeCommand } from './terminal';
 import {
   DEVICE_LABELS,
+  defaultPool6,
   isValidVlan,
   parseVlanList,
   type DeviceConfig,
   type DhcpPoolConfig,
+  type Dhcp6PoolConfig,
   type DnsRecord,
   type PortConfig,
   type RouteConfig,
@@ -416,10 +418,11 @@ export class DeviceDialog {
       h(
         'div',
         { class: 'radio-row' },
-        radio(`ip6mode-${cfg.id}`, 'Automatisch (SLAAC)', slaac, () => {
+        radio(`ip6mode-${cfg.id}`, 'Automatisch', slaac, () => {
           cfg.ip6Mode = 'slaac';
           delete p.ip6;
           delete cfg.gateway6;
+          delete cfg.dns6;
           this.commit();
           this.app.requestSlaac(cfg.id);
           this.renderTab();
@@ -436,7 +439,9 @@ export class DeviceDialog {
         ? h(
             'p',
             { class: 'muted mono' },
-            p.ip6 ? `Adresse: ${p.ip6}/${p.prefix6 ?? 64}  ·  Gateway: ${cfg.gateway6 ?? '–'}` : 'Noch keine Adresse – es ist kein Router Advertisement angekommen.',
+            p.ip6
+              ? `Adresse: ${p.ip6}/${p.prefix6 ?? 64}  ·  Gateway: ${cfg.gateway6 ?? '–'}${cfg.dns6 ? `  ·  DNS: ${cfg.dns6}` : ''}`
+              : 'Noch keine Adresse – es ist kein Router Advertisement angekommen.',
           )
         : h(
             'div',
@@ -449,6 +454,7 @@ export class DeviceDialog {
               validate: isValidIp6,
               placeholder: 'z. B. 2001:db8:1::1 oder fe80::…',
             }),
+            textField('DNS-Server (IPv6)', cfg.dns6 ?? '', (v) => ((cfg.dns6 = v), this.commit()), { validate: isValidIp6, placeholder: 'z. B. 2001:db8:1::10' }),
           ),
     );
   }
@@ -457,11 +463,21 @@ export class DeviceDialog {
   private ipv6RouterFields(cfg: DeviceConfig): HTMLElement | null {
     if (!this.app.topo.ipv6) return null;
     const rows = cfg.ports.map((p) => {
-      const ra = h('input', { type: 'checkbox', checked: !!p.ra });
-      ra.addEventListener('change', () => {
-        p.ra = ra.checked;
-        this.commit();
-      });
+      const ra = select(
+        [
+          ['off', 'aus'],
+          ['slaac', 'SLAAC'],
+          ['slaac-dhcp6', 'SLAAC + DNS per DHCPv6'],
+          ['dhcp6', 'DHCPv6 (Adresse)'],
+        ],
+        p.ra ? p.raMode ?? 'slaac' : 'off',
+        (v) => {
+          p.ra = v !== 'off';
+          if (v === 'off' || v === 'slaac') delete p.raMode;
+          else p.raMode = v as 'slaac-dhcp6' | 'dhcp6';
+          this.commit();
+        },
+      );
       const pre = inlineInput(String(p.prefix6 ?? 64), (v) => ((p.prefix6 = Math.max(0, Math.min(128, parseInt(v, 10) || 64))), this.commit()), (v) =>
         isValidPrefixLen(Number(v)),
       );
@@ -472,7 +488,7 @@ export class DeviceDialog {
         h('td', {}, h('b', {}, p.name), h('div', { class: 'muted mono small' }, linkLocal(p.mac))),
         h('td', {}, inlineInput(p.ip6 ?? '', (v) => ((p.ip6 = v), this.commit()), isValidIp6, '2001:db8:1::1')),
         h('td', {}, pre),
-        h('td', {}, h('label', { class: 'check' }, ra, ' senden')),
+        h('td', {}, ra),
       );
     });
     return h(
@@ -482,7 +498,7 @@ export class DeviceDialog {
       h(
         'p',
         { class: 'muted' },
-        'Router Advertisements (RA) teilen den Endgeräten das Präfix mit; daraus bilden sie ihre Adresse selbst (SLAAC). Die Link-Local-Adresse (fe80::) entsteht automatisch aus der MAC.',
+        'Router Advertisements (RA) teilen den Endgeräten das Präfix mit. SLAAC: Die Geräte bilden ihre Adresse selbst. DHCPv6: Das RA verweist auf einen DHCPv6-Server (M-/O-Flag). Die Link-Local-Adresse (fe80::) entsteht automatisch aus der MAC.',
       ),
       h(
         'table',
@@ -507,6 +523,40 @@ export class DeviceDialog {
         },
         '2001:db8:2::/64 2001:db8:ff::2',
       ),
+      this.pool6Fields((cfg.dhcp6Pool ??= defaultPool6()), 'DHCPv6-Server des Routers – bedient die Schnittstelle, in deren Netz das Präfix liegt.'),
+    );
+  }
+
+  /** DHCPv6-Bereich: Präfix, Start (Hex) und Anzahl, DNS-Server */
+  private pool6Fields(pool: Dhcp6PoolConfig, note: string): HTMLElement {
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, 'DHCPv6-Server'),
+      checkField('aktiv', pool.enabled, (v) => {
+        pool.enabled = v;
+        this.commit();
+        this.renderTab();
+      }),
+      pool.enabled
+        ? h(
+            'div',
+            { class: 'grid2' },
+            textField('Präfix', pool.prefix, (v) => ((pool.prefix = v), this.commit()), { validate: isValidIp6, placeholder: '2001:db8:1::' }),
+            textField('Präfixlänge', String(pool.len), (v) => ((pool.len = Math.max(0, Math.min(128, parseInt(v, 10) || 64))), this.commit()), {
+              validate: (v) => isValidPrefixLen(Number(v)),
+            }),
+            textField('Erste Adresse (Hex, hinter dem Präfix)', pool.start, (v) => ((pool.start = v), this.commit()), {
+              validate: (v) => /^[0-9a-fA-F]{1,4}$/.test(v),
+              placeholder: '100',
+            }),
+            textField('Anzahl Adressen', String(pool.count), (v) => ((pool.count = Math.max(1, Math.min(1000, parseInt(v, 10) || 1))), this.commit()), {
+              validate: (v) => /^\d+$/.test(v),
+            }),
+            textField('DNS-Server (IPv6)', pool.dns, (v) => ((pool.dns = v), this.commit()), { validate: isValidIp6, placeholder: '2001:db8:1::10' }),
+          )
+        : null,
+      pool.enabled ? h('p', { class: 'muted' }, note) : null,
     );
   }
 
@@ -832,6 +882,7 @@ export class DeviceDialog {
         }),
       ),
       h('div', { class: 'task-actions' }, h('button', { onClick: addPool }, '+ Weiterer DHCP-Bereich')),
+      this.app.topo.ipv6 ? this.pool6Fields((s.dhcp6 ??= defaultPool6()), 'Clients fragen per DHCPv6, wenn das Router Advertisement das M-Flag (Adresse) oder O-Flag (nur DNS) setzt.') : null,
       h(
         'fieldset',
         {},
@@ -841,7 +892,9 @@ export class DeviceDialog {
           this.commit();
         }),
         textArea(
-          'Einträge (A-Records) – eine pro Zeile: Name IP-Adresse',
+          this.app.topo.ipv6
+            ? 'Einträge – eine pro Zeile: Name Adresse (IPv4 = A-Record, IPv6 = AAAA-Record)'
+            : 'Einträge (A-Records) – eine pro Zeile: Name IP-Adresse',
           s.dns.records.map((r) => `${r.name} ${r.ip}`).join('\n'),
           4,
           (v) => {

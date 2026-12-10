@@ -43,15 +43,34 @@ export interface DnsMessage {
   kind: 'DNS';
   id: number;
   name: string;
+  /** Abfragetyp: A (IPv4, Standard) oder AAAA (IPv6) */
+  qtype?: 'A' | 'AAAA';
   response: boolean;
   answer?: string | null;
+}
+
+export type Dhcp6Op = 'SOLICIT' | 'ADVERTISE' | 'REQUEST' | 'REPLY' | 'INFORMATION-REQUEST';
+
+/** DHCPv6 (vereinfacht): stateful = Adresse + DNS, stateless = nur DNS */
+export interface Dhcp6Message {
+  kind: 'DHCPv6';
+  op: Dhcp6Op;
+  xid: number;
+  /** Client-Kennung (DUID, hier aus der MAC) */
+  clientMac: string;
+  /** Vergebene Adresse (IA_NA) */
+  address?: string;
+  prefixLen?: number;
+  dns?: string;
+  /** Server-Kennung (Adresse des Servers) */
+  serverId?: string;
 }
 
 export interface UdpDatagram {
   kind: 'UDP';
   srcPort: number;
   dstPort: number;
-  payload: DhcpMessage | DnsMessage;
+  payload: DhcpMessage | DnsMessage | Dhcp6Message;
 }
 
 export type TcpFlag = 'SYN' | 'ACK' | 'PSH' | 'FIN' | 'RST';
@@ -99,6 +118,9 @@ export interface Icmp6Message {
   /** RA: Präfix für SLAAC */
   prefix?: string;
   prefixLen?: number;
+  /** RA-Flags: M = Adresse per DHCPv6 (stateful), O = weitere Infos (DNS) per DHCPv6 (stateless) */
+  managed?: boolean;
+  other?: boolean;
   /** Fehlermeldungen: ursprüngliches Paket */
   original?: { dst: string; id: number; seq: number };
 }
@@ -108,8 +130,11 @@ export interface Ipv6Packet {
   src: string;
   dst: string;
   hopLimit: number;
-  payload: Icmp6Message;
+  payload: Icmp6Message | UdpDatagram | TcpSegment;
 }
+
+/** IPv4- oder IPv6-Paket */
+export type IpPacket = Ipv4Packet | Ipv6Packet;
 
 /** Spanning-Tree-BPDU (IEEE 802.1D, vereinfacht) */
 export interface BpduPacket {
@@ -135,12 +160,13 @@ export interface Frame {
   payload: ArpPacket | Ipv4Packet | BpduPacket | Ipv6Packet;
 }
 
-export type Proto = 'ARP' | 'STP' | 'ICMP' | 'DHCP' | 'DNS' | 'TCP' | 'HTTP' | 'ICMPv6' | 'NDP';
-export const PROTOS: Proto[] = ['ARP', 'STP', 'ICMP', 'DHCP', 'DNS', 'TCP', 'HTTP', 'ICMPv6', 'NDP'];
+export type Proto = 'ARP' | 'STP' | 'ICMP' | 'DHCP' | 'DNS' | 'TCP' | 'HTTP' | 'ICMPv6' | 'NDP' | 'DHCPv6';
+export const PROTOS: Proto[] = ['ARP', 'STP', 'ICMP', 'DHCP', 'DNS', 'TCP', 'HTTP', 'ICMPv6', 'NDP', 'DHCPv6'];
 /** Protokolle, die nur bei eingeschaltetem IPv6 vorkommen (Filter nur dann anzeigen) */
-export const IPV6_PROTOS: Proto[] = ['ICMPv6', 'NDP'];
+export const IPV6_PROTOS: Proto[] = ['ICMPv6', 'NDP', 'DHCPv6'];
 
 export const PROTO_COLORS: Record<Proto, string> = {
+  DHCPv6: '#c2410c',
   ICMPv6: '#a61e4d',
   NDP: '#7048e8',
   STP: '#3d5afe',
@@ -163,17 +189,24 @@ export function frameColor(f: Frame): string {
   return PROTO_COLORS[protoOf(f)];
 }
 
+/** Ist die ICMPv6-Nachricht Teil von NDP (Neighbor Discovery)? */
+export function isNdp(m: Icmp6Message): boolean {
+  return m.type === 'ns' || m.type === 'na' || m.type === 'rs' || m.type === 'ra';
+}
+
 /** Ist der Frame eine Antwort (Echo-Antwort, ARP-Antwort, DHCP OFFER/ACK, DNS-/HTTP-Antwort, TCP SYN/ACK)? */
 export function isReply(f: Frame): boolean {
   const p = f.payload;
   if (p.kind === 'ARP') return p.op === 'reply';
   if (p.kind === 'BPDU') return false;
-  if (p.kind === 'IPv6') return p.payload.type === 'echo-reply' || p.payload.type === 'na' || p.payload.type === 'ra';
   const l4 = p.payload;
+  if (l4.kind === 'ICMPv6') return l4.type === 'echo-reply' || l4.type === 'na' || l4.type === 'ra';
   if (l4.kind === 'ICMP') return l4.type !== 'echo-request';
   if (l4.kind === 'UDP') {
     const m = l4.payload;
-    return m.kind === 'DHCP' ? m.op === 'OFFER' || m.op === 'ACK' : m.response;
+    if (m.kind === 'DHCP') return m.op === 'OFFER' || m.op === 'ACK';
+    if (m.kind === 'DHCPv6') return m.op === 'ADVERTISE' || m.op === 'REPLY';
+    return m.response;
   }
   if (l4.http) return l4.http.status !== undefined;
   return l4.flags.includes('SYN') && l4.flags.includes('ACK');
@@ -183,8 +216,8 @@ export function protoOf(f: Frame): Proto {
   const p = f.payload;
   if (p.kind === 'ARP') return 'ARP';
   if (p.kind === 'BPDU') return 'STP';
-  if (p.kind === 'IPv6') return ['ns', 'na', 'rs', 'ra'].includes(p.payload.type) ? 'NDP' : 'ICMPv6';
   const l4 = p.payload;
+  if (l4.kind === 'ICMPv6') return isNdp(l4) ? 'NDP' : 'ICMPv6';
   if (l4.kind === 'ICMP') return 'ICMP';
   if (l4.kind === 'UDP') return l4.payload.kind;
   return l4.http ? 'HTTP' : 'TCP';
@@ -213,23 +246,25 @@ const ICMP6_LABEL: Record<Icmp6Type, string> = {
   unreachable: 'Ziel nicht erreichbar',
 };
 
+function summarizeIcmp6(p: Ipv6Packet, m: Icmp6Message): string {
+  switch (m.type) {
+    case 'ns':
+      return p.src === '::' ? `NDP NS (DAD): Ist ${m.target} schon vergeben?` : `NDP Neighbor Solicitation: Wer hat ${m.target}?`;
+    case 'na':
+      return `NDP Neighbor Advertisement: ${m.target} ist ${m.mac}`;
+    case 'rs':
+      return 'NDP Router Solicitation: Gibt es hier einen Router?';
+    case 'ra': {
+      const flags = [m.managed ? 'M' : '', m.other ? 'O' : ''].filter(Boolean).join('');
+      return `NDP Router Advertisement: Präfix ${m.prefix ?? '?'}/${m.prefixLen ?? '?'}${flags ? ` · Flags ${flags}` : ''}`;
+    }
+    default:
+      return `ICMPv6 ${ICMP6_LABEL[m.type]} ${p.src} → ${p.dst}`;
+  }
+}
+
 function summarizePayload(f: Frame): string {
   const p = f.payload;
-  if (p.kind === 'IPv6') {
-    const m = p.payload;
-    switch (m.type) {
-      case 'ns':
-        return p.src === '::' ? `NDP NS (DAD): Ist ${m.target} schon vergeben?` : `NDP Neighbor Solicitation: Wer hat ${m.target}?`;
-      case 'na':
-        return `NDP Neighbor Advertisement: ${m.target} ist ${m.mac}`;
-      case 'rs':
-        return 'NDP Router Solicitation: Gibt es hier einen Router?';
-      case 'ra':
-        return `NDP Router Advertisement: Präfix ${m.prefix ?? '?'}/${m.prefixLen ?? '?'}`;
-      default:
-        return `ICMPv6 ${ICMP6_LABEL[m.type]} ${p.src} → ${p.dst}`;
-    }
-  }
   if (p.kind === 'BPDU') return `STP-BPDU: Root ${shortBridge(p.root)}, Kosten ${p.cost} (von ${shortBridge(p.bridge)} ${p.portName})`;
   if (p.kind === 'ARP') {
     if (p.op === 'request' && p.senderIp === '0.0.0.0') return `ARP-Probe: Ist ${p.targetIp} schon vergeben?`;
@@ -238,15 +273,20 @@ function summarizePayload(f: Frame): string {
       : `ARP-Antwort: ${p.senderIp} ist ${p.senderMac}`;
   }
   const l4 = p.payload;
+  if (l4.kind === 'ICMPv6') return summarizeIcmp6(p as Ipv6Packet, l4);
   if (l4.kind === 'ICMP') return `ICMP ${ICMP_LABEL[l4.type]} ${p.src} → ${p.dst}`;
   if (l4.kind === 'UDP') {
     const m = l4.payload;
     if (m.kind === 'DHCP') return `DHCP ${m.op}${m.yourIp ? ' ' + m.yourIp : ''}${m.relayIp ? ` (über Relay ${m.relayIp})` : ''}`;
-    return m.response ? `DNS-Antwort: ${m.name} = ${m.answer ?? 'nicht gefunden'}` : `DNS-Anfrage: ${m.name}`;
+    if (m.kind === 'DHCPv6') return `DHCPv6 ${m.op}${m.address ? ' ' + m.address : ''}${m.dns && !m.address && m.op === 'REPLY' ? ` (DNS ${m.dns})` : ''}`;
+    const t = m.qtype ?? 'A';
+    return m.response ? `DNS-Antwort (${t}): ${m.name} = ${m.answer ?? 'nicht gefunden'}` : `DNS-Anfrage (${t}): ${m.name}`;
   }
   if (l4.http?.method) return `HTTP GET http://${l4.http.host ?? ''}${l4.http.path ?? '/'}`;
   if (l4.http?.status !== undefined) return `HTTP-Antwort ${l4.http.status}`;
-  return `TCP [${l4.flags.join(',')}] ${p.src}:${l4.srcPort} → ${p.dst}:${l4.dstPort}`;
+  const src = p.kind === 'IPv6' ? `[${p.src}]` : p.src;
+  const dst = p.kind === 'IPv6' ? `[${p.dst}]` : p.dst;
+  return `TCP [${l4.flags.join(',')}] ${src}:${l4.srcPort} → ${dst}:${l4.dstPort}`;
 }
 
 export interface Layer {
@@ -267,26 +307,6 @@ export function layers(f: Frame): Layer[] {
       ],
     },
   ];
-  if (p.kind === 'IPv6') {
-    const m = p.payload;
-    out.push({
-      title: 'Schicht 3 – IPv6',
-      fields: [
-        ['Quell-IP', p.src],
-        ['Ziel-IP', p.dst],
-        ['Hop Limit', String(p.hopLimit)],
-        ['Next Header', '58 (ICMPv6)'],
-      ],
-    });
-    const fields: [string, string][] = [['Typ', ICMP6_LABEL[m.type]]];
-    if (m.id !== undefined) fields.push(['ID', String(m.id)], ['Sequenz', String(m.seq ?? 0)]);
-    if (m.target) fields.push(['Zieladresse (Target)', m.target]);
-    if (m.mac) fields.push(['Link-Layer-Adresse', m.mac]);
-    if (m.prefix) fields.push(['Präfix', `${m.prefix}/${m.prefixLen}`]);
-    if (m.original) fields.push(['Ursprüngliches Ziel', m.original.dst]);
-    out.push({ title: ['ns', 'na', 'rs', 'ra'].includes(m.type) ? 'ICMPv6 – NDP' : 'ICMPv6', fields });
-    return out;
-  }
   if (p.kind === 'BPDU') {
     out.push({
       title: 'STP – Bridge Protocol Data Unit',
@@ -313,17 +333,39 @@ export function layers(f: Frame): Layer[] {
     return out;
   }
   const l4 = p.payload;
-  const protoName = l4.kind === 'ICMP' ? 'ICMP (1)' : l4.kind === 'TCP' ? 'TCP (6)' : 'UDP (17)';
-  out.push({
-    title: 'Schicht 3 – IPv4',
-    fields: [
-      ['Quell-IP', p.src],
-      ['Ziel-IP', p.dst],
-      ['TTL', String(p.ttl)],
-      ['Protokoll', protoName],
-    ],
-  });
-  if (l4.kind === 'ICMP') {
+  const protoName =
+    l4.kind === 'ICMP' ? 'ICMP (1)' : l4.kind === 'ICMPv6' ? 'ICMPv6 (58)' : l4.kind === 'TCP' ? 'TCP (6)' : 'UDP (17)';
+  if (p.kind === 'IPv6') {
+    out.push({
+      title: 'Schicht 3 – IPv6',
+      fields: [
+        ['Quell-IP', p.src],
+        ['Ziel-IP', p.dst],
+        ['Hop Limit', String(p.hopLimit)],
+        ['Next Header', protoName],
+      ],
+    });
+  } else {
+    out.push({
+      title: 'Schicht 3 – IPv4',
+      fields: [
+        ['Quell-IP', p.src],
+        ['Ziel-IP', p.dst],
+        ['TTL', String(p.ttl)],
+        ['Protokoll', protoName],
+      ],
+    });
+  }
+  if (l4.kind === 'ICMPv6') {
+    const fields: [string, string][] = [['Typ', ICMP6_LABEL[l4.type]]];
+    if (l4.id !== undefined) fields.push(['ID', String(l4.id)], ['Sequenz', String(l4.seq ?? 0)]);
+    if (l4.target) fields.push(['Zieladresse (Target)', l4.target]);
+    if (l4.mac) fields.push(['Link-Layer-Adresse', l4.mac]);
+    if (l4.prefix) fields.push(['Präfix', `${l4.prefix}/${l4.prefixLen}`]);
+    if (l4.type === 'ra') fields.push(['Flags', `M=${l4.managed ? 1 : 0} (Adresse per DHCPv6), O=${l4.other ? 1 : 0} (DNS per DHCPv6)`]);
+    if (l4.original) fields.push(['Ursprüngliches Ziel', l4.original.dst]);
+    out.push({ title: isNdp(l4) ? 'ICMPv6 – NDP' : 'ICMPv6', fields });
+  } else if (l4.kind === 'ICMP') {
     const fields: [string, string][] = [
       ['Typ', ICMP_LABEL[l4.type]],
       ['ID', String(l4.id)],
@@ -353,13 +395,24 @@ export function layers(f: Frame): Layer[] {
       if (m.gateway) fields.push(['Gateway', m.gateway]);
       if (m.dns) fields.push(['DNS-Server', m.dns]);
       out.push({ title: 'Schicht 7 – DHCP', fields });
+    } else if (m.kind === 'DHCPv6') {
+      const fields: [string, string][] = [
+        ['Nachricht', m.op],
+        ['Transaktions-ID', '0x' + m.xid.toString(16)],
+        ['Client (DUID aus MAC)', m.clientMac],
+      ];
+      if (m.serverId) fields.push(['Server', m.serverId]);
+      if (m.address) fields.push(['Adresse (IA_NA)', `${m.address}/${m.prefixLen ?? 64}`]);
+      if (m.dns) fields.push(['DNS-Server', m.dns]);
+      out.push({ title: 'Schicht 7 – DHCPv6', fields });
     } else {
       const fields: [string, string][] = [
         ['Art', m.response ? 'Antwort' : 'Anfrage'],
         ['ID', String(m.id)],
         ['Name', m.name],
+        ['Typ', m.qtype === 'AAAA' ? 'AAAA (IPv6-Adresse)' : 'A (IPv4-Adresse)'],
       ];
-      if (m.response) fields.push(['Adresse (A)', m.answer ?? 'nicht gefunden']);
+      if (m.response) fields.push(['Antwort', m.answer ?? 'nicht gefunden']);
       out.push({ title: 'Schicht 7 – DNS', fields });
     }
   } else {

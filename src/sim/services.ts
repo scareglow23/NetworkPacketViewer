@@ -1,8 +1,9 @@
 // Server-Dienste, die von Server, Router und Internet gemeinsam genutzt werden.
 import type { L3Device } from './l3';
-import type { DhcpMessage, DnsMessage, HttpMessage, Ipv4Packet, TcpFlag, TcpSegment, UdpDatagram } from '../net/packets';
-import type { DhcpPoolConfig, DnsRecord } from '../model/topology';
+import type { Dhcp6Message, DhcpMessage, DnsMessage, HttpMessage, IpPacket, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../net/packets';
+import type { Dhcp6PoolConfig, DhcpPoolConfig, DnsRecord } from '../model/topology';
 import { BROADCAST_IP, intToIp, isValidIp, isValidMask, parseIp, sameSubnet } from '../net/addr';
+import { ALL_DHCP6_SERVERS, eq6, formatIp6, isValidIp6, norm6, parseIp6, sameNet6 } from '../net/ipv6';
 
 export class DhcpServer {
   /** MAC → vergebene IP */
@@ -110,41 +111,32 @@ export function serveDhcp(
   );
 }
 
-export function lookupRecord(records: DnsRecord[], name: string): string | null {
+/** DNS-Eintrag suchen: Typ A liefert IPv4-, Typ AAAA IPv6-Adressen */
+export function lookupRecord(records: DnsRecord[], name: string, qtype: 'A' | 'AAAA' = 'A'): string | null {
   const n = name.trim().toLowerCase();
-  return records.find((r) => r.name.trim().toLowerCase() === n)?.ip ?? null;
+  const rec = records.find((r) => r.name.trim().toLowerCase() === n && (qtype === 'AAAA' ? isValidIp6(r.ip) : isValidIp(r.ip)));
+  return rec ? (qtype === 'AAAA' ? norm6(rec.ip) : rec.ip) : null;
 }
 
-export function replyDns(dev: L3Device, pkt: Ipv4Packet, udp: UdpDatagram, msg: DnsMessage, answer: string | null): void {
-  dev.sendIp({
-    kind: 'IPv4',
-    src: pkt.dst,
-    dst: pkt.src,
-    ttl: 128,
-    payload: {
-      kind: 'UDP',
-      srcPort: 53,
-      dstPort: udp.srcPort,
-      payload: { kind: 'DNS', id: msg.id, name: msg.name, response: true, answer },
-    },
+/** DNS-Antwort – über IPv4 oder IPv6, je nachdem, wie die Anfrage kam */
+export function replyDns(dev: L3Device, pkt: IpPacket, udp: UdpDatagram, msg: DnsMessage, answer: string | null): void {
+  dev.reply(pkt, {
+    kind: 'UDP',
+    srcPort: 53,
+    dstPort: udp.srcPort,
+    payload: { kind: 'DNS', id: msg.id, name: msg.name, qtype: msg.qtype ?? 'A', response: true, answer },
   });
 }
 
-/** Minimaler Webserver: beantwortet SYN mit SYN/ACK und GET mit der Seite. */
+/** Minimaler Webserver: beantwortet SYN mit SYN/ACK und GET mit der Seite (IPv4 und IPv6). */
 export function serveHttp(
   dev: L3Device,
-  pkt: Ipv4Packet,
+  pkt: IpPacket,
   seg: TcpSegment,
   page: (host: string, path: string) => string | null,
 ): void {
   const reply = (flags: TcpFlag[], http?: HttpMessage) =>
-    dev.sendIp({
-      kind: 'IPv4',
-      src: pkt.dst,
-      dst: pkt.src,
-      ttl: 128,
-      payload: { kind: 'TCP', srcPort: seg.dstPort, dstPort: seg.srcPort, flags, seq: seg.ack, ack: seg.seq + 1, http },
-    });
+    dev.reply(pkt, { kind: 'TCP', srcPort: seg.dstPort, dstPort: seg.srcPort, flags, seq: seg.ack, ack: seg.seq + 1, http });
   if (seg.flags.includes('SYN')) {
     reply(['SYN', 'ACK']);
   } else if (seg.http?.method === 'GET') {
@@ -156,6 +148,72 @@ export function serveHttp(
         : { kind: 'HTTP', status: 200, body },
     );
   }
+}
+
+// ---------- DHCPv6 ----------
+
+export const DHCP6_GROUP = ALL_DHCP6_SERVERS;
+
+export class Dhcp6Server {
+  /** MAC → vergebene IPv6-Adresse */
+  readonly leases = new Map<string, string>();
+
+  allocate(pool: Dhcp6PoolConfig, mac: string, isTaken: (ip: string) => boolean): string | null {
+    const base = parseIp6(pool.prefix);
+    const start = parseInt(pool.start || '100', 16);
+    if (base === null || !Number.isFinite(start)) return null;
+    const existing = this.leases.get(mac);
+    if (existing && sameNet6(existing, pool.prefix, pool.len)) return existing;
+    const used = new Set(this.leases.values());
+    for (let i = 0; i < Math.max(1, pool.count); i++) {
+      const ip = formatIp6(base + BigInt(start + i));
+      if (!used.has(ip) && !isTaken(ip)) return ip;
+    }
+    return null;
+  }
+
+  reset(): void {
+    this.leases.clear();
+  }
+}
+
+/**
+ * DHCPv6-Server: SOLICIT → ADVERTISE, REQUEST → REPLY (Adresse + DNS) und
+ * INFORMATION-REQUEST → REPLY (nur DNS, "stateless"). Antwortet direkt an die Link-Local-Adresse des Clients.
+ */
+export function serveDhcp6(dev: L3Device, server: Dhcp6Server, pool: Dhcp6PoolConfig, pkt: Ipv6Packet, msg: Dhcp6Message, port: number): void {
+  if (msg.op === 'ADVERTISE' || msg.op === 'REPLY') {
+    dev.drop(`DHCPv6 ${msg.op} ist eine Server-Antwort – hier ignoriert`);
+    return;
+  }
+  const serverId = dev.global6(port) ?? dev.linkLocalOf(port);
+  if (msg.op === 'REQUEST' && msg.serverId && !eq6(msg.serverId, serverId)) {
+    dev.drop(`DHCPv6 REQUEST gilt dem Server ${msg.serverId}`);
+    return;
+  }
+  const answer = (op: Dhcp6Message['op'], extra: Partial<Dhcp6Message>) =>
+    dev.sendIp6(
+      {
+        kind: 'IPv6',
+        src: dev.linkLocalOf(port),
+        dst: pkt.src,
+        hopLimit: 255,
+        payload: { kind: 'UDP', srcPort: 547, dstPort: 546, payload: { kind: 'DHCPv6', op, xid: msg.xid, clientMac: msg.clientMac, serverId, ...extra } },
+      },
+      port,
+    );
+  const dns = isValidIp6(pool.dns) ? norm6(pool.dns) : undefined;
+  if (msg.op === 'INFORMATION-REQUEST') {
+    answer('REPLY', { dns });
+    return;
+  }
+  const ip = server.allocate(pool, msg.clientMac, (x) => dev.isLocalIp6(x));
+  if (!ip) {
+    dev.note('DHCPv6: Keine freie Adresse mehr im Bereich');
+    return;
+  }
+  server.leases.set(msg.clientMac, ip);
+  answer(msg.op === 'SOLICIT' ? 'ADVERTISE' : 'REPLY', { address: ip, prefixLen: pool.len, dns });
 }
 
 const HTML_ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };

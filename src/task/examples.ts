@@ -1,5 +1,5 @@
 // Mitgelieferte Beispielaufgaben (mit Musterlösung für die Tests).
-import { connect, createDevice, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
+import { connect, createDevice, defaultPool6, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { createExample } from '../model/example';
 import { emptyTask, newId, type Check, type CheckDraft, type Task } from '../model/task';
 
@@ -426,10 +426,10 @@ function ipv6Slaac(): ExampleTask {
   task.title = '8 · IPv6 mit SLAAC';
   task.text = [
     'Das Netz soll IPv6 sprechen – ohne dass an den Endgeräten etwas eingetragen wird.',
-    'Die Endgeräte stehen auf „Automatisch (SLAAC)“ und haben bisher nur eine Link-Local-Adresse (fe80::…).',
+    'Die Endgeräte stehen bei IPv6 auf „Automatisch“ und haben bisher nur eine Link-Local-Adresse (fe80::…).',
     '',
     '1. Router: Gi0/0 bekommt 2001:db8:1::1/64, Gi0/1 bekommt 2001:db8:2::1/64.',
-    '2. An beiden Schnittstellen „RA senden“ einschalten.',
+    '2. An beiden Schnittstellen RA auf „SLAAC“ stellen.',
     '3. Beobachte im Simulationsmodus Router Solicitation und Router Advertisement – und wie die PCs',
     '   ihre Adresse aus Präfix + MAC (EUI-64) bilden. ipconfig zeigt das Ergebnis.',
     '4. Teste ping zwischen den Netzen mit den IPv6-Adressen.',
@@ -456,6 +456,58 @@ function ipv6Slaac(): ExampleTask {
   };
 }
 
+// ---------- 9: IPv6 mit DHCPv6 und DNS ----------
+
+function ipv6Dhcp(): ExampleTask {
+  const { topo, add, link } = builder();
+  topo.ipv6 = true;
+  const r = add('router', 430, 80, (d) => {
+    Object.assign(d.ports[0], { ip6: '2001:db8:1::1', prefix6: 64, ra: true });
+  });
+  const sw = add('switch', 430, 230);
+  const srv = add('server', 230, 400, (d) => {
+    d.name = 'Server0';
+    d.ip6Mode = 'static';
+    Object.assign(d.ports[0], { ip6: '2001:db8:1::10', prefix6: 64 });
+    d.gateway6 = '2001:db8:1::1';
+    d.services!.dns = { enabled: true, records: [{ name: 'www.schule.lan', ip: '2001:db8:1::10' }] };
+    d.services!.http = { enabled: true, page: '<h1>Schulserver</h1><p>Erreichbar über IPv6.</p>' };
+  });
+  const pc0 = add('pc', 430, 400);
+  const nb0 = add('laptop', 630, 400);
+  link(r, 0, sw, 0);
+  link(srv, 0, sw, 1);
+  link(pc0, 0, sw, 2);
+  link(nb0, 0, sw, 3);
+  const task = emptyTask(topo);
+  task.title = '9 · IPv6 mit DHCPv6 und DNS';
+  task.text = [
+    'Das Netz läuft nur mit IPv6. Die Endgeräte bilden ihre Adresse bisher per SLAAC – einen DNS-Server kennen sie aber nicht. Deshalb soll ein DHCPv6-Server die Adressen und den DNS-Server verteilen.',
+    '',
+    '1. Server0: DHCPv6-Server einschalten – Präfix 2001:db8:1::/64, DNS-Server 2001:db8:1::10.',
+    '2. Router: an Gi0/0 RA auf „DHCPv6 (Adresse)“ stellen (M-Flag). Alternativ reicht für den DNS-Server auch „SLAAC + DNS per DHCPv6“ (O-Flag) – probiere beides und vergleiche im Simulationsmodus.',
+    '3. ipconfig an PC0 zeigt Adresse und DNS-Server. Öffne im Browser www.schule.lan.',
+  ].join('\n');
+  task.checks = [
+    c({ type: 'dns', from: pc0.id, name: 'www.schule.lan', expectIp: '2001:db8:1::10', points: 3, hint: 'Kennt PC0 einen DNS-Server (IPv6)? Den bekommt er nur per DHCPv6 – RA-Flag am Router prüfen.' }),
+    c({ type: 'http', from: nb0.id, url: 'www.schule.lan', contains: 'Schulserver', expect: true, points: 2 }),
+    c({ type: 'ping', from: pc0.id, to: nb0.id, expect: true, points: 1 }),
+  ];
+  task.locks.readonly = [pc0.id, nb0.id];
+  task.locks.allowAdd = false;
+  task.locks.allowDelete = false;
+  return {
+    task,
+    solution: () => {
+      const t = structuredClone(task.start);
+      const rr = byName(t, 'Router0');
+      rr.ports[0].raMode = 'dhcp6';
+      byName(t, 'Server0').services!.dhcp6 = { ...defaultPool6(), enabled: true, prefix: '2001:db8:1::', dns: '2001:db8:1::10' };
+      return t;
+    },
+  };
+}
+
 export const EXAMPLE_TASKS: ExampleTask[] = [
   firstNetwork(),
   dhcpDns(),
@@ -465,4 +517,5 @@ export const EXAMPLE_TASKS: ExampleTask[] = [
   vlanSeparation(),
   routerOnAStick(),
   ipv6Slaac(),
+  ipv6Dhcp(),
 ];

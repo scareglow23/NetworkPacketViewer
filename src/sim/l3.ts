@@ -1,8 +1,9 @@
 // Gemeinsame Schicht-3-Logik für alle Geräte mit IP-Adressen (Endgeräte, Server, Router, Internet):
 // ARP, Routing-Entscheidung, Versand, lokale Zustellung, Echo-Antworten.
 import { SimDevice, type StatusTable } from './device';
-import type { ArpPacket, Frame, Icmp6Message, IcmpMessage, Ipv4Packet, Ipv6Packet, TcpSegment, UdpDatagram } from '../net/packets';
+import type { ArpPacket, Frame, Icmp6Message, IcmpMessage, IpPacket, Ipv4Packet, Ipv6Packet, TcpSegment, UdpDatagram } from '../net/packets';
 import {
+  ALL_DHCP6_SERVERS,
   ALL_NODES,
   ALL_ROUTERS,
   UNSPECIFIED,
@@ -242,6 +243,7 @@ export abstract class L3Device extends SimDevice {
     if (!isValidIp6(ip)) return false;
     if (eq6(ip, ALL_NODES)) return true;
     if (eq6(ip, ALL_ROUTERS)) return this.isRouter6();
+    if (eq6(ip, ALL_DHCP6_SERVERS)) return this.servesDhcp6();
     return this.cfg.ports.some((_, i) => {
       const own = [this.linkLocalOf(i), this.global6(i)].filter((x): x is string => !!x);
       return own.some((a) => eq6(ip, a) || eq6(ip, solicitedNode(a)));
@@ -249,6 +251,11 @@ export abstract class L3Device extends SimDevice {
   }
 
   protected isRouter6(): boolean {
+    return false;
+  }
+
+  /** Läuft hier ein DHCPv6-Server? (dann Mitglied der Gruppe ff02::1:2) */
+  protected servesDhcp6(): boolean {
     return false;
   }
 
@@ -378,6 +385,14 @@ export abstract class L3Device extends SimDevice {
 
   protected deliver6(pkt: Ipv6Packet, port: number): void {
     const m = pkt.payload;
+    if (m.kind === 'UDP') {
+      this.onUdp(pkt, m, port);
+      return;
+    }
+    if (m.kind === 'TCP') {
+      this.onTcp(pkt, m, port);
+      return;
+    }
     const me = this.cfg.ports[port];
     switch (m.type) {
       case 'ns':
@@ -572,20 +587,34 @@ export abstract class L3Device extends SimDevice {
 
   protected onIcmp(_pkt: Ipv4Packet, _msg: IcmpMessage, _port: number): void {}
 
-  protected onUdp(_pkt: Ipv4Packet, udp: UdpDatagram, _port: number): void {
+  protected onUdp(_pkt: IpPacket, udp: UdpDatagram, _port: number): void {
     this.drop(`kein Dienst auf UDP-Port ${udp.dstPort}`);
   }
 
   /** Standard: kein Dienst auf dem Port → Verbindung mit RST ablehnen. */
-  protected onTcp(pkt: Ipv4Packet, seg: TcpSegment, _port: number): void {
+  protected onTcp(pkt: IpPacket, seg: TcpSegment, _port: number): void {
     if (seg.flags.includes('RST')) return;
-    this.sendIp({
-      kind: 'IPv4',
-      src: pkt.dst,
+    this.reply(pkt, { kind: 'TCP', srcPort: seg.dstPort, dstPort: seg.srcPort, flags: ['RST', 'ACK'], seq: 0, ack: seg.seq + 1 });
+  }
+
+  /** Antwort auf ein empfangenes Paket – automatisch mit derselben IP-Version (Quelle/Ziel vertauscht). */
+  reply(pkt: IpPacket, payload: UdpDatagram | TcpSegment): boolean {
+    if (pkt.kind === 'IPv4') return this.sendIp({ kind: 'IPv4', src: pkt.dst, dst: pkt.src, ttl: this.defaultTtl, payload });
+    return this.sendIp6({
+      kind: 'IPv6',
+      src: isMulticast6(pkt.dst) ? '' : norm6(pkt.dst),
       dst: pkt.src,
-      ttl: this.defaultTtl,
-      payload: { kind: 'TCP', srcPort: seg.dstPort, dstPort: seg.srcPort, flags: ['RST', 'ACK'], seq: 0, ack: seg.seq + 1 },
+      hopLimit: this.defaultHopLimit,
+      payload,
     });
+  }
+
+  /** UDP/TCP an eine Adresse senden – IPv4 oder IPv6 je nach Zieladresse. */
+  sendL4(dst: string, payload: UdpDatagram | TcpSegment, src4 = ''): boolean {
+    if (isValidIp6(dst)) return this.sendIp6({ kind: 'IPv6', src: '', dst: norm6(dst), hopLimit: this.defaultHopLimit, payload });
+    const r = this.route(dst);
+    const src = src4 || (r ? this.cfg.ports[r.port]?.ip ?? '' : '');
+    return this.sendIp({ kind: 'IPv4', src, dst, ttl: this.defaultTtl, payload });
   }
 
   status(): StatusTable[] {

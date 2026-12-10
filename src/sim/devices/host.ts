@@ -1,7 +1,8 @@
-﻿// Endgerät (PC, Notebook, Handy): Ping, Tracert, DHCP-Client, DNS-Resolver, Browser (HTTP über TCP).
+// Endgerät (PC, Notebook, Handy): Ping, Tracert, DHCP-Client, DNS-Resolver, Browser (HTTP über TCP).
 import { L3Device } from '../l3';
 import type { StatusTable } from '../device';
-import type { ArpPacket, DhcpMessage, HttpMessage, Icmp6Message, IcmpMessage, Ipv4Packet, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../../net/packets';
+import type { ArpPacket, Dhcp6Message, DhcpMessage, HttpMessage, Icmp6Message, IcmpMessage, IpPacket, Ipv4Packet, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../../net/packets';
+import { DHCP6_GROUP } from '../services';
 import { BROADCAST_IP, BROADCAST_MAC, ZERO_MAC, isValidIp } from '../../net/addr';
 import { ALL_ROUTERS, eq6, isValidIp6, norm6, slaacAddress } from '../../net/ipv6';
 
@@ -106,10 +107,11 @@ export class HostDevice extends L3Device {
       `   DNS-Server  . . . . . . . : ${this.cfg.dns || '(keiner)'}`,
       ...(this.v6
         ? [
-            `   IPv6-Konfiguration  . . . : ${this.ip6Mode === 'slaac' ? 'automatisch (SLAAC)' : 'statisch'}`,
+            `   IPv6-Konfiguration  . . . : ${this.ip6Mode === 'slaac' ? 'automatisch' : 'statisch'}`,
             `   Verbindungslokale IPv6  . : ${this.linkLocalOf(0)}`,
             `   IPv6-Adresse  . . . . . . : ${this.global6(0) ? `${this.global6(0)}/${this.prefixLen6(0)}` : '(keine)'}`,
             `   Standardgateway (IPv6)  . : ${this.cfg.gateway6 || '(keines)'}`,
+            `   DNS-Server (IPv6) . . . . : ${this.cfg.dns6 || '(keiner)'}`,
           ]
         : []),
     ];
@@ -140,7 +142,8 @@ export class HostDevice extends L3Device {
   /** Kann das Gerät dieses Ziel überhaupt ansprechen? (Fehlermeldung oder null) */
   private cannotReach(target: string): string | null {
     if (isValidIp6(target.trim())) return this.v6 ? null : 'Fehler: IPv6 ist in diesem Netz ausgeschaltet.';
-    return this.hasIp() ? null : 'Fehler: Keine gültige IP-Adresse konfiguriert.';
+    if (this.hasIp() || (this.v6 && this.global6(0))) return null; // Name: per A oder AAAA auflösbar
+    return 'Fehler: Keine gültige IP-Adresse konfiguriert.';
   }
 
   ping(target: string, print: Print, done: () => void, count = 4): void {
@@ -273,19 +276,89 @@ export class HostDevice extends L3Device {
 
   protected onRouterAdvert(pkt: Ipv6Packet, m: Icmp6Message, port: number): void {
     super.onRouterAdvert(pkt, m, port);
-    if (this.ip6Mode !== 'slaac' || !m.prefix) return;
+    if (this.ip6Mode !== 'slaac') return;
     const p = this.cfg.ports[0];
-    const addr = slaacAddress(m.prefix, p.mac);
-    const changed = !eq6(p.ip6, addr) || !eq6(this.cfg.gateway6, pkt.src);
-    p.ip6 = addr;
-    p.prefix6 = m.prefixLen ?? 64;
+    let changed = !eq6(this.cfg.gateway6, pkt.src);
     this.cfg.gateway6 = norm6(pkt.src);
+    if (m.managed) {
+      // M-Flag: Adresse (und DNS) per DHCPv6 holen – stateful
+      if (!this.dhcp6 && !this.global6(0)) this.startDhcp6('stateful');
+    } else if (m.prefix) {
+      const addr = slaacAddress(m.prefix, p.mac);
+      changed = changed || !eq6(p.ip6, addr);
+      p.ip6 = addr;
+      p.prefix6 = m.prefixLen ?? 64;
+      // O-Flag: weitere Infos (DNS) per DHCPv6 holen – stateless
+      if (m.other && !this.dhcp6 && !isValidIp6(this.cfg.dns6)) this.startDhcp6('stateless');
+    }
     if (changed) this.engine.changed();
+  }
+
+  // ---------- DHCPv6-Client ----------
+
+  private dhcp6: { xid: number; mode: 'stateful' | 'stateless'; state: 'solicit' | 'request' | 'info'; timer: number } | null = null;
+
+  /** DHCPv6 starten: stateful (Adresse + DNS) oder stateless (nur DNS) */
+  startDhcp6(mode: 'stateful' | 'stateless'): void {
+    if (!this.v6 || !this.engine.peerOf(this.cfg.id, 0)) return;
+    if (this.dhcp6) this.engine.clearTimer(this.dhcp6.timer);
+    const xid = Math.floor(Math.random() * 0xffffff) + 1;
+    const timer = this.engine.setTimer(DHCP_TIMEOUT, () => {
+      if (this.dhcp6?.xid !== xid) return;
+      this.dhcp6 = null;
+      this.note('DHCPv6: Kein Server hat geantwortet');
+    });
+    const state = mode === 'stateful' ? 'solicit' : 'info';
+    this.dhcp6 = { xid, mode, state, timer };
+    this.sendDhcp6({ kind: 'DHCPv6', op: mode === 'stateful' ? 'SOLICIT' : 'INFORMATION-REQUEST', xid, clientMac: this.cfg.ports[0].mac });
+  }
+
+  private sendDhcp6(msg: Dhcp6Message): void {
+    this.sendIp6(
+      { kind: 'IPv6', src: this.linkLocalOf(0), dst: DHCP6_GROUP, hopLimit: 1, payload: { kind: 'UDP', srcPort: 546, dstPort: 547, payload: msg } },
+      0,
+    );
+  }
+
+  private onDhcp6Reply(m: Dhcp6Message): void {
+    const d = this.dhcp6;
+    const p = this.cfg.ports[0];
+    if (!d || m.xid !== d.xid || m.clientMac !== p.mac) {
+      this.drop(`DHCPv6 ${m.op} ist für ein anderes Gerät`);
+      return;
+    }
+    if (m.op === 'ADVERTISE' && d.state === 'solicit') {
+      d.state = 'request';
+      this.sendDhcp6({ kind: 'DHCPv6', op: 'REQUEST', xid: d.xid, clientMac: p.mac, serverId: m.serverId, address: m.address });
+      return;
+    }
+    if (m.op === 'REPLY' && (d.state === 'request' || d.state === 'info')) {
+      this.engine.clearTimer(d.timer);
+      this.dhcp6 = null;
+      if (d.mode === 'stateful' && m.address) {
+        p.ip6 = norm6(m.address);
+        p.prefix6 = m.prefixLen ?? 64;
+      }
+      if (m.dns) this.cfg.dns6 = norm6(m.dns);
+      this.engine.changed();
+      return;
+    }
+    this.drop(`DHCPv6 ${m.op} wird nicht erwartet – ignoriert`);
   }
 
   // ---------- DNS ----------
 
-  resolve(name: string, cb: (ip: string | null) => void): void {
+  /** DNS-Server: bevorzugt IPv4, sonst (bei IPv6) der IPv6-DNS-Server */
+  dnsServer(): string | null {
+    if (isValidIp(this.cfg.dns) && this.hasIp()) return this.cfg.dns;
+    if (this.v6 && isValidIp6(this.cfg.dns6)) return norm6(this.cfg.dns6);
+    return null;
+  }
+
+  /**
+   * Name auflösen. qtype "A" = IPv4, "AAAA" = IPv6, "any" = zuerst A, bei fehlendem Eintrag (und IPv6) AAAA.
+   */
+  resolve(name: string, cb: (ip: string | null) => void, qtype: 'A' | 'AAAA' | 'any' = 'any'): void {
     const n = name.trim();
     if (isValidIp(n)) {
       cb(n);
@@ -295,8 +368,14 @@ export class HostDevice extends L3Device {
       cb(norm6(n));
       return;
     }
-    const dns = this.cfg.dns;
-    if (!isValidIp(dns) || !this.hasIp()) {
+    if (qtype === 'any') {
+      // Ohne IPv4-Adresse nützt ein A-Eintrag nichts → direkt AAAA; sonst A, bei fehlendem Eintrag AAAA
+      if (!this.hasIp()) this.resolve(n, this.v6 ? cb : () => cb(null), 'AAAA');
+      else this.resolve(n, (ip) => (ip || !this.v6 || !this.global6(0) ? cb(ip) : this.resolve(n, cb, 'AAAA')), 'A');
+      return;
+    }
+    const dns = this.dnsServer();
+    if (!dns) {
       cb(null);
       return;
     }
@@ -312,33 +391,37 @@ export class HostDevice extends L3Device {
     };
     timer = this.engine.setTimer(DNS_TIMEOUT, () => finish(null));
     this.dnsWaiters.set(id, finish);
-    const ok = this.sendIp({
-      kind: 'IPv4',
-      src: this.ip,
-      dst: dns,
-      ttl: 128,
-      payload: { kind: 'UDP', srcPort: this.nextEphemeral(), dstPort: 53, payload: { kind: 'DNS', id, name: n, response: false } },
-    });
+    const ok = this.sendL4(dns, { kind: 'UDP', srcPort: this.nextEphemeral(), dstPort: 53, payload: { kind: 'DNS', id, name: n, qtype, response: false } }, this.ip);
     if (!ok) finish(null);
   }
 
   nslookup(name: string, print: Print, done: () => void): void {
-    if (!isValidIp(this.cfg.dns)) {
+    const dns = this.dnsServer();
+    if (!dns) {
       print('Kein DNS-Server konfiguriert.');
       done();
       return;
     }
-    print(`Server:  ${this.cfg.dns}`);
+    print(`Server:  ${dns}`);
     print('');
-    this.resolve(name, (ip) => {
-      if (ip) {
-        print(`Name:    ${name}`);
-        print(`Address: ${ip}`);
-      } else {
-        print(`*** ${this.cfg.dns} findet ${name} nicht (kein Eintrag oder keine Antwort).`);
-      }
-      done();
-    });
+    this.resolve(
+      name,
+      (ip4) => {
+        const finish = (ip6: string | null) => {
+          if (ip4 || ip6) {
+            print(`Name:    ${name}`);
+            const addrs = [ip4, ip6].filter((x): x is string => !!x);
+            print(`Address${addrs.length > 1 ? 'es' : ''}: ${addrs.join('\n          ')}`);
+          } else {
+            print(`*** ${dns} findet ${name} nicht (kein Eintrag oder keine Antwort).`);
+          }
+          done();
+        };
+        if (this.v6) this.resolve(name, finish, 'AAAA');
+        else finish(null);
+      },
+      'A',
+    );
   }
 
   // ---------- DHCP-Client ----------
@@ -488,12 +571,16 @@ export class HostDevice extends L3Device {
     this.engine.changed();
   }
 
-  protected onUdp(_pkt: Ipv4Packet, udp: UdpDatagram, _port: number): void {
+  protected onUdp(_pkt: IpPacket, udp: UdpDatagram, _port: number): void {
     const m = udp.payload;
     if (m.kind === 'DHCP' && udp.dstPort === 68) {
       this.onDhcpReply(m);
     } else if (m.kind === 'DHCP') {
       this.drop(`DHCP ${m.op}: hier läuft kein DHCP-Server`);
+    } else if (m.kind === 'DHCPv6' && udp.dstPort === 546) {
+      this.onDhcp6Reply(m);
+    } else if (m.kind === 'DHCPv6') {
+      this.drop(`DHCPv6 ${m.op}: hier läuft kein DHCPv6-Server`);
     } else if (m.kind === 'DNS' && m.response) {
       const w = this.dnsWaiters.get(m.id);
       if (w) w(m.answer ?? null);
@@ -507,14 +594,16 @@ export class HostDevice extends L3Device {
 
   browse(url: string, done: (r: BrowseResult) => void): void {
     const u = url.trim().replace(/^https?:\/\//i, '');
+    // IPv6-Literal in eckigen Klammern: http://[2001:db8::1]/seite
+    const lit = /^\[([0-9a-fA-F:]+)\](\/.*)?$/.exec(u);
     const slash = u.indexOf('/');
-    const host = slash < 0 ? u : u.slice(0, slash);
-    const path = slash < 0 ? '/' : u.slice(slash);
+    const host = lit ? lit[1] : slash < 0 ? u : u.slice(0, slash);
+    const path = lit ? lit[2] ?? '/' : slash < 0 ? '/' : u.slice(slash);
     if (!host) {
       done({ ok: false, error: 'Bitte eine Adresse eingeben.' });
       return;
     }
-    if (!this.hasIp()) {
+    if (!this.hasIp() && !(this.v6 && (this.global6(0) || isValidIp6(host)))) {
       done({ ok: false, error: 'Keine gültige IP-Adresse konfiguriert.' });
       return;
     }
@@ -540,18 +629,13 @@ export class HostDevice extends L3Device {
   }
 
   private sendTcp(dst: string, sport: number, dport: number, flags: TcpFlag[], seq: number, ack: number, http?: HttpMessage): boolean {
-    return this.sendIp({
-      kind: 'IPv4',
-      src: this.ip,
-      dst,
-      ttl: 128,
-      payload: { kind: 'TCP', srcPort: sport, dstPort: dport, flags, seq, ack, http },
-    });
+    return this.sendL4(dst, { kind: 'TCP', srcPort: sport, dstPort: dport, flags, seq, ack, http }, this.ip);
   }
 
-  protected onTcp(pkt: Ipv4Packet, seg: TcpSegment, port: number): void {
+  protected onTcp(pkt: IpPacket, seg: TcpSegment, port: number): void {
     const c = this.tcpConns.get(seg.dstPort);
-    if (c && pkt.src === c.remoteIp && seg.srcPort === c.remotePort) {
+    const fromRemote = c && (pkt.kind === 'IPv6' ? eq6(pkt.src, c.remoteIp) : pkt.src === c.remoteIp);
+    if (c && fromRemote && seg.srcPort === c.remotePort) {
       if (seg.flags.includes('RST')) {
         c.finish({ ok: false, error: 'Verbindung abgelehnt – auf dem Ziel läuft kein Webserver.' });
       } else if (c.state === 'syn-sent' && seg.flags.includes('SYN') && seg.flags.includes('ACK')) {
@@ -573,7 +657,7 @@ export class HostDevice extends L3Device {
   }
 
   /** Eingehende Verbindungen ohne passenden Client: Endgeräte lehnen ab (Server überschreibt das). */
-  protected onTcpServer(pkt: Ipv4Packet, seg: TcpSegment, port: number): void {
+  protected onTcpServer(pkt: IpPacket, seg: TcpSegment, port: number): void {
     super.onTcp(pkt, seg, port);
   }
 
