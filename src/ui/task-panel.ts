@@ -187,7 +187,7 @@ export class TaskPanel {
         'fieldset',
         {},
         h('legend', {}, 'Startnetz'),
-        h('p', { class: 'muted' }, `${task.start.devices.length} Geräte, ${task.start.links.length} Kabel. Damit beginnen die Schüler.`),
+        h('p', { class: 'muted' }, `${task.start.devices.length} Geräte, ${task.start.links.length} Verbindungen. Damit beginnen die Schüler.`),
         h(
           'div',
           { class: 'task-actions' },

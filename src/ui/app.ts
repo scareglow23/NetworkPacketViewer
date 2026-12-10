@@ -20,7 +20,7 @@ import {
 } from '../model/topology';
 import { createExample, createHubVsSwitch, createStarter, createStormDemo } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
-import { PROTOS, protoOf, type Frame, type Proto } from '../net/packets';
+import { FILTER_PROTOS, protoOf, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
 import { Canvas } from './canvas';
 import { Toolbar } from './toolbar';
@@ -61,7 +61,7 @@ export interface WaitingPacket {
 export type Tool =
   | { kind: 'select' }
   | { kind: 'place'; type: DeviceType }
-  | { kind: 'cable'; first?: LinkEnd }
+  | { kind: 'cable'; first?: LinkEnd & { auto?: boolean } }
   | { kind: 'delete' }
   | { kind: 'pdu'; from?: string };
 
@@ -91,6 +91,8 @@ export interface ViewOptions {
   sidebar: boolean;
   logOpen: boolean;
   detailOpen: boolean;
+  /** Ereignisliste: nur Ergebnisse (einfach) statt jedes Pakets */
+  logSimple?: boolean;
   /** Aufgabenbereich sichtbar (falls eine Aufgabe geladen ist) */
   taskPanel: boolean;
 }
@@ -105,7 +107,7 @@ export class App {
   stepRequested = false;
   speed = 1;
   anim: { items: Delivery[]; start: number; dur: number } | null = null;
-  readonly filters = new Set<Proto>(PROTOS);
+  readonly filters = new Set<Proto>(FILTER_PROTOS);
   selected: { title: string; frame: Frame; logId?: number; link?: { from: Endpoint; to: Endpoint }; sentAt?: number; phase?: 'sending' | 'arrived'; sender?: string } | null = null;
   view: ViewOptions = { showIps: true, showPorts: true, toolbar: true, sidebar: true, logOpen: true, detailOpen: true, taskPanel: true };
   task: Task | null = null;
@@ -256,7 +258,7 @@ export class App {
       case 'place':
         return `${DEVICE_LABELS[t.type]} platzieren`;
       case 'cable':
-        return t.first ? 'Kabel: zweites Gerät' : 'Kabel: erstes Gerät';
+        return t.first ? 'Verbindung: zweites Gerät' : 'Verbindung: erstes Gerät';
       case 'delete':
         return 'Löschen';
       case 'pdu':
@@ -361,6 +363,17 @@ export class App {
     this.toast(on ? 'IPv6 eingeschaltet: Router mit RA verteilen Präfixe, Endgeräte bilden ihre Adressen per SLAAC.' : 'IPv6 ausgeschaltet.');
   }
 
+  /** Spanning Tree für das ganze Netz ein-/ausschalten */
+  setStp(on: boolean): void {
+    if (on) delete this.topo.stp;
+    else this.topo.stp = false;
+    this.engine.restartStp();
+    this.structureChanged();
+    this.toolbar.render();
+    this.renderAll();
+    this.toast(on ? 'Spanning Tree eingeschaltet: Redundante Verbindungen zwischen Switches werden blockiert.' : 'Spanning Tree ausgeschaltet: Schleifen zwischen Switches führen zum Broadcast-Sturm.');
+  }
+
   /** SLAAC anstoßen (Router Solicitation), z. B. nach Kabel anstecken oder Umschalten auf "automatisch" */
   requestSlaac(id: string): void {
     const dev = this.engine.device(id);
@@ -375,7 +388,7 @@ export class App {
   }
 
   setAllFilters(on: boolean): void {
-    if (on) PROTOS.forEach((p) => this.filters.add(p));
+    if (on) FILTER_PROTOS.forEach((p) => this.filters.add(p));
     else this.filters.clear();
     this.renderAll();
   }
@@ -452,6 +465,10 @@ export class App {
     if (next.has(id)) next.delete(id);
     else next.add(id);
     this.setSelection(next);
+  }
+
+  hasClipboard(): boolean {
+    return !!this.clipboard;
   }
 
   /** Auswahl in die (interne) Zwischenablage – inkl. der Kabel zwischen den ausgewählten Geräten */
@@ -801,7 +818,7 @@ export class App {
     }
     const from = t.from;
     const fromName = this.engine.name(from);
-    this.setTool({ kind: 'pdu' });
+    this.setTool({ kind: 'select' }); // nach dem Senden wieder Auswahl
     if (this.terminal(from).busy) {
       this.toast(`${fromName} ist noch beschäftigt.`);
       return;
@@ -896,7 +913,8 @@ export class App {
     const sentAt = entry ? entry.time - 1 : undefined;
     this.selected = { title, frame, logId, link, sentAt, phase: 'arrived' };
     this.sim.render();
-    if (this.pdu.isOpen()) this.pdu.open({ frame, title, link, sentAt, phase: 'arrived' }); // offenes Popup mitführen
+    // Paket-Details gibt es nur noch als Popup
+    this.pdu.open({ frame, title, link, sentAt, phase: 'arrived' }); // offenes Popup mitführen
   }
 
   /** Die aktuelle Auswahl als PDU-Popup öffnen. */
@@ -1180,7 +1198,7 @@ export class App {
             'ol',
             {},
             h('li', {}, 'Geräte: Symbol in der Leiste anklicken, dann auf die Arbeitsfläche klicken.'),
-            h('li', {}, 'Kabel: Werkzeug „Kabel“, erstes Gerät anklicken, Port wählen, zweites Gerät anklicken.'),
+            h('li', {}, 'Verbindung: Werkzeug „Verbindung“, dann beide Geräte anklicken – der erste freie Port wird automatisch gewählt (mit Umschalt+Klick selbst wählen). Löschen: Rechtsklick auf Gerät oder Verbindung, oder Entf.'),
             h('li', {}, 'Konfiguration: Gerät anklicken. Endgeräte statisch oder per DHCP, Router mit IP pro Schnittstelle, Default-Route, NAT und DHCP-Server.'),
             h('li', {}, 'Testen: Reiter „Eingabeaufforderung“ (ping, tracert, nslookup, ipconfig, arp -a) oder „Browser“.'),
             h('li', {}, 'Einfaches Paket (Briefumschlag): Quelle und Ziel anklicken – es wird ein einzelner Ping gesendet.'),

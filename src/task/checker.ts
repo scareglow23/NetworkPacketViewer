@@ -92,6 +92,8 @@ function configValue(d: DeviceConfig, c: ConfigCheck): string {
     }
     case 'stpRoot':
       return ''; // wird in der Simulation ermittelt (runCheck)
+    case 'stp':
+      return ''; // gilt fürs ganze Netz (runCheck)
     case 'portVlan': {
       const p = d.ports[c.port];
       if (!p) return '';
@@ -120,6 +122,10 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
     case 'config': {
       const d = findRef(topo, c.device);
       if (!d) return { ok: false, detail: 'Gerät fehlt' };
+      if (c.field === 'stp') {
+        const on = topo.stp !== false;
+        return { ok: String(on) === c.value.trim().toLowerCase(), detail: on ? 'STP ist an' : 'STP ist aus' };
+      }
       if (c.field === 'stpRoot') {
         const s = box();
         const sim = s.engine.device(d.id);

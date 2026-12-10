@@ -196,6 +196,8 @@ export interface Topology {
   links: LinkConfig[];
   /** IPv6 in diesem Netz eingeschaltet (Standard: aus) */
   ipv6?: boolean;
+  /** Spanning Tree in diesem Netz (Standard: an) – gilt für alle Switches */
+  stp?: boolean;
 }
 
 export const DEFAULT_PAGE = `<!doctype html>

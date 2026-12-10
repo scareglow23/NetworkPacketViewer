@@ -1,7 +1,7 @@
-// Seitenleiste: Echtzeit-/Simulationsmodus, Steuerung, Ereignisliste mit Filtern, Paket-Details nach Schichten.
+// Seitenleiste: Echtzeit-/Simulationsmodus, Steuerung, Ereignisliste (einfach/Detail) mit Protokollfiltern.
 import type { App } from './app';
 import { h } from './dom';
-import { frameColor, IPV6_PROTOS, layers, PROTO_COLORS, PROTOS, type Proto } from '../net/packets';
+import { FILTER_PROTOS, frameColor, IPV6_PROTOS, PROTO_COLORS, type Proto } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
 import { inbound, LAYER_NAMES } from './osi';
 
@@ -13,13 +13,19 @@ export class SimPanel {
   private readonly timeEl: HTMLElement;
   private readonly logWrap: HTMLElement;
   private readonly logBody: HTMLElement;
-  private readonly detail: HTMLElement;
-  private readonly filterInputs = new Map<Proto, HTMLInputElement>();
-  private readonly v6Labels: HTMLElement[] = [];
+  private readonly logHeadRow: HTMLElement;
+  private readonly filtersEl: HTMLElement;
+  private readonly filterBtns = new Map<Proto, HTMLButtonElement>();
+  private readonly detailBtn: HTMLButtonElement;
+  private readonly simpleBtn: HTMLButtonElement;
+  private readonly maxBtn: HTMLButtonElement;
+  private readonly logSection: HTMLElement;
+  private readonly logHead: HTMLButtonElement;
   private logKey = '';
   /** Schicht, bis zu der der Empfänger ausgepackt hat – je Ereignis einmal berechnet (Zustand zum Zeitpunkt des Empfangs) */
   private layerCache = new Map<number, { layer: number; verdict: string }>();
-  private detailFor: unknown = undefined;
+  /** Ereignisliste vergrößert (schwebend über der Arbeitsfläche) */
+  private maximized = false;
 
   constructor(
     private readonly app: App,
@@ -40,13 +46,7 @@ export class SimPanel {
     speed.addEventListener('input', () => {
       app.speed = Number(speed.value);
     });
-    this.simControls = h(
-      'div',
-      { class: 'sim-controls' },
-      this.playBtn,
-      stepBtn,
-      h('label', { class: 'speed' }, 'Tempo ', speed),
-    );
+    this.simControls = h('div', { class: 'sim-controls' }, this.playBtn, stepBtn, h('label', { class: 'speed' }, 'Tempo ', speed));
     this.timeEl = h('div', { class: 'muted' });
     const resetBtn = h(
       'button',
@@ -57,16 +57,19 @@ export class SimPanel {
       '↺ Alles zurücksetzen',
     );
 
-    const filters = h(
+    // Protokollfilter als Umschalt-Knöpfe
+    this.filtersEl = h(
       'div',
-      { class: 'filters', title: 'Nur angehakte Protokolle werden animiert und in der Ereignisliste gezeigt' },
-      ...PROTOS.map((p) => {
-        const input = h('input', { type: 'checkbox', checked: app.filters.has(p) });
-        input.addEventListener('change', () => app.setFilter(p, input.checked));
-        this.filterInputs.set(p, input);
-        const label = h('label', {}, input, h('span', { class: 'chip', style: `background:${PROTO_COLORS[p]}` }), p);
-        if (IPV6_PROTOS.includes(p)) this.v6Labels.push(label);
-        return label;
+      { class: 'filters', title: 'Nur eingeschaltete Protokolle werden animiert und in der Ereignisliste gezeigt' },
+      ...FILTER_PROTOS.map((p) => {
+        const b = h(
+          'button',
+          { class: 'proto-toggle', style: `--pc:${PROTO_COLORS[p]}`, onClick: () => app.setFilter(p, !app.filters.has(p)) },
+          h('span', { class: 'dot' }),
+          p,
+        ) as HTMLButtonElement;
+        this.filterBtns.set(p, b);
+        return b;
       }),
       h(
         'span',
@@ -77,17 +80,26 @@ export class SimPanel {
     );
 
     this.logBody = h('tbody');
-    this.logWrap = h(
-      'div',
-      { class: 'log' },
-      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Zeit'), h('th', {}, 'Von → Bei'), h('th', { class: 'layer-col', title: 'Bis zu welcher OSI-Schicht der Empfänger ausgepackt hat' }, 'S'), h('th', {}, 'Ereignis'))), this.logBody),
-    );
-    this.detail = h('div', { class: 'detail' });
+    this.logHeadRow = h('tr');
+    this.logWrap = h('div', { class: 'log' }, h('table', {}, h('thead', {}, this.logHeadRow), this.logBody));
 
-    this.logSection = h('div', { class: 'section grow' }, filters, this.logWrap);
-    this.detailSection = h('div', { class: 'section' }, this.detail);
+    const setSimple = (v: boolean) => {
+      app.setView({ logSimple: v });
+      this.logKey = '';
+      this.render();
+    };
+    this.simpleBtn = h('button', { onClick: () => setSimple(true), title: 'Nur Ergebnisse: Ping erfolgreich, DHCP-Adresse erhalten, Webseite geladen …' }, 'Einfach') as HTMLButtonElement;
+    this.detailBtn = h('button', { onClick: () => setSimple(false), title: 'Jedes einzelne Paket mit Protokollfiltern' }, 'Detail') as HTMLButtonElement;
+    this.maxBtn = h('button', { class: 'mini-btn log-max-btn', onClick: () => this.toggleMax() }) as HTMLButtonElement;
+
+    this.logSection = h(
+      'div',
+      { class: 'section grow log-section' },
+      h('div', { class: 'log-toolbar' }, h('span', { class: 'seg-toggle' }, this.simpleBtn, this.detailBtn), this.maxBtn),
+      this.filtersEl,
+      this.logWrap,
+    );
     this.logHead = h('button', { class: 'section-head', onClick: () => app.setView({ logOpen: !app.view.logOpen }) });
-    this.detailHead = h('button', { class: 'section-head', onClick: () => app.setView({ detailOpen: !app.view.detailOpen }) });
 
     el.append(
       h('div', { class: 'segmented' }, this.modeRt, this.modeSim),
@@ -95,15 +107,18 @@ export class SimPanel {
       h('div', { class: 'sim-row' }, this.timeEl, resetBtn),
       this.logHead,
       this.logSection,
-      this.detailHead,
-      this.detailSection,
     );
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.maximized) this.toggleMax();
+    });
   }
 
-  private readonly logSection: HTMLElement;
-  private readonly detailSection: HTMLElement;
-  private readonly logHead: HTMLButtonElement;
-  private readonly detailHead: HTMLButtonElement;
+  private toggleMax(): void {
+    this.maximized = !this.maximized;
+    this.logSection.classList.toggle('maximized', this.maximized);
+    this.logKey = '';
+    this.render();
+  }
 
   render(): void {
     const app = this.app;
@@ -113,30 +128,60 @@ export class SimPanel {
     this.simControls.hidden = !sim;
     this.playBtn.textContent = app.playing ? '⏸ Pause' : '▶ Abspielen';
     this.timeEl.textContent = `Zeit: ${app.engine.time}  ·  unterwegs: ${app.engine.inFlight().length} Paket(e)`;
-    for (const [p, input] of this.filterInputs) input.checked = app.filters.has(p);
-    // ICMPv6/NDP-Filter nur anzeigen, wenn IPv6 im Netz eingeschaltet ist
-    for (const l of this.v6Labels) l.hidden = !app.topo.ipv6;
-    const { logOpen, detailOpen } = app.view;
+    const simple = !!app.view.logSimple;
+    this.simpleBtn.classList.toggle('active', simple);
+    this.detailBtn.classList.toggle('active', !simple);
+    this.filtersEl.hidden = simple;
+    for (const [p, b] of this.filterBtns) {
+      b.classList.toggle('active', app.filters.has(p));
+      // ICMPv6/NDP/DHCPv6 nur anzeigen, wenn IPv6 im Netz eingeschaltet ist
+      b.hidden = IPV6_PROTOS.includes(p) && !app.topo.ipv6;
+    }
+    this.maxBtn.textContent = this.maximized ? '✕ Verkleinern' : '⤢ Vergrößern';
+    this.maxBtn.title = this.maximized ? 'Ereignisliste wieder in die Seitenleiste (Esc)' : 'Ereignisliste groß anzeigen';
+    const { logOpen } = app.view;
     this.logHead.textContent = `${logOpen ? '▾' : '▸'} Ereignisliste`;
-    this.detailHead.textContent = `${detailOpen ? '▾' : '▸'} Paket-Details`;
-    this.logSection.hidden = !logOpen;
-    this.detailSection.hidden = !detailOpen;
-    this.detailSection.classList.toggle('grow', detailOpen && !logOpen);
+    this.logSection.hidden = !logOpen && !this.maximized;
     this.renderLog();
-    this.renderDetail();
   }
 
   private renderLog(): void {
     const app = this.app;
     const log = app.engine.log;
-    const key = `${log.length}:${log[log.length - 1]?.id ?? 0}:${[...app.filters].join(',')}:${app.selected?.logId ?? ''}`;
+    const simple = !!app.view.logSimple;
+    const key = `${simple}:${log.length}:${log[log.length - 1]?.id ?? 0}:${[...app.filters].join(',')}:${app.selected?.logId ?? ''}`;
     if (key === this.logKey) return;
     this.logKey = key;
     const atBottom = this.logWrap.scrollTop + this.logWrap.clientHeight >= this.logWrap.scrollHeight - 8;
+    if (simple) {
+      // Einfach: nur Ergebnisse (Ping erfolgreich, Adresse erhalten, Webseite geladen …) und Warnungen
+      this.logHeadRow.replaceChildren(h('th', {}, 'Zeit'), h('th', {}, 'Gerät'), h('th', {}, 'Ergebnis'));
+      const rows = log
+        .filter((e) => e.result)
+        .slice(-250)
+        .map((e) =>
+          h(
+            'tr',
+            { class: `result ${e.result === 'ok' ? 'ok' : e.result === 'fail' ? 'fail' : 'info'}` },
+            h('td', { class: 'mono' }, String(e.time)),
+            h('td', {}, e.at),
+            h('td', {}, h('span', { class: 'res-icon' }, e.result === 'ok' ? '✓' : e.result === 'fail' ? '✗' : '⚠'), ' ', e.info),
+          ),
+        );
+      this.logBody.replaceChildren(...rows);
+      if (atBottom) this.logWrap.scrollTop = this.logWrap.scrollHeight;
+      return;
+    }
+    this.logHeadRow.replaceChildren(
+      h('th', {}, 'Zeit'),
+      h('th', {}, 'Von → Bei'),
+      h('th', { class: 'layer-col', title: 'Bis zu welcher OSI-Schicht der Empfänger ausgepackt hat' }, 'S'),
+      h('th', {}, 'Ereignis'),
+    );
     // Gleiche Frames, die zur selben Zeit vom selben Gerät an mehrere Empfänger gehen (Fluten),
     // werden zu einer Zeile zusammengefasst – sonst verdrängen die Kopien den eigentlichen Ablauf.
     const groups: { e: LogEntry; members: LogEntry[] }[] = [];
-    for (const e of log.filter((x) => !x.proto || app.filters.has(x.proto))) {
+    for (const e of log.filter((x) => !x.result && (!x.proto || app.filters.has(x.proto)))) {
       const g = groups[groups.length - 1];
       if (g && e.frame && g.e.frame && g.e.time === e.time && g.e.from === e.from && g.e.info === e.info) {
         g.members.push(e);
@@ -220,31 +265,5 @@ export class SimPanel {
       .map((x) => `${x.m.at}: bis Schicht ${x.r.layer} (${LAYER_NAMES[x.r.layer]}) ausgepackt – ${x.r.verdict === 'drop' ? 'verworfen' : x.r.verdict === 'forward' ? 'weitergeleitet' : 'verarbeitet'}`)
       .join('\n');
     return h('span', { class: `layer-badge l${best.r.layer}${drop ? ' dropped' : ''}`, title: title || what }, `${drop ? '✕' : ''}${best.r.layer}`);
-  }
-
-  private renderDetail(): void {
-    const sel = this.app.selected;
-    if (sel === this.detailFor) return;
-    this.detailFor = sel;
-    if (!sel) {
-      this.detail.replaceChildren();
-      return;
-    }
-    this.detail.replaceChildren(
-      h(
-        'div',
-        { class: 'detail-title' },
-        h('span', {}, sel.title),
-        h('button', { class: 'small-btn', title: 'Header-Diagramme und OSI-Sicht als Popup', onClick: () => this.app.openSelectedPdu() }, '⧉ Popup'),
-      ),
-      ...layers(sel.frame).map((l) =>
-        h(
-          'div',
-          { class: 'layer' },
-          h('h4', {}, l.title),
-          h('table', {}, h('tbody', {}, ...l.fields.map(([k, v]) => h('tr', {}, h('td', { class: 'k' }, k), h('td', { class: 'mono' }, v))))),
-        ),
-      ),
-    );
   }
 }

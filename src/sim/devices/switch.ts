@@ -60,7 +60,7 @@ export class SwitchDevice extends SimDevice {
   rootPort: number | null = null;
 
   get stpEnabled(): boolean {
-    return this.cfg.stp !== false;
+    return this.engine.topo.stp !== false;
   }
 
   /** Bridge-ID = Priorität (5-stellig) + "." + MAC – lexikografisch vergleichbar */

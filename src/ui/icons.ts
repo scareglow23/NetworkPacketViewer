@@ -62,6 +62,8 @@ export const TOOL_ICONS = {
        <path d="M3 -5 H9 M3 6 H9" ${L}/>`,
   ip: `<rect x="-17" y="-11" width="34" height="22" rx="3" ${S}/>
        <text x="0" y="5" text-anchor="middle" font-size="13" font-weight="700" fill="var(--icon-stroke)">IP</text>`,
+  stp: `<rect x="-17" y="-11" width="34" height="22" rx="3" ${S}/>
+       <text x="0" y="5" text-anchor="middle" font-size="10" font-weight="700" fill="var(--icon-stroke)">STP</text>`,
   ipv6: `<rect x="-17" y="-11" width="34" height="22" rx="3" ${S}/>
        <text x="0" y="5" text-anchor="middle" font-size="12" font-weight="700" fill="var(--icon-stroke)">v6</text>`,
   ports: `<line x1="-20" y1="6" x2="20" y2="6" stroke="var(--wire)" stroke-width="2"/>

@@ -15,6 +15,7 @@ export type ConfigField =
   | 'dnsRecord'
   | 'dhcpRelay'
   | 'stpRoot'
+  | 'stp'
   | 'portVlan'
   | 'ip6';
 
@@ -32,12 +33,13 @@ export const CONFIG_FIELD_LABELS: Record<ConfigField, string> = {
   dnsRecord: 'DNS-Eintrag vorhanden („Name IP“)',
   dhcpRelay: 'DHCP-Relay aktiv → Server-IP (Router)',
   stpRoot: 'ist STP-Root-Bridge (Switch)',
+  stp: 'Spanning Tree im Netz eingeschaltet',
   portVlan: 'Switch-Port: VLAN-Nummer oder „trunk“',
   ip6: 'IPv6-Adresse (z. B. 2001:db8:1::1/64)',
 };
 
 /** Felder mit Ja/Nein-Wert */
-export const BOOLEAN_FIELDS: ConfigField[] = ['dhcpClient', 'nat', 'dhcpServer', 'dnsServer', 'httpServer', 'stpRoot'];
+export const BOOLEAN_FIELDS: ConfigField[] = ['dhcpClient', 'nat', 'dhcpServer', 'dnsServer', 'httpServer', 'stpRoot', 'stp'];
 
 interface CheckBase {
   id: string;
@@ -286,6 +288,8 @@ export function describeCheck(c: Check, topo: Topology): string {
           return `${dn} ${dev?.ports[c.port]?.name ?? ''}: DHCP-Relay aktiv → ${c.value}`;
         case 'stpRoot':
           return `${dn} ${yes ? 'ist' : 'ist NICHT'} die Root-Bridge (STP)`;
+        case 'stp':
+          return `Spanning Tree ist im Netz ${yes ? 'eingeschaltet' : 'ausgeschaltet'}`;
         case 'ip6':
           return `${dn} ${dev?.ports[c.port]?.name ?? ''}: IPv6-Adresse = ${c.value}`;
         case 'portVlan': {

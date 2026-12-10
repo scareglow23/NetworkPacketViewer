@@ -162,6 +162,8 @@ export interface Frame {
 
 export type Proto = 'ARP' | 'STP' | 'ICMP' | 'DHCP' | 'DNS' | 'TCP' | 'HTTP' | 'ICMPv6' | 'NDP' | 'DHCPv6';
 export const PROTOS: Proto[] = ['ARP', 'STP', 'ICMP', 'DHCP', 'DNS', 'TCP', 'HTTP', 'ICMPv6', 'NDP', 'DHCPv6'];
+/** Protokolle mit Filterknopf – STP-BPDUs werden nie animiert oder gelistet (laufen im Hintergrund) */
+export const FILTER_PROTOS: Proto[] = PROTOS.filter((p) => p !== 'STP');
 /** Protokolle, die nur bei eingeschaltetem IPv6 vorkommen (Filter nur dann anzeigen) */
 export const IPV6_PROTOS: Proto[] = ['ICMPv6', 'NDP', 'DHCPv6'];
 

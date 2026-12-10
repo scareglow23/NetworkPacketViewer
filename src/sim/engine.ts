@@ -41,6 +41,8 @@ export interface LogEntry {
   link?: { from: Endpoint; to: Endpoint };
   /** Der Empfänger hat den Frame verworfen (Grund) */
   dropped?: string;
+  /** Ergebnis für die einfache Ereignisliste (Ping erfolgreich, Adresse erhalten …) */
+  result?: 'ok' | 'fail' | 'info';
 }
 
 interface Timer {
@@ -197,12 +199,18 @@ export class Engine {
     this.changed();
   }
 
+  /** Ergebnis für die einfache Ereignisliste (z. B. "Ping-Antwort von …") */
+  result(device: string, info: string, kind: 'ok' | 'fail' | 'info'): void {
+    this.pushLog({ time: this.time, at: this.name(device), info, result: kind });
+    this.changed();
+  }
+
   /** Wichtige Warnungen (z. B. Broadcast-Sturm, IP-Konflikt) – bleiben erhalten, auch wenn die Ereignisliste überläuft. */
   readonly alerts: { seq: number; time: number; device: string; text: string }[] = [];
   private alertSeq = 0;
 
   alert(device: string, text: string): void {
-    this.note(device, text);
+    this.result(device, text, 'info');
     this.alerts.push({ seq: ++this.alertSeq, time: this.time, device: this.name(device), text });
     if (this.alerts.length > 50) this.alerts.shift();
   }

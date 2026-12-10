@@ -36,6 +36,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   display: flex;
   flex-wrap: nowrap;
   overflow: hidden;
+  flex-shrink: 0;
+  min-height: 48px;
   align-items: center;
   gap: 2px;
   padding: 3px 8px;
@@ -666,3 +668,49 @@ button.primary:hover:not(:disabled) { background: #1a5fcc; }
 .toolbar.compact .tool-btn { padding-left: 3px; padding-right: 3px; }
 .toolbar .tb-overflow { display: none !important; }
 .toolbar .more-btn { margin-left: auto; font-size: 20px; font-weight: 700; min-width: 36px; }
+
+/* Protokollfilter als Umschalt-Knöpfe */
+.filters { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.proto-toggle {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px; border-radius: 12px; font-size: 12px;
+  border: 1px solid var(--border); background: var(--panel); color: #8a96a3;
+}
+.proto-toggle .dot { width: 9px; height: 9px; border-radius: 50%; background: #c9d1da; }
+.proto-toggle.active { color: #1f2933; border-color: var(--pc); background: color-mix(in srgb, var(--pc) 12%, white); font-weight: 600; }
+.proto-toggle.active .dot { background: var(--pc); }
+.filter-all { margin-left: auto; display: inline-flex; gap: 4px; }
+
+/* Ereignisliste: Kopfzeile, einfach/Detail, vergrößern */
+.log-toolbar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.log-max-btn { margin-left: auto; }
+.log-section.maximized {
+  position: fixed; z-index: 30; top: 64px; left: 50%; transform: translateX(-50%);
+  width: min(1100px, calc(100vw - 32px)); height: calc(100vh - 96px);
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, .25); padding: 12px; display: flex; flex-direction: column;
+}
+.log-section.maximized .log { flex: 1; max-height: none; }
+.log-section.maximized table { font-size: 14px; }
+tr.result td { font-size: 13px; }
+tr.result.ok .res-icon { color: #17803d; font-weight: 700; }
+tr.result.fail .res-icon { color: #c62828; font-weight: 700; }
+tr.result.info .res-icon { color: #b45309; font-weight: 700; }
+tr.result.fail td:last-child { color: #8a1c1c; }
+
+/* Rechtsklick-Menü */
+.ctx-menu button.danger { color: #b42318; }
+.ctx-menu button.danger:hover { background: #fdecec; }
+
+/* Cursor je Werkzeug – nur dort, wo ein Klick etwas bewirkt */
+.net.tool-select .dev { cursor: pointer; }
+.net.tool-cable .dev { cursor: crosshair; }
+.net.tool-cable .dev:hover .halo { fill: rgba(31, 111, 235, .12); stroke: var(--accent); stroke-dasharray: 4 3; }
+.net.tool-pdu .dev { cursor: copy; }
+.net.tool-pdu .dev:hover .halo { fill: rgba(219, 39, 119, .10); stroke: #db2777; stroke-dasharray: 4 3; }
+.net.tool-place { cursor: copy; }
+.net.tool-place .dev { cursor: not-allowed; }
+
+/* Gerätedialog: zwischen Geräten blättern */
+.dlg-head .nav-btn { font-size: 22px; line-height: 1; padding: 0 8px; }
+.dlg-head h2 { flex: 1; }

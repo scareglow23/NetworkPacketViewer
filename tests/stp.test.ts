@@ -87,7 +87,7 @@ describe('Spanning Tree', () => {
 
   it('ohne STP: Broadcast-Sturm wird erkannt und begrenzt', () => {
     const { topo } = specToTopology(triangle);
-    for (const d of topo.devices) if (d.type === 'switch') d.stp = false;
+    topo.stp = false;
     const engine = new Engine(topo);
     const pc1 = engine.device(topo.devices.find((d) => d.name === 'PC1')!.id) as HostDevice;
     pc1.ping('10.0.0.2', () => {}, () => {}, 1);

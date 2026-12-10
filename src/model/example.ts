@@ -105,7 +105,7 @@ export function createHubVsSwitch(): Topology {
  * Jeder Broadcast (z. B. die ARP-Anfrage beim ersten Ping) vervielfacht sich an jedem Switch.
  */
 export function createStormDemo(): Topology {
-  const topo: Topology = { devices: [], links: [] };
+  const topo: Topology = { devices: [], links: [], stp: false };
   const sw = [
     [300, 150],
     [620, 150],
@@ -113,7 +113,6 @@ export function createStormDemo(): Topology {
     [620, 380],
   ].map(([x, y]) => {
     const d = createDevice('switch', x, y, topo);
-    d.stp = false;
     topo.devices.push(d);
     return d;
   });

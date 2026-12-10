@@ -94,6 +94,7 @@ export class Canvas {
     this.svg.addEventListener('pointermove', (e) => this.onMove(e));
     this.svg.addEventListener('pointerup', (e) => this.onUp(e));
     this.svg.addEventListener('pointerleave', () => (this.mouseInside = false));
+    this.svg.addEventListener('contextmenu', (e) => this.onContext(e));
     this.svg.addEventListener('pointerenter', () => (this.mouseInside = true));
     this.svg.addEventListener('pointercancel', (e) => {
       this.pointers.delete(e.pointerId);
@@ -275,6 +276,8 @@ export class Canvas {
       </g>`;
     }
     this.devLayer.innerHTML = d;
+    for (const c of [...this.svg.classList]) if (c.startsWith('tool-')) this.svg.classList.remove(c);
+    this.svg.classList.add(`tool-${tool.kind}`);
     this.renderOverlay();
   }
 
@@ -411,6 +414,11 @@ export class Canvas {
       this.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
       return;
     }
+    // Rechte Maustaste: nur Kontextmenü (contextmenu-Ereignis), keine Klick-Aktion
+    if (e.button === 2) {
+      this.pointers.delete(e.pointerId);
+      return;
+    }
     const pt = this.point(e);
     const target = e.target as Element;
     // Mittlere Maustaste: in jedem Werkzeug verschieben
@@ -447,7 +455,7 @@ export class Canvas {
         else if (linkId) this.app.deleteLink(linkId);
         return;
       case 'cable':
-        if (devId) this.cableClick(devId, e.clientX, e.clientY);
+        if (devId) this.cableClick(devId, e.clientX, e.clientY, e.shiftKey);
         else if (tool.first) this.app.setTool({ kind: 'cable' });
         return;
       case 'pdu':
@@ -570,12 +578,24 @@ export class Canvas {
     this.drag = null;
     if (dr.moved) this.app.deviceMoved();
     else {
-      if (dr.group) this.app.setSelection([]);
+      // Klick auf ein Gerät: auswählen (Entf löscht es) und Konfiguration öffnen
+      this.app.setSelection([dr.id]);
       this.app.dialog.open(dr.id);
     }
   }
 
-  private cableClick(id: string, clientX: number, clientY: number): void {
+  /** Automatische Portwahl: erster freier Port; Router → Internet über WAN, sonst zuerst die LAN-Ports */
+  private autoPort(dev: DeviceConfig, other: DeviceConfig | undefined, free: number[]): number {
+    if (dev.type === 'router') {
+      const wan = dev.ports.findIndex((p) => p.name === 'WAN');
+      if (other?.type === 'internet' && free.includes(wan)) return wan;
+      const lan = free.find((i) => i !== wan);
+      return lan ?? free[0];
+    }
+    return free[0];
+  }
+
+  private cableClick(id: string, clientX: number, clientY: number, manual = false): void {
     const dev = this.device(id);
     if (!dev) return;
     const free = freePorts(this.app.topo, dev);
@@ -594,8 +614,22 @@ export class Canvas {
         this.app.setTool({ kind: 'cable' });
       }
     };
-    if (dev.ports.filter((p) => p.parent === undefined).length === 1) choose(free[0]);
-    else this.showPortMenu(dev, free, clientX, clientY, choose);
+    const tool = this.app.tool;
+    const firstDev = tool.kind === 'cable' && tool.first ? this.device(tool.first.device) : undefined;
+    if (manual && dev.ports.filter((p) => p.parent === undefined).length > 1) {
+      this.showPortMenu(dev, free, clientX, clientY, choose);
+      return;
+    }
+    if (tool.kind === 'cable' && tool.first && firstDev) {
+      // Zweiter Klick: jetzt ist der Partner bekannt → für beide Seiten den passenden Port wählen
+      const firstFree = freePorts(this.app.topo, firstDev);
+      const p1 = tool.first.port >= 0 && firstFree.includes(tool.first.port) && !tool.first.auto ? tool.first.port : this.autoPort(firstDev, dev, firstFree);
+      const err = this.app.connectPorts({ device: firstDev.id, port: p1 }, { device: id, port: this.autoPort(dev, firstDev, free) });
+      if (err) this.app.toast(err);
+      this.app.setTool({ kind: 'cable' });
+      return;
+    }
+    this.app.setTool({ kind: 'cable', first: { device: id, port: this.autoPort(dev, undefined, free), auto: true } });
   }
 
   private showPortMenu(dev: DeviceConfig, free: number[], clientX: number, clientY: number, choose: (port: number) => void): void {
@@ -624,6 +658,45 @@ export class Canvas {
     const height = 34 + dev.ports.filter((p) => p.parent === undefined).length * 31;
     menu.style.left = `${Math.max(4, Math.min(clientX - r.left + 10, r.width - 170))}px`;
     menu.style.top = `${Math.max(4, Math.min(clientY - r.top + 10, r.height - height - 4))}px`;
+    this.wrap.append(menu);
+    this.menu = menu;
+  }
+
+  /** Rechtsklick: Konfigurieren, Kopieren, Löschen (Gerät, Auswahl oder Verbindung), Einfügen */
+  private onContext(e: MouseEvent): void {
+    e.preventDefault();
+    this.closeMenu();
+    const target = e.target as Element;
+    const devId = target.closest('[data-id]')?.getAttribute('data-id') ?? null;
+    const linkId = target.closest('[data-link]')?.getAttribute('data-link') ?? null;
+    const app = this.app;
+    const btn = (label: string, run: () => void, cls = '') =>
+      h('button', { class: cls, onClick: () => (this.closeMenu(), run()) }, label);
+    const entries: HTMLElement[] = [];
+    if (devId) {
+      const dev = this.device(devId);
+      const multi = app.selection.has(devId) && app.selection.size > 1;
+      entries.push(h('div', { class: 'menu-title' }, multi ? `${app.selection.size} Geräte ausgewählt` : dev?.name ?? ''));
+      if (!multi) entries.push(btn('⚙ Konfigurieren', () => app.dialog.open(devId)));
+      entries.push(
+        btn('⧉ Kopieren (Strg+C)', () => {
+          if (!multi) app.setSelection([devId]);
+          app.copySelection();
+        }),
+      );
+      entries.push(
+        btn(multi ? `🗑 ${app.selection.size} Geräte löschen (Entf)` : '🗑 Löschen (Entf)', () => (multi ? app.deleteSelection() : app.deleteDevice(devId)), 'danger'),
+      );
+    } else if (linkId) {
+      entries.push(h('div', { class: 'menu-title' }, 'Verbindung'), btn('🗑 Verbindung löschen', () => app.deleteLink(linkId), 'danger'));
+    } else {
+      if (!app.hasClipboard()) return;
+      entries.push(btn('📋 Hier einfügen (Strg+V)', () => app.paste()));
+    }
+    const r = this.wrap.getBoundingClientRect();
+    const menu = h('div', { class: 'port-menu ctx-menu' }, ...entries);
+    menu.style.left = `${Math.max(4, Math.min(e.clientX - r.left + 4, r.width - 200))}px`;
+    menu.style.top = `${Math.max(4, Math.min(e.clientY - r.top + 4, r.height - 40 * entries.length - 8))}px`;
     this.wrap.append(menu);
     this.menu = menu;
   }

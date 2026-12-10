@@ -89,9 +89,8 @@ export class Toolbar {
     );
     const tools = [
       iconButton(TOOL_ICONS.select, 'Auswahl', is('select'), 'Auswählen, verschieben, konfigurieren (Esc)', () => app.setTool({ kind: 'select' })),
-      iconButton(TOOL_ICONS.cable, 'Kabel', is('cable'), 'Zwei Geräte mit einem Kabel verbinden', () => app.setTool({ kind: 'cable' })),
+      iconButton(TOOL_ICONS.cable, 'Verbindung', is('cable'), 'Zwei Geräte verbinden – erster freier Port wird automatisch gewählt (Umschalt+Klick: Port selbst wählen)', () => app.setTool({ kind: 'cable' })),
       iconButton(TOOL_ICONS.pdu, 'Paket', is('pdu'), 'Einfaches Paket: einzelnen Ping von Quelle zu Ziel senden', () => app.setTool({ kind: 'pdu' })),
-      iconButton(TOOL_ICONS.delete, 'Löschen', is('delete'), 'Gerät oder Kabel löschen', () => app.setTool({ kind: 'delete' })),
     ];
     const undo = iconButton(TOOL_ICONS.undo, 'Zurück', false, 'Rückgängig (Strg+Z)', () => app.undo());
     undo.disabled = !app.canUndo();
@@ -102,6 +101,7 @@ export class Toolbar {
     const view = [
       iconButton(TOOL_ICONS.ip, 'IP', app.view.showIps, 'IP-Adressen ein-/ausblenden', () => app.setView({ showIps: !app.view.showIps })),
       iconButton(TOOL_ICONS.ports, 'Ports', app.view.showPorts, 'Port-Namen ein-/ausblenden', () => app.setView({ showPorts: !app.view.showPorts })),
+      iconButton(TOOL_ICONS.stp, 'STP', app.topo.stp !== false, 'Spanning Tree für alle Switches ein-/ausschalten (verhindert Schleifen)', () => app.setStp(app.topo.stp === false)),
       iconButton(TOOL_ICONS.ipv6, 'IPv6', !!app.topo.ipv6, 'IPv6 in diesem Netz ein-/ausschalten', () => app.setIpv6(!app.topo.ipv6)),
     ];
     const taskLabel = app.taskMode === 'author' ? 'Editor' : 'Aufgabe';

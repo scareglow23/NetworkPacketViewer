@@ -266,10 +266,9 @@ function dhcpRelay(): ExampleTask {
 
 function stpRedundancy(): ExampleTask {
   const { topo, add, link } = builder();
+  topo.stp = false; // im Startnetz ist Spanning Tree aus
   const s1 = add('switch', 430, 110);
-  const s2 = add('switch', 230, 300, (d) => {
-    d.stpPriority = 24576; // im Startnetz ist Switch1 die Root-Bridge
-  });
+  const s2 = add('switch', 230, 300);
   const s3 = add('switch', 630, 300);
   const pc1 = add('pc', 230, 470, (d) => {
     d.ports[0].ip = '10.0.0.1';
@@ -284,16 +283,16 @@ function stpRedundancy(): ExampleTask {
   const task = emptyTask(topo);
   task.title = '5 · Redundanz mit Spanning Tree';
   task.text = [
-    'Fällt das Kabel zwischen Switch0 und Switch1 aus, ist Switch0 vom Netz abgeschnitten.',
+    'Fällt die Verbindung zwischen Switch0 und Switch1 aus, ist Switch0 vom Netz abgeschnitten.',
     '',
-    '1. Verbinde Switch0 zusätzlich mit Switch2 (redundantes Kabel). Dadurch entsteht eine Schleife!',
-    '2. Beobachte die LEDs: Spanning Tree blockiert einen Port (orange). Schau im Reiter „Status“ der Switches nach Rolle und Zustand.',
-    '3. Aktuell ist Switch1 die Root-Bridge (Priorität 24576). Switch0 soll Root werden – stelle seine Bridge-Priorität passend ein.',
-    '4. Lösche zum Test ein Kabel zwischen den Switches: Der blockierte Port springt ein. (Mit „Zurück“ machst du es rückgängig.)',
+    '1. Verbinde Switch0 zusätzlich mit Switch2 (redundante Verbindung). Dadurch entsteht eine Schleife!',
+    '2. Schicke im Simulationsmodus ein Paket von PC0 an PC1 und beobachte, was mit dem ARP-Broadcast passiert.',
+    '3. Schalte in der Werkzeugleiste Spanning Tree (STP) ein. Beobachte die LEDs: Ein Port wird blockiert (orange).',
+    '4. Lösche zum Test eine Verbindung zwischen den Switches: Der blockierte Port springt ein. (Mit „Zurück“ machst du es rückgängig.)',
   ].join('\n');
   task.checks = [
-    c({ type: 'link', a: s1.id, b: s3.id, points: 2, hint: 'Werkzeug „Kabel“: Switch0 mit Switch2 verbinden.' }),
-    c({ type: 'config', device: s1.id, field: 'stpRoot', port: 0, value: 'true', points: 3, hint: 'Die kleinste Bridge-ID gewinnt: Switch0 → Konfiguration → Bridge-Priorität kleiner als 24576 wählen.' }),
+    c({ type: 'link', a: s1.id, b: s3.id, points: 2, hint: 'Werkzeug „Verbindung“: Switch0 mit Switch2 verbinden.' }),
+    c({ type: 'config', device: s1.id, field: 'stp', port: 0, value: 'true', points: 3, hint: 'Ohne Spanning Tree kreisen Broadcasts endlos – Knopf „STP“ in der Werkzeugleiste.' }),
     c({ type: 'ping', from: pc1.id, to: pc2.id, expect: true, points: 2 }),
   ];
   task.locks.allowAdd = false;
@@ -302,9 +301,9 @@ function stpRedundancy(): ExampleTask {
     task,
     solution: () => {
       const t = structuredClone(task.start);
+      t.stp = true;
       const a = byName(t, 'Switch0');
       const b = byName(t, 'Switch2');
-      a.stpPriority = 4096;
       connect(t, { device: a.id, port: 1 }, { device: b.id, port: 0 });
       return t;
     },

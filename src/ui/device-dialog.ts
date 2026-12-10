@@ -182,6 +182,8 @@ export class DeviceDialog {
     const head = h(
       'div',
       { class: 'dlg-head', title: 'Zum Verschieben ziehen' },
+      h('button', { class: 'icon-btn nav-btn', title: 'Vorheriges Gerät', onClick: () => this.step(-1) }, '‹'),
+      h('button', { class: 'icon-btn nav-btn', title: 'Nächstes Gerät', onClick: () => this.step(1) }, '›'),
       this.titleEl,
       h('button', { class: 'icon-btn', title: 'Schließen (Esc)', onClick: () => this.close() }, '✕'),
     );
@@ -198,6 +200,21 @@ export class DeviceDialog {
 
   private get cfg(): DeviceConfig | null {
     return this.app.topo.devices.find((d) => d.id === this.id) ?? null;
+  }
+
+  /** Zum vorherigen/nächsten Gerät wechseln (Reihenfolge: von links oben nach rechts unten) – gleicher Reiter, falls vorhanden */
+  private step(dir: 1 | -1): void {
+    const list = [...this.app.topo.devices].sort((a, b) => a.y - b.y || a.x - b.x);
+    if (!list.length) return;
+    const i = list.findIndex((d) => d.id === this.id);
+    const next = list[(i + dir + list.length) % list.length];
+    const tab = this.tab;
+    this.open(next.id);
+    this.app.setSelection([next.id]);
+    if (tabsFor(next).includes(tab) && tab !== 'config') {
+      this.tab = tab;
+      this.renderAll();
+    }
   }
 
   open(id: string): void {
@@ -334,38 +351,12 @@ export class DeviceDialog {
     switch (cfg.type) {
       case 'router':
         return this.routerConfig(cfg);
-      case 'switch': {
-        const prio = select(
-          Array.from({ length: 16 }, (_, i): [string, string] => [String(i * 4096), String(i * 4096) + (i * 4096 === 32768 ? ' (Standard)' : i === 0 ? ' (wird sicher Root)' : '')]),
-          String(cfg.stpPriority ?? 32768),
-          (v) => {
-            cfg.stpPriority = Number(v);
-            this.commit();
-          },
-        );
+      case 'switch':
         return [
           this.nameField(cfg),
-          h('p', { class: 'muted' }, 'Der Switch arbeitet auf Schicht 2 und braucht keine IP-Konfiguration. Er lernt automatisch, an welchem Port welche MAC-Adresse hängt (siehe Reiter „Status“).'),
+          h('p', { class: 'muted' }, 'Der Switch arbeitet auf Schicht 2 und braucht keine IP-Konfiguration. Er lernt automatisch, an welchem Port welche MAC-Adresse hängt (siehe Reiter „Status“). Spanning Tree wird für das ganze Netz in der Werkzeugleiste ein- und ausgeschaltet (Knopf „STP“).'),
           this.vlanFields(cfg),
-          h(
-            'fieldset',
-            {},
-            h('legend', {}, 'Spanning Tree (STP)'),
-            checkField('STP aktiv (verhindert Schleifen zwischen Switches)', cfg.stp !== false, (v) => {
-              cfg.stp = v;
-              this.commit();
-            }),
-            h('label', { class: 'field' }, h('span', {}, 'Bridge-Priorität (kleiner = wird eher Root-Bridge)'), prio),
-            h(
-              'p',
-              { class: 'muted' },
-              'Die Switches wählen den mit der kleinsten Bridge-ID (Priorität, dann MAC) zur Root-Bridge. Redundante Verbindungen werden blockiert ' +
-                '(orange LED) und springen bei einem Ausfall ein. LEDs: grün = Forwarding, gelb = Learning, orange = Blocking. ' +
-                'Ohne STP kreisen Broadcasts endlos (Broadcast-Sturm).',
-            ),
-          ),
         ];
-      }
       case 'internet':
         return this.internetConfig(cfg);
       case 'hub':
