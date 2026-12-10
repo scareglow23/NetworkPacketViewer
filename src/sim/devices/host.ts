@@ -182,7 +182,7 @@ export class HostDevice extends L3Device {
           if (r.kind === 'reply') {
             received++;
             print(`Antwort von ${r.from}: Bytes=32 Zeit=${r.time}ms TTL=${r.ttl}`);
-            res(`Ping an ${target} erfolgreich – Antwort von ${r.from}`, 'ok');
+            res(`Ping an ${target} erfolgreich`, 'ok');
           } else if (r.kind === 'unreachable') {
             print(`Antwort von ${r.from}: Zielnetz nicht erreichbar.`);
             res(`Ping an ${target} fehlgeschlagen – ${r.from} meldet: Ziel nicht erreichbar`, 'fail');
