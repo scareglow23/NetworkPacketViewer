@@ -29,6 +29,44 @@ export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ESC[c] ?? c);
 }
 
+/**
+ * Macht ein Fenster an seiner Titelleiste verschiebbar. Beim ersten Ziehen wird es von der
+ * zentrierten Position auf eine feste Position umgestellt; es bleibt immer erreichbar im Bild.
+ */
+export function makeDraggable(box: HTMLElement, handle: HTMLElement): void {
+  handle.classList.add('drag-handle');
+  let off: { x: number; y: number } | null = null;
+  handle.addEventListener('pointerdown', (e) => {
+    if ((e.target as Element).closest('button, input, select, textarea, a')) return;
+    const r = box.getBoundingClientRect();
+    box.style.position = 'fixed';
+    box.style.margin = '0';
+    box.style.left = `${r.left}px`;
+    box.style.top = `${r.top}px`;
+    off = { x: e.clientX - r.left, y: e.clientY - r.top };
+    handle.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!off) return;
+    placeInView(box, e.clientX - off.x, e.clientY - off.y);
+  });
+  const end = () => {
+    off = null;
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+}
+
+/** Positioniert ein fest platziertes Fenster so, dass Titelleiste und ein Teil sichtbar bleiben. */
+export function placeInView(box: HTMLElement, x: number, y: number): void {
+  const w = box.offsetWidth;
+  const nx = Math.max(80 - w, Math.min(window.innerWidth - 80, x));
+  const ny = Math.max(0, Math.min(window.innerHeight - 48, y));
+  box.style.left = `${nx}px`;
+  box.style.top = `${ny}px`;
+}
+
 export function storageGet(key: string): string | null {
   try {
     return localStorage.getItem(key);

@@ -1,6 +1,6 @@
 // Gerätedialog mit Reitern: Konfiguration, Dienste, Eingabeaufforderung, Browser, Status.
 import type { App } from './app';
-import { h } from './dom';
+import { h, makeDraggable, placeInView } from './dom';
 import { executeCommand } from './terminal';
 import {
   DEVICE_LABELS,
@@ -159,6 +159,7 @@ export class DeviceDialog {
   private browserView: HTMLElement | null = null;
   private browserKey = '';
   private statusKey = '';
+  private readonly box: HTMLElement;
 
   constructor(
     private readonly app: App,
@@ -167,17 +168,16 @@ export class DeviceDialog {
     this.titleEl = h('h2');
     this.tabsEl = h('nav', { class: 'tabs' });
     this.body = h('div', { class: 'dlg-body' });
-    const box = h(
+    const head = h(
       'div',
-      { class: 'dialog', role: 'dialog', 'aria-modal': 'true' },
-      h('div', { class: 'dlg-head' }, this.titleEl, h('button', { class: 'icon-btn', title: 'Schließen (Esc)', onClick: () => this.close() }, '✕')),
-      this.tabsEl,
-      this.body,
+      { class: 'dlg-head', title: 'Zum Verschieben ziehen' },
+      this.titleEl,
+      h('button', { class: 'icon-btn', title: 'Schließen (Esc)', onClick: () => this.close() }, '✕'),
     );
-    this.overlay = h('div', { class: 'overlay', hidden: true }, box);
-    this.overlay.addEventListener('pointerdown', (e) => {
-      if (e.target === this.overlay) this.close();
-    });
+    this.box = h('div', { class: 'dialog', role: 'dialog' }, head, this.tabsEl, this.body);
+    // Nicht-modal wie in Packet Tracer: Arbeitsfläche bleibt sichtbar und bedienbar, Fenster ist verschiebbar
+    this.overlay = h('div', { class: 'overlay floating', hidden: true }, this.box);
+    makeDraggable(this.box, head);
     root.append(this.overlay);
   }
 
@@ -194,6 +194,8 @@ export class DeviceDialog {
     this.tab = 'config';
     this.overlay.hidden = false;
     this.renderAll();
+    // Wurde das Fenster verschoben, bleibt es dort – aber immer im sichtbaren Bereich
+    if (this.box.style.position === 'fixed') placeInView(this.box, this.box.offsetLeft, this.box.offsetTop);
   }
 
   close(): void {

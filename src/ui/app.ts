@@ -23,7 +23,7 @@ import { Toolbar } from './toolbar';
 import { SimPanel } from './sim-panel';
 import { DeviceDialog } from './device-dialog';
 import { executeCommand } from './terminal';
-import { h, storageGet, storageSet } from './dom';
+import { h, makeDraggable, storageGet, storageSet } from './dom';
 import { TaskPanel } from './task-panel';
 import { openModal } from './modal';
 import {
@@ -290,7 +290,7 @@ export class App {
       }
       return;
     }
-    if (this.dialog.isOpen()) return;
+    // Der Gerätedialog ist nicht modal: Tastenkürzel gelten weiter, solange kein Eingabefeld aktiv ist
     if (e.altKey) return;
     if (e.key === ' ' && this.mode === 'simulation') {
       e.preventDefault();
@@ -1068,6 +1068,9 @@ export class App {
     overlay.addEventListener('pointerdown', (e) => {
       if (e.target === overlay) close();
     });
+    const box = overlay.querySelector<HTMLElement>('.dialog');
+    const head = overlay.querySelector<HTMLElement>('.dlg-head');
+    if (box && head) makeDraggable(box, head);
     this.root.append(overlay);
   }
 }
