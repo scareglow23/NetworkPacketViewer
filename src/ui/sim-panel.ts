@@ -137,7 +137,12 @@ export class SimPanel {
     this.simpleBtn.classList.toggle('active', simple);
     this.detailBtn.classList.toggle('active', !simple);
 
-    queueMicrotask(() => this.allBtn.classList.toggle('active', this.allOn()));
+    // Beschriftung zeigt, was ein Klick bewirkt: alle an → „Keine“, sonst → „Alle“
+    queueMicrotask(() => {
+      const on = this.allOn();
+      this.allBtn.textContent = on ? 'Keine' : 'Alle';
+      this.allBtn.title = on ? 'Alle Protokolle ausschalten' : 'Alle Protokolle einschalten';
+    });
     for (const [p, b] of this.filterBtns) {
       b.classList.toggle('active', app.filters.has(p));
       // ICMPv6/NDP/DHCPv6 nur anzeigen, wenn IPv6 im Netz eingeschaltet ist
