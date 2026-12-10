@@ -80,7 +80,7 @@ export class SimPanel {
       h(
         'span',
         { class: 'filter-all' },
-        (this.allBtn = h('button', { class: 'proto-toggle all-toggle', title: 'Alle Protokolle ein- bzw. ausschalten', onClick: () => app.setAllFilters(!this.allOn()) }, 'Alle') as HTMLButtonElement),
+        (this.allBtn = h('button', { class: 'proto-toggle all-toggle active', title: 'Alle Protokolle ein- bzw. ausschalten', onClick: () => app.setAllFilters(!this.allOn()) }, 'Alle') as HTMLButtonElement),
       ),
     );
 
