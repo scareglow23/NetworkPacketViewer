@@ -6,12 +6,15 @@ import { HostDevice } from '../sim/devices/host';
 import { SwitchDevice } from '../sim/devices/switch';
 import { RouterDevice } from '../sim/devices/router';
 import {
+  cloneDevices,
   connect,
   createDevice,
   removeDevice,
   removeLink,
   DEVICE_LABELS,
+  type DeviceConfig,
   type DeviceType,
+  type LinkConfig,
   type LinkEnd,
   type Topology,
 } from '../model/topology';
@@ -107,6 +110,10 @@ export class App {
   view: ViewOptions = { showIps: true, showPorts: true, toolbar: true, sidebar: true, logOpen: true, detailOpen: true, taskPanel: true };
   task: Task | null = null;
   taskMode: TaskMode | null = null;
+  /** Mehrfachauswahl auf der Arbeitsfläche (Geräte-IDs) */
+  selection = new Set<string>();
+  private clipboard: { devices: DeviceConfig[]; links: LinkConfig[] } | null = null;
+  private pasteCount = 0;
   readonly terminals = new Map<string, TerminalState>();
   readonly browsers = new Map<string, BrowserState>();
   readonly canvas: Canvas;
@@ -271,6 +278,7 @@ export class App {
     if (e.key === 'Escape') {
       if (this.pdu.isOpen()) this.pdu.close();
       else if (this.dialog.isOpen()) this.dialog.close();
+      else if (this.selection.size) this.setSelection([]);
       else this.setTool({ kind: 'select' });
       return;
     }
@@ -285,7 +293,23 @@ export class App {
       } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
         e.preventDefault();
         this.redo();
+      } else if (k === 'a') {
+        e.preventDefault();
+        this.setSelection(this.topo.devices.map((d) => d.id));
+      } else if (k === 'c') {
+        if (this.copySelection()) e.preventDefault();
+      } else if (k === 'v') {
+        e.preventDefault();
+        this.paste();
+      } else if (k === 'd') {
+        e.preventDefault();
+        if (this.copySelection()) this.paste();
       }
+      return;
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && this.selection.size) {
+      e.preventDefault();
+      this.deleteSelection();
       return;
     }
     // Der Gerätedialog ist nicht modal: Tastenkürzel gelten weiter, solange kein Eingabefeld aktiv ist
@@ -414,6 +438,79 @@ export class App {
 
   isReadonly(id: string): boolean {
     return !!this.studentLocks?.readonly.includes(id);
+  }
+
+  // ---------- Mehrfachauswahl, Kopieren, Einfügen ----------
+
+  setSelection(ids: Iterable<string>): void {
+    this.selection = new Set([...ids].filter((id) => this.topo.devices.some((d) => d.id === id)));
+    this.canvas.render();
+  }
+
+  toggleSelected(id: string): void {
+    const next = new Set(this.selection);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    this.setSelection(next);
+  }
+
+  /** Auswahl in die (interne) Zwischenablage – inkl. der Kabel zwischen den ausgewählten Geräten */
+  copySelection(): boolean {
+    const devs = this.topo.devices.filter((d) => this.selection.has(d.id) && d.type !== 'internet');
+    if (!devs.length) {
+      if (this.selection.size) this.toast('Die Internet-Wolke kann nicht kopiert werden.');
+      return false;
+    }
+    const ids = new Set(devs.map((d) => d.id));
+    this.clipboard = {
+      devices: structuredClone(devs),
+      links: structuredClone(this.topo.links.filter((l) => ids.has(l.a.device) && ids.has(l.b.device))),
+    };
+    this.pasteCount = 0;
+    this.toast(`${devs.length} Gerät${devs.length > 1 ? 'e' : ''} kopiert – Einfügen mit Strg+V`);
+    return true;
+  }
+
+  paste(): void {
+    const cb = this.clipboard;
+    if (!cb) return;
+    if (!this.canAdd()) {
+      this.toast('In dieser Aufgabe dürfen keine Geräte hinzugefügt werden.');
+      return;
+    }
+    this.pasteCount++;
+    // An der Mausposition einfügen (Mitte der kopierten Geräte); sonst versetzt neben das Original
+    const xs = cb.devices.map((d) => d.x);
+    const ys = cb.devices.map((d) => d.y);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const at = this.canvas.pointerWorld();
+    const { devices, links } = at
+      ? cloneDevices(this.topo, cb.devices, cb.links, at.x - cx, at.y - cy)
+      : cloneDevices(this.topo, cb.devices, cb.links, (Math.max(...xs) - Math.min(...xs) + 120) * this.pasteCount, 0);
+    this.topo.devices.push(...devices);
+    this.topo.links.push(...links);
+    this.structureChanged();
+    this.setSelection(devices.map((d) => d.id));
+    if (devices.some((d) => d.ports.some((p) => p.ip) && !d.dhcpClient && d.type !== 'switch')) {
+      this.toast('Eingefügt – die IP-Adressen wurden mitkopiert. Bitte anpassen, sonst gibt es Adresskonflikte.');
+    }
+  }
+
+  deleteSelection(): void {
+    const ids = [...this.selection];
+    const blocked = ids.map((id) => this.deleteBlocked(id)).find(Boolean);
+    const ok = ids.filter((id) => !this.deleteBlocked(id));
+    for (const id of ok) {
+      removeDevice(this.topo, id);
+      this.terminals.delete(id);
+      this.browsers.delete(id);
+    }
+    this.selection = new Set(ids.filter((id) => !ok.includes(id)));
+    if (blocked) this.toast(blocked);
+    if (!ok.length) return;
+    if (this.dialog.isOpen()) this.dialog.refresh();
+    this.structureChanged();
   }
 
   canAdd(): boolean {
@@ -972,6 +1069,7 @@ export class App {
   /** Ersetzt das ganze Netz. record = als Schritt für Rückgängig merken. */
   replaceTopology(topo: Topology, record = true): void {
     this.topo = topo;
+    this.selection = new Set();
     this.engine.setTopology(topo);
     this.terminals.clear();
     this.browsers.clear();
@@ -1091,7 +1189,7 @@ export class App {
             h('li', {}, 'Lehrkräfte: „Neue Aufgabe aus aktuellem Netz“ → Startnetz festlegen, Lösung bauen, „💡 Vorschläge“ oder „+ Regel“, dann „Für Schüler exportieren“. Abgaben (.pvr) einfach öffnen – sie werden nachgeprüft.'),
             h('li', {}, 'Switches: Spanning Tree verhindert Schleifen – LEDs grün = Forwarding, gelb = Learning, orange = blockiert. Priorität und STP an/aus in der Switch-Konfiguration.'),
             h('li', {}, 'Router: DHCP-Relay (ip helper-address) unten in der Router-Konfiguration einschalten, wenn der DHCP-Server in einem anderen Netz steht.'),
-            h('li', {}, 'Tasten: Strg+Z / Strg+Y = Rückgängig/Wiederholen, Leertaste = Schritt, + − 0 F = Zoom, T/S/A = Werkzeugleiste/Simulation/Aufgabe ein- und ausblenden, Esc = abbrechen.'),
+            h('li', {}, 'Tasten: Strg+Z / Strg+Y = Rückgängig/Wiederholen, Umschalt+Ziehen = Auswahlrahmen, Strg/Umschalt+Klick = Gerät zur Auswahl, Strg+A = alles auswählen, Strg+C / Strg+V = kopieren/einfügen, Strg+D = duplizieren, Entf = Auswahl löschen, Leertaste = Schritt, + − 0 F = Zoom, T/S/A = Werkzeugleiste/Simulation/Aufgabe ein- und ausblenden, Esc = abbrechen.'),
           ),
           h('p', { class: 'muted' }, 'Internet: 203.0.113.1 ist das Gateway des Providers, 8.8.8.8 ein öffentlicher DNS-Server. Öffentliche Webseiten: siehe Internet-Wolke → Konfiguration.'),
         ),

@@ -245,6 +245,46 @@ function uniqueName(topo: Topology, base: string, bare: boolean): string {
   return `${base}${i}`;
 }
 
+/**
+ * Geräte kopieren (Kopieren/Einfügen): neue IDs, Namen und MAC-Adressen, Konfiguration bleibt erhalten.
+ * Kabel zwischen den kopierten Geräten werden mitkopiert. Die Internet-Wolke wird nicht kopiert.
+ */
+export function cloneDevices(
+  topo: Topology,
+  devices: DeviceConfig[],
+  links: LinkConfig[],
+  dx: number,
+  dy: number,
+): { devices: DeviceConfig[]; links: LinkConfig[] } {
+  const idMap = new Map<string, string>();
+  const scratch: Topology = { devices: [...topo.devices], links: [] };
+  const out: DeviceConfig[] = [];
+  for (const src of devices) {
+    if (src.type === 'internet') continue;
+    const d: DeviceConfig = structuredClone(src);
+    d.id = uid(d.type);
+    d.name = uniqueName(scratch, NAME_BASE[d.type], false);
+    d.x = Math.round(src.x + dx);
+    d.y = Math.round(src.y + dy);
+    // Subinterfaces teilen die MAC ihres physischen Ports
+    const macMap = new Map<string, string>();
+    for (const p of d.ports) {
+      if (p.parent !== undefined) continue;
+      const m = randomMac();
+      macMap.set(p.mac, m);
+      p.mac = m;
+    }
+    for (const p of d.ports) if (p.parent !== undefined) p.mac = macMap.get(p.mac) ?? randomMac();
+    idMap.set(src.id, d.id);
+    scratch.devices.push(d);
+    out.push(d);
+  }
+  const newLinks = links
+    .filter((l) => idMap.has(l.a.device) && idMap.has(l.b.device))
+    .map((l) => ({ id: uid('link'), a: { device: idMap.get(l.a.device)!, port: l.a.port }, b: { device: idMap.get(l.b.device)!, port: l.b.port } }));
+  return { devices: out, links: newLinks };
+}
+
 export function createDevice(type: DeviceType, x: number, y: number, topo: Topology): DeviceConfig {
   const d: DeviceConfig = {
     id: uid(type),

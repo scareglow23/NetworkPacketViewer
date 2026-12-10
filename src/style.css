@@ -654,3 +654,7 @@ button.primary:hover:not(:disabled) { background: #1a5fcc; }
 .fw-rules input.narrow { width: 52px; }
 .fw-rules select { width: auto; min-width: 70px; }
 .nowrap { white-space: nowrap; }
+
+/* Mehrfachauswahl */
+.dev.selected .halo { fill: rgba(31, 111, 235, .12); stroke: var(--accent); stroke-width: 2; }
+.select-box { fill: rgba(31, 111, 235, .08); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }

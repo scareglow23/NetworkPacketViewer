@@ -23,6 +23,16 @@ interface DragState {
   sx: number;
   sy: number;
   moved: boolean;
+  /** Mehrere ausgewählte Geräte gemeinsam verschieben: Startpositionen */
+  group?: { id: string; x: number; y: number }[];
+}
+
+/** Auswahlrahmen (Weltkoordinaten) */
+interface BoxState {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
 }
 
 interface PanState {
@@ -46,11 +56,13 @@ export class Canvas {
   private readonly pktLayer = group('packets');
   private readonly zoomLabel: HTMLButtonElement;
   private drag: DragState | null = null;
+  private box: BoxState | null = null;
   private pan: PanState | null = null;
   /** Aktive Zeiger (für Pinch-Zoom auf Touch-Geräten) */
   private pointers = new Map<number, { x: number; y: number }>();
   private pinchDist = 0;
   private mouse = { x: 0, y: 0 };
+  private mouseInside = false;
   private menu: HTMLElement | null = null;
   private pktEmpty = true;
   /** Bildschirm = Welt · s + (x, y) */
@@ -81,6 +93,8 @@ export class Canvas {
     this.svg.addEventListener('pointerdown', (e) => this.onDown(e));
     this.svg.addEventListener('pointermove', (e) => this.onMove(e));
     this.svg.addEventListener('pointerup', (e) => this.onUp(e));
+    this.svg.addEventListener('pointerleave', () => (this.mouseInside = false));
+    this.svg.addEventListener('pointerenter', () => (this.mouseInside = true));
     this.svg.addEventListener('pointercancel', (e) => {
       this.pointers.delete(e.pointerId);
       this.drag = null;
@@ -251,7 +265,8 @@ export class Canvas {
       const title = [dev.name, ...dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}/${p.mask}`)].join('\n');
       const source = tool.kind === 'pdu' && tool.from === dev.id;
       const first = tool.kind === 'cable' && tool.first?.device === dev.id;
-      d += `<g class="dev${source || first ? ' active' : ''}" data-id="${esc(dev.id)}" transform="translate(${dev.x},${dev.y})">
+      const selected = this.app.selection.has(dev.id);
+      d += `<g class="dev${source || first ? ' active' : ''}${selected ? ' selected' : ''}" data-id="${esc(dev.id)}" transform="translate(${dev.x},${dev.y})">
         <title>${esc(title)}</title>
         <rect class="halo" x="-38" y="-32" width="76" height="${76 + lines.length * 13}" rx="8"/>
         ${deviceIcon(dev.type)}
@@ -283,9 +298,12 @@ export class Canvas {
     let from: DeviceConfig | undefined;
     if (t.kind === 'cable' && t.first) from = this.device(t.first.device);
     if (t.kind === 'pdu' && t.from) from = this.device(t.from);
-    this.overlay.innerHTML = from
-      ? `<line class="rubber${t.kind === 'pdu' ? ' pdu' : ''}" x1="${from.x}" y1="${from.y}" x2="${this.mouse.x}" y2="${this.mouse.y}"/>`
+    const b = this.box;
+    const boxSvg = b
+      ? `<rect class="select-box" x="${Math.min(b.x0, b.x1)}" y="${Math.min(b.y0, b.y1)}" width="${Math.abs(b.x1 - b.x0)}" height="${Math.abs(b.y1 - b.y0)}"/>`
       : '';
+    this.overlay.innerHTML =
+      (from ? `<line class="rubber${t.kind === 'pdu' ? ' pdu' : ''}" x1="${from.x}" y1="${from.y}" x2="${this.mouse.x}" y2="${this.mouse.y}"/>` : '') + boxSvg;
   }
 
   renderPackets(items: { d: Delivery; p: number; raw?: number }[], waiting: WaitingPacket[] = []): void {
@@ -438,13 +456,31 @@ export class Canvas {
         return;
       case 'select': {
         if (!devId) {
-          // Leere Fläche ziehen: Ansicht verschieben
+          if (e.shiftKey) {
+            // Umschalt + Ziehen auf freier Fläche: Auswahlrahmen
+            this.box = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y };
+            this.svg.setPointerCapture(e.pointerId);
+            return;
+          }
+          // Leere Fläche ziehen: Ansicht verschieben (Klick ohne Ziehen hebt die Auswahl auf)
+          if (this.app.selection.size && !e.ctrlKey) this.app.setSelection([]);
           this.startPan(e);
+          return;
+        }
+        if (e.shiftKey || e.ctrlKey || e.metaKey) {
+          // Strg/Umschalt + Klick: Gerät zur Auswahl hinzufügen bzw. entfernen
+          this.app.toggleSelected(devId);
           return;
         }
         const d = this.device(devId);
         if (!d) return;
-        this.drag = { id: devId, dx: pt.x - d.x, dy: pt.y - d.y, sx: pt.x, sy: pt.y, moved: false };
+        const sel = this.app.selection;
+        const group =
+          sel.has(devId) && sel.size > 1
+            ? this.app.topo.devices.filter((x) => sel.has(x.id)).map((x) => ({ id: x.id, x: x.x, y: x.y }))
+            : undefined;
+        if (!group && sel.size) this.app.setSelection([]);
+        this.drag = { id: devId, dx: pt.x - d.x, dy: pt.y - d.y, sx: pt.x, sy: pt.y, moved: false, group };
         this.svg.setPointerCapture(e.pointerId);
       }
     }
@@ -457,7 +493,13 @@ export class Canvas {
     this.svg.setPointerCapture(e.pointerId);
   }
 
+  /** Mausposition in Weltkoordinaten, falls die Maus über der Arbeitsfläche ist (z. B. zum Einfügen) */
+  pointerWorld(): { x: number; y: number } | null {
+    return this.mouseInside ? { ...this.mouse } : null;
+  }
+
   private onMove(e: PointerEvent): void {
+    this.mouseInside = true;
     if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, this.screen(e));
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
@@ -473,14 +515,30 @@ export class Canvas {
       this.zoom.x = this.pan.ox + (p.x - this.pan.sx);
       this.zoom.y = this.pan.oy + (p.y - this.pan.sy);
       this.applyZoom();
+    } else if (this.box) {
+      this.box.x1 = pt.x;
+      this.box.y1 = pt.y;
+      this.renderOverlay();
     } else if (this.drag) {
       const dr = this.drag;
       if (!dr.moved && Math.hypot(pt.x - dr.sx, pt.y - dr.sy) > 4 / this.zoom.s) dr.moved = true;
       if (dr.moved) {
-        const d = this.device(dr.id);
-        if (!d) return;
-        d.x = Math.round(pt.x - dr.dx);
-        d.y = Math.round(pt.y - dr.dy);
+        if (dr.group) {
+          const ddx = Math.round(pt.x - dr.sx);
+          const ddy = Math.round(pt.y - dr.sy);
+          for (const g of dr.group) {
+            const x = this.device(g.id);
+            if (x) {
+              x.x = g.x + ddx;
+              x.y = g.y + ddy;
+            }
+          }
+        } else {
+          const d = this.device(dr.id);
+          if (!d) return;
+          d.x = Math.round(pt.x - dr.dx);
+          d.y = Math.round(pt.y - dr.dy);
+        }
         this.render();
       }
     } else if ((this.app.tool.kind === 'cable' && this.app.tool.first) || (this.app.tool.kind === 'pdu' && this.app.tool.from)) {
@@ -497,11 +555,24 @@ export class Canvas {
       this.saveZoom();
       return;
     }
+    const b = this.box;
+    if (b) {
+      this.box = null;
+      const [x0, x1] = [Math.min(b.x0, b.x1), Math.max(b.x0, b.x1)];
+      const [y0, y1] = [Math.min(b.y0, b.y1), Math.max(b.y0, b.y1)];
+      const inside = this.app.topo.devices.filter((d) => d.x >= x0 && d.x <= x1 && d.y >= y0 && d.y <= y1).map((d) => d.id);
+      this.app.setSelection([...this.app.selection, ...inside]);
+      this.renderOverlay();
+      return;
+    }
     const dr = this.drag;
     if (!dr) return;
     this.drag = null;
     if (dr.moved) this.app.deviceMoved();
-    else this.app.dialog.open(dr.id);
+    else {
+      if (dr.group) this.app.setSelection([]);
+      this.app.dialog.open(dr.id);
+    }
   }
 
   private cableClick(id: string, clientX: number, clientY: number): void {
