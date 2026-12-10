@@ -67,7 +67,7 @@ export interface EncapStep {
   note: string;
 }
 
-export type SenderRole = 'origin' | 'router' | 'switch';
+export type SenderRole = 'origin' | 'router' | 'switch' | 'hub';
 
 function appData(f: Frame): { label: string; detail: string } | null {
   const p = f.payload;
@@ -112,6 +112,16 @@ function passthrough(f: Frame, role: SenderRole): Segment | null {
  * origin = das Gerät erzeugt das Paket selbst; router = packt nur bis Schicht 3 aus und neu ein; switch = nur Schicht 2.
  */
 export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[] {
+  if (role === 'hub') {
+    return [
+      {
+        layer: 1,
+        pdu: 'Bits',
+        add: [],
+        note: 'Ein Hub arbeitet nur auf Schicht 1: Er verstärkt das Signal und gibt die Bits unverändert an alle anderen Ports weiter – ohne zu wissen, was darin steht.',
+      },
+    ];
+  }
   const p = f.payload;
   const steps: EncapStep[] = [];
   const ip = p.kind === 'IPv4' || p.kind === 'IPv6' ? p : null;
@@ -245,6 +255,10 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
     return steps;
   }
 
+  if (cfg.type === 'hub') {
+    s(1, 'Hub: Das Signal wird nur verstärkt und an ALLE anderen Ports weitergegeben. Ein Hub liest keine MAC-Adressen – Schicht 2 bis 7 bleiben eingepackt.', 'forward');
+    return steps;
+  }
   if (cfg.type === 'switch') {
     const sw = dev instanceof SwitchDevice ? dev : null;
     if (sw && port) {

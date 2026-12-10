@@ -18,7 +18,7 @@ import {
   type LinkEnd,
   type Topology,
 } from '../model/topology';
-import { createExample, createStarter } from '../model/example';
+import { createExample, createHubVsSwitch, createStarter, createStormDemo } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
 import { PROTOS, protoOf, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
@@ -1093,7 +1093,7 @@ export class App {
   }
 
   /** Beispielnetz laden: "klein" = Switch + 3 Endgeräte, "schule" = Schulnetz mit Router, Server und Internet */
-  loadExample(kind: 'klein' | 'schule' = 'schule'): void {
+  loadExample(kind: 'klein' | 'schule' | 'hub' | 'sturm' = 'schule'): void {
     if (this.task && this.taskMode === 'student') {
       if (!confirm('Die Aufgabe schließen und das Beispielnetz laden?')) return;
       this.task = null;
@@ -1103,7 +1103,8 @@ export class App {
     } else if (this.topo.devices.length && !confirm('Das aktuelle Netzwerk durch das Beispielnetz ersetzen?')) {
       return;
     }
-    this.replaceTopology(kind === 'klein' ? createStarter() : createExample());
+    const build = { klein: createStarter, schule: createExample, hub: createHubVsSwitch, sturm: createStormDemo }[kind];
+    this.replaceTopology(build());
     // Beispiel mittig zeigen (nie größer als 100 %)
     requestAnimationFrame(() => this.canvas.fit(1));
   }

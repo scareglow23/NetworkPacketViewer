@@ -1,9 +1,9 @@
 // Datenmodell der Topologie (wird als JSON gespeichert).
 import { randomMac } from '../net/addr';
 
-export type DeviceType = 'pc' | 'laptop' | 'phone' | 'server' | 'switch' | 'router' | 'internet';
+export type DeviceType = 'pc' | 'laptop' | 'phone' | 'server' | 'switch' | 'hub' | 'router' | 'internet';
 
-export const DEVICE_TYPES: DeviceType[] = ['router', 'switch', 'pc', 'laptop', 'phone', 'server', 'internet'];
+export const DEVICE_TYPES: DeviceType[] = ['router', 'switch', 'hub', 'pc', 'laptop', 'phone', 'server', 'internet'];
 
 export const DEVICE_LABELS: Record<DeviceType, string> = {
   pc: 'PC',
@@ -11,6 +11,7 @@ export const DEVICE_LABELS: Record<DeviceType, string> = {
   phone: 'Handy',
   server: 'Server',
   switch: 'Switch',
+  hub: 'Hub',
   router: 'Router',
   internet: 'Internet',
 };
@@ -21,6 +22,7 @@ const NAME_BASE: Record<DeviceType, string> = {
   phone: 'Handy',
   server: 'Server',
   switch: 'Switch',
+  hub: 'Hub',
   router: 'Router',
   internet: 'Internet',
 };
@@ -316,6 +318,9 @@ export function createDevice(type: DeviceType, x: number, y: number, topo: Topol
       break;
     case 'switch':
       d.ports = Array.from({ length: 8 }, (_, i) => port(`Fa0/${i + 1}`, '', ''));
+      break;
+    case 'hub':
+      d.ports = Array.from({ length: 8 }, (_, i) => port(`Port${i + 1}`, '', ''));
       break;
     case 'router':
       d.ports = [port('Gi0/0'), port('Gi0/1'), port('WAN')];

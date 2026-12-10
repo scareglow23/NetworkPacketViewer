@@ -505,7 +505,7 @@ export class PduWindow {
     const first = Math.min(...cands.map((c) => c.sentAt));
     const now = cands.filter((c) => c.sentAt === first);
     const cfg = this.app.topo.devices.find((d) => d.id === device);
-    const role: SenderRole = reply ? 'origin' : cfg?.type === 'switch' ? 'switch' : 'router';
+    const role: SenderRole = reply ? 'origin' : cfg?.type === 'switch' ? 'switch' : cfg?.type === 'hub' ? 'hub' : 'router';
     return {
       reply,
       frame: now[0].frame,
@@ -557,6 +557,7 @@ export class PduWindow {
     const id = info.link?.from.device ?? info.sender;
     const cfg = this.app.topo.devices.find((d) => d.id === id);
     if (cfg?.type === 'switch') return 'switch';
+    if (cfg?.type === 'hub') return 'hub';
     if (prev) return 'router';
     // Paket wartet am Router (ARP) oder Vorgänger nicht mehr im Protokoll: fremde Quell-IP = weitergeleitet
     const p = info.frame.payload;
@@ -911,7 +912,9 @@ export class PduWindow {
     const before = `${this.deviceName(prev.link.from.device)} → ${this.deviceName(prev.link.to.device)}`;
     const now = `${this.deviceName(info.link.from.device)} → ${this.deviceName(info.link.to.device)}`;
     const summary =
-      sender?.type === 'switch'
+      sender?.type === 'hub'
+        ? 'Der Hub gibt die Bits unverändert an alle anderen Ports weiter – er kennt keine Adressen.'
+        : sender?.type === 'switch'
         ? any
           ? 'Der Switch gibt den Frame weiter – nur das VLAN-Tag ändert sich.'
           : 'Der Switch hat den Frame völlig unverändert weitergegeben.'

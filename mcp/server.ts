@@ -46,7 +46,7 @@ function loadNetwork(spec: unknown, path: string | undefined): { topo: Topology;
 const FORMAT_DOC = `# PacketViewer – Netz-Format (für build_network, simulate, create_task)
 
 {
-  "devices": [ { "name": "...", "type": "router|switch|pc|laptop|phone|server|internet", ... } ],
+  "devices": [ { "name": "...", "type": "router|switch|hub|pc|laptop|phone|server|internet", ... } ],
   "links":   [ ["PC1", "Switch1"], ["Switch1:Fa0/8", "R1:Gi0/0"], ["R1", "Internet"] ]
 }
 
@@ -72,6 +72,7 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
     (VLAN = Zahl nach dem Punkt; Switch-Port zum Router muss Trunk sein)
 - switch VLANs: "ports": { "Fa0/1": {"vlan": 10}, "Fa0/2": {"vlan": 20}, "Fa0/8": {"mode": "trunk", "allowed": "10,20", "native": 1} }
     (Access-Port = ein VLAN ungetaggt; Trunk = 802.1Q-getaggt, "allowed" leer/"all" = alle VLANs)
+- hub (Ports Port1 … Port8): Schicht 1, gibt jeden Frame an alle anderen Ports weiter, keine Einstellungen
 - switch (Ports Fa0/1 … Fa0/8): "stp": true|false (Spanning Tree, Standard an), "stpPriority": 0…61440 (Vielfache von 4096, Standard 32768;
     kleinste Bridge-ID wird Root). Schleifen zwischen Switches sind mit STP erlaubt (redundanter Port wird blockiert), ohne STP → Broadcast-Sturm.
 - internet (Port Eth0, Standard-IP 203.0.113.1/24): "records": [{"name":"www.example.com","ip":"93.184.216.34"}]

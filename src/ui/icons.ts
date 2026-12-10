@@ -23,6 +23,11 @@ const ICONS: Record<DeviceType, string> = {
   switch: `<rect x="-27" y="-12" width="54" height="22" rx="3" ${S}/>
        <path d="M-17 -5 H9 M4 -9 L9 -5 L4 -1" ${L}/>
        <path d="M17 3 H-9 M-4 -1 L-9 3 L-4 7" ${L}/>`,
+  hub: `<rect x="-27" y="-10" width="54" height="18" rx="3" ${S}/>
+       <circle cx="-15" cy="-1" r="2" fill="var(--icon-stroke)"/>
+       <circle cx="-5" cy="-1" r="2" fill="var(--icon-stroke)"/>
+       <circle cx="5" cy="-1" r="2" fill="var(--icon-stroke)"/>
+       <circle cx="15" cy="-1" r="2" fill="var(--icon-stroke)"/>`,
   router: `<path d="M-25 -6 V8 A25 8 0 0 0 25 8 V-6" ${S}/>
        <ellipse cx="0" cy="-6" rx="25" ry="8" ${S}/>
        <path d="M-12 -10 L-4 -7 M12 -2 L4 -5 M12 -10 L4 -7 M-12 -2 L-4 -5" ${L}/>`,

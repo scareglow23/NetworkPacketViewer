@@ -3,6 +3,7 @@
 import { protoOf, summarize, type Frame, type Proto } from '../net/packets';
 import type { DeviceConfig, Topology } from '../model/topology';
 import type { SimDevice } from './device';
+import { HubDevice } from './devices/hub';
 import { SwitchDevice } from './devices/switch';
 import { HostDevice } from './devices/host';
 import { ServerDevice } from './devices/server';
@@ -50,6 +51,8 @@ interface Timer {
 
 function createSimDevice(cfg: DeviceConfig, engine: Engine): SimDevice {
   switch (cfg.type) {
+    case 'hub':
+      return new HubDevice(cfg, engine);
     case 'switch':
       return new SwitchDevice(cfg, engine);
     case 'router':
@@ -129,6 +132,7 @@ export class Engine {
     this.deliveries = [];
     this.timers.clear();
     this.log = [];
+    this.alerts.length = 0;
     this.time = 0;
     this.sync();
   }

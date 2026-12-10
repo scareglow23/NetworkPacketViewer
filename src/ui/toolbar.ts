@@ -123,6 +123,8 @@ export class Toolbar {
       h('div', { class: 'menu-title' }, 'Beispielnetze'),
       this.item('Kleines Netz – Switch, 2 PCs, Notebook', () => app.loadExample('klein'), 'Gut zum Einstieg: ein Netz, feste IP-Adressen'),
       this.item('Schulnetz – Router, Server, DHCP, DNS, Internet', () => app.loadExample('schule')),
+      this.item('Hub vs. Switch', () => app.loadExample('hub'), 'Gleicher Ping links am Hub und rechts am Switch: Der Hub gibt jeden Frame an alle weiter'),
+      this.item('Broadcast-Sturm', () => app.loadExample('sturm'), 'Vier Switches vermascht, Spanning Tree aus: Ein Ping von PC0 an PC1 löst den Sturm aus. Danach STP an den Switches einschalten und vergleichen'),
     ]);
   }
 

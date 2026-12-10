@@ -647,6 +647,7 @@ export function envelope(frame: Frame): string {
 function ipLines(dev: DeviceConfig, v6: boolean): string[] {
   switch (dev.type) {
     case 'switch':
+    case 'hub':
       return [];
     case 'router': {
       const lines = dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}`);

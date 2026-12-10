@@ -80,3 +80,58 @@ export function createExample(): Topology {
   [pc, nb, ph, srv].forEach((d, i) => connect(topo, { device: d.id, port: 0 }, { device: sw.id, port: i + 1 }));
   return topo;
 }
+
+/** Hub und Switch nebeneinander: Ping im linken Netz erreicht alle Geräte am Hub, rechts nur das Ziel. */
+export function createHubVsSwitch(): Topology {
+  const topo: Topology = { devices: [], links: [] };
+  const add = (type: DeviceType, x: number, y: number, ip = ''): DeviceConfig => {
+    const d = createDevice(type, x, y, topo);
+    if (ip) d.ports[0].ip = ip;
+    d.dhcpClient = false;
+    topo.devices.push(d);
+    return d;
+  };
+  const hub = add('hub', 260, 170);
+  const sw = add('switch', 700, 170);
+  const left = [add('pc', 120, 370, '192.168.1.10'), add('pc', 260, 390, '192.168.1.11'), add('laptop', 400, 370, '192.168.1.12')];
+  const right = [add('pc', 560, 370, '192.168.1.20'), add('pc', 700, 390, '192.168.1.21'), add('laptop', 840, 370, '192.168.1.22')];
+  left.forEach((d, i) => connect(topo, { device: d.id, port: 0 }, { device: hub.id, port: i }));
+  right.forEach((d, i) => connect(topo, { device: d.id, port: 0 }, { device: sw.id, port: i }));
+  return topo;
+}
+
+/**
+ * Broadcast-Sturm: vier Switches voll vermascht, Spanning Tree ausgeschaltet.
+ * Jeder Broadcast (z. B. die ARP-Anfrage beim ersten Ping) vervielfacht sich an jedem Switch.
+ */
+export function createStormDemo(): Topology {
+  const topo: Topology = { devices: [], links: [] };
+  const sw = [
+    [300, 150],
+    [620, 150],
+    [300, 380],
+    [620, 380],
+  ].map(([x, y]) => {
+    const d = createDevice('switch', x, y, topo);
+    d.stp = false;
+    topo.devices.push(d);
+    return d;
+  });
+  const pairs: [number, number][] = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+  const next = new Map<string, number>();
+  const port = (d: DeviceConfig) => {
+    const p = next.get(d.id) ?? 0;
+    next.set(d.id, p + 1);
+    return p;
+  };
+  for (const [a, b] of pairs) connect(topo, { device: sw[a].id, port: port(sw[a]) }, { device: sw[b].id, port: port(sw[b]) });
+  const pc0 = createDevice('pc', 140, 150, topo);
+  pc0.ports[0].ip = '192.168.1.10';
+  topo.devices.push(pc0);
+  const pc1 = createDevice('pc', 780, 380, topo);
+  pc1.ports[0].ip = '192.168.1.11';
+  topo.devices.push(pc1);
+  connect(topo, { device: pc0.id, port: 0 }, { device: sw[0].id, port: port(sw[0]) });
+  connect(topo, { device: pc1.id, port: 0 }, { device: sw[3].id, port: port(sw[3]) });
+  return topo;
+}

@@ -134,7 +134,7 @@ export interface BuildResult {
   warnings: string[];
 }
 
-const LAYER_Y: Record<DeviceType, number> = { internet: 80, router: 230, switch: 380, pc: 540, laptop: 540, phone: 540, server: 540 };
+const LAYER_Y: Record<DeviceType, number> = { internet: 80, router: 230, switch: 380, hub: 380, pc: 540, laptop: 540, phone: 540, server: 540 };
 
 function findPort(d: DeviceConfig, name: string): number {
   const n = name.trim().toLowerCase().replace(/\s+/g, '');

@@ -89,7 +89,7 @@ export class SwitchDevice extends SimDevice {
   }
 
   private isSwitchLink(i: number): boolean {
-    return this.peerType(i) === 'switch';
+    return this.peerType(i) === 'switch' || this.peerType(i) === 'hub';
   }
 
   // ---------- STP ----------

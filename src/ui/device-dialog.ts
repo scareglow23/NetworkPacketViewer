@@ -368,6 +368,16 @@ export class DeviceDialog {
       }
       case 'internet':
         return this.internetConfig(cfg);
+      case 'hub':
+        return [
+          this.nameField(cfg),
+          h(
+            'p',
+            { class: 'muted' },
+            'Ein Hub hat nichts zu konfigurieren: Er arbeitet nur auf Schicht 1 und gibt jedes Signal an alle anderen Ports weiter – auch Unicast-Frames. ' +
+              'Alle angeschlossenen Geräte bekommen alles mit (eine Kollisionsdomäne). Vergleiche im Simulationsmodus mit einem Switch, der gezielt weiterleitet.',
+          ),
+        ];
       default:
         return this.hostConfig(cfg);
     }
