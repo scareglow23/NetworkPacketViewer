@@ -716,3 +716,11 @@ tr.result.fail td:last-child { color: #8a1c1c; }
 .dlg-head .nav-btn { font-size: 22px; line-height: 1; padding: 0 8px; }
 .dlg-head h2 { flex: 1; }
 .proto-toggle.all-toggle { --pc: var(--accent); }
+
+/* Einstellungsmenü: Häkchen-Einträge */
+.dropdown .check-item { display: flex; align-items: center; gap: 8px; }
+.dropdown .check-box {
+  display: inline-grid; place-items: center; width: 16px; height: 16px;
+  border: 1.5px solid var(--border); border-radius: 3px; font-size: 12px; font-weight: 700; color: #fff;
+}
+.dropdown .check-item.on .check-box { background: var(--accent); border-color: var(--accent); }

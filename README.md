@@ -12,7 +12,7 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 
 - **Geräte:** Router, Switch, Hub, PC, Notebook, Handy, Server, Internet-Wolke. Es gibt einen Kabeltyp. Der Hub arbeitet nur auf Schicht 1 und gibt jeden Frame an alle Ports weiter – gut für den Vergleich mit dem Switch.
 - **Beispielnetze:** kleines Netz, Schulnetz, **Hub vs. Switch** und **Broadcast-Sturm** (vier vermaschte Switches ohne Spanning Tree – ein Ping löst den Sturm aus; mit STP an den Switches läuft alles sauber).
-- **Editor:** Geräte platzieren, verschieben und löschen, Kabel mit Portauswahl ziehen. IP-Adressen und Port-Namen lassen sich ein- und ausblenden. Mehrfachauswahl (Rahmen aufziehen, Strg/Umschalt+Klick, Strg+A; Ansicht verschieben mit Alt+Ziehen oder mittlerer Maustaste), gemeinsam verschieben und löschen, Kopieren/Einfügen/Duplizieren (Strg+C/V/D).
+- **Editor:** Geräte platzieren, verschieben und löschen, Geräte verbinden (freier Port wird automatisch gewählt). IP-Adressen, Port-Namen und IPv6 im Menü „Einstellungen“. Mehrfachauswahl (Rahmen aufziehen, Strg/Umschalt+Klick, Strg+A; Ansicht verschieben mit Alt+Ziehen oder mittlerer Maustaste), gemeinsam verschieben und löschen, Kopieren/Einfügen/Duplizieren (Strg+C/V/D).
 - **Protokolle:** Ethernet, ARP, IPv4, ICMP, UDP, TCP (vereinfacht), DHCP, DNS (mit Weiterleitung) und HTTP.
 - **Router:** IP-Adresse pro Schnittstelle, Default-Route, statische Routen, NAT/PAT am WAN-Port, DHCP-Server und eine **Firewall** (Regeln von oben nach unten: erlauben/sperren nach Protokoll, Quelle, Ziel, Zielport und Eingangs-Schnittstelle, Standardaktion, stateful; Trefferzähler im Status-Reiter).
 - **Server:** DHCP-, DNS- und Webserver lassen sich einzeln zuschalten.
@@ -50,7 +50,7 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 ## VLANs und IPv6
 
 - **VLANs (802.1Q):** Switch-Ports als Access-Port (VLAN-ID) oder Trunk (erlaubte VLANs, Native VLAN). Router-on-a-Stick über Subinterfaces wie `Gi0/0.10`.
-- **IPv6:** wird pro Netz mit dem Knopf **„IPv6“** in der Werkzeugleiste eingeschaltet, standardmäßig ist es aus. Ist es aus, gibt es keine IPv6-Felder und keine IPv6-Pakete.
+- **IPv6:** wird pro Netz im Menü **„Einstellungen“** eingeschaltet, standardmäßig ist es aus. Ist es aus, gibt es keine IPv6-Felder und keine IPv6-Pakete.
   - Endgeräte beziehen ihre Adresse automatisch oder bekommen sie statisch. Die Link-Local-Adresse entsteht aus der MAC (EUI-64).
   - Router senden Router Advertisements je Schnittstelle, wahlweise für **SLAAC**, **SLAAC + DNS per DHCPv6** (O-Flag) oder **DHCPv6** (M-Flag). Statische IPv6-Routen werden unterstützt.
   - **DHCPv6-Server** am Router oder Server (SOLICIT/ADVERTISE/REQUEST/REPLY bzw. INFORMATION-REQUEST).

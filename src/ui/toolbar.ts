@@ -98,11 +98,9 @@ export class Toolbar {
     redo.disabled = !app.canRedo();
     tools.push(undo, redo);
 
-    const view = [
-      iconButton(TOOL_ICONS.ip, 'IP', app.view.showIps, 'IP-Adressen ein-/ausblenden', () => app.setView({ showIps: !app.view.showIps })),
-      iconButton(TOOL_ICONS.ports, 'Ports', app.view.showPorts, 'Port-Namen ein-/ausblenden', () => app.setView({ showPorts: !app.view.showPorts })),
-      iconButton(TOOL_ICONS.ipv6, 'IPv6', !!app.topo.ipv6, 'IPv6 in diesem Netz ein-/ausschalten', () => app.setIpv6(!app.topo.ipv6)),
-    ];
+    const settingsBtn: HTMLButtonElement = iconButton(TOOL_ICONS.settings, 'Einstellungen', false, 'Anzeige und Netz-Einstellungen (IP-Adressen, Port-Namen, IPv6)', () =>
+      this.toggleSettingsMenu(settingsBtn),
+    );
     const taskLabel = app.taskMode === 'author' ? 'Editor' : 'Aufgabe';
     const taskBtn = iconButton(TOOL_ICONS.task, taskLabel, !!app.task, 'Aufgaben: erstellen, Beispiele, bearbeiten, schließen', () =>
       this.toggleTaskMenu(taskBtn),
@@ -114,6 +112,7 @@ export class Toolbar {
       iconButton(TOOL_ICONS.open, 'Öffnen', false, 'Netzwerk aus .json-Datei laden', () => app.openFile()),
       iconButton(TOOL_ICONS.save, 'Speichern', false, 'Netzwerk als .json-Datei speichern', () => app.saveFile()),
       iconButton(TOOL_ICONS.example, 'Beispiel', false, 'Beispielnetz laden', () => this.toggleExampleMenu(exampleBtnRef.el!)),
+      settingsBtn,
       iconButton(TOOL_ICONS.help, 'Hilfe', false, 'Kurzanleitung', () => app.showHelp()),
     ];
 
@@ -124,8 +123,6 @@ export class Toolbar {
       ...devices,
       divider(),
       ...tools,
-      divider(),
-      ...view,
       divider(),
       taskBtn,
       divider(),
@@ -172,6 +169,29 @@ export class Toolbar {
     this.menu = menu;
     this.anchor = anchor;
     setTimeout(() => document.addEventListener('pointerdown', this.closeMenu, true), 0);
+  }
+
+  /** Einstellungen: Häkchen-Einträge, das Menü bleibt nach dem Umschalten offen */
+  private toggleSettingsMenu(anchor: HTMLElement): void {
+    const app = this.app;
+    const check = (label: string, on: boolean, title: string, toggle: () => void): HTMLElement => {
+      const b = h('button', { class: 'check-item' + (on ? ' on' : ''), title }, h('span', { class: 'check-box' }, on ? '✓' : ''), label);
+      b.addEventListener('click', () => {
+        toggle();
+        // Menü neu aufbauen, damit die Häkchen stimmen
+        this.closeMenu();
+        this.anchor = null;
+        this.toggleSettingsMenu(anchor);
+      });
+      return b;
+    };
+    this.openMenu(anchor, [
+      h('div', { class: 'menu-title' }, 'Anzeige'),
+      check('IP-Adressen anzeigen', app.view.showIps, 'IP-Adressen unter den Geräten', () => app.setView({ showIps: !app.view.showIps })),
+      check('Port-Namen anzeigen', app.view.showPorts, 'Port-Namen an den Verbindungen', () => app.setView({ showPorts: !app.view.showPorts })),
+      h('div', { class: 'menu-title' }, 'Netz'),
+      check('IPv6 verwenden', !!app.topo.ipv6, 'IPv6 in diesem Netz ein-/ausschalten (zusätzliche Felder und Protokolle)', () => app.setIpv6(!app.topo.ipv6)),
+    ]);
   }
 
   private toggleExampleMenu(anchor: HTMLElement): void {

@@ -52,6 +52,9 @@ export const TOOL_ICONS = {
          <rect x="-9" y="2" width="18" height="10" fill="#fff" stroke="var(--icon-stroke)" stroke-width="1.5"/>`,
   example: `<path d="M0 -10 L-12 8 M0 -10 L12 8 M-12 8 H12" ${L}/>
          <circle cx="0" cy="-10" r="5" ${S}/><circle cx="-12" cy="8" r="5" ${S}/><circle cx="12" cy="8" r="5" ${S}/>`,
+  settings: `<circle cx="0" cy="0" r="6" ${L}/>
+         <path d="M0 -15 V-10 M0 10 V15 M-15 0 H-10 M10 0 H15 M-10.6 -10.6 L-7 -7 M7 7 L10.6 10.6 M10.6 -10.6 L7 -7 M-7 7 L-10.6 10.6" ${L} stroke-width="3"/>
+         <circle cx="0" cy="0" r="10" ${L}/>`,
   help: `<circle cx="0" cy="0" r="14" ${S}/>
          <text x="0" y="6" text-anchor="middle" font-size="17" font-weight="700" fill="var(--icon-stroke)">?</text>`,
   undo: `<path d="M-6 -12 L-15 -4 L-6 4" ${L}/><path d="M-15 -4 H5 A10 10 0 0 1 5 16 H-4" ${L}/>`,
