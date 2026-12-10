@@ -20,7 +20,29 @@ export const LAYER_NAMES: Record<number, string> = {
 };
 
 /** TCP/IP-Modell: Schicht → Name */
-export const TCPIP_NAMES: Record<number, string> = { 7: 'Anwendung', 4: 'Transport', 3: 'Internet', 2: 'Netzzugang', 1: 'Netzzugang' };
+export const TCPIP_NAMES: Record<number, string> = { 7: 'Anwendung', 6: 'Anwendung', 5: 'Anwendung', 4: 'Transport', 3: 'Internet', 2: 'Netzzugang', 1: 'Netzzugang' };
+
+/** OSI-Schicht → Schicht im TCP/IP-Modell (4 Schichten) */
+const TCPIP_NUM: Record<number, number> = { 7: 4, 6: 4, 5: 4, 4: 3, 3: 2, 2: 1, 1: 1 };
+
+export type LayerModel = 'osi' | 'tcpip';
+
+/** Beschriftung einer (OSI-)Schicht im gewählten Modell */
+export function layerLabel(layer: number, model: LayerModel): { num: number; name: string } {
+  if (model === 'osi') return { num: layer, name: LAYER_NAMES[layer] };
+  return { num: TCPIP_NUM[layer] ?? layer, name: layer === 1 ? 'Netzzugang (Bits)' : TCPIP_NAMES[layer] };
+}
+
+/** Schichtnummern in Erklärtexten ins TCP/IP-Modell übertragen ("Schicht 4–7" → "Schicht 3–4") */
+export function relabel(text: string, model: LayerModel): string {
+  if (model === 'osi') return text;
+  return text.replace(/(Schicht(?:en)?\s)(\d)(?:\s?([–-])\s?(\d))?/g, (_m, pre: string, a: string, dash?: string, b?: string) => {
+    const x = TCPIP_NUM[Number(a)] ?? Number(a);
+    if (!b) return `${pre}${x}`;
+    const y = TCPIP_NUM[Number(b)] ?? Number(b);
+    return x === y ? `${pre}${x}` : `${pre}${x}${dash}${y}`;
+  });
+}
 
 // ---------- Kapselung ----------
 

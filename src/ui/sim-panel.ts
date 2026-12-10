@@ -3,6 +3,7 @@ import type { App } from './app';
 import { h } from './dom';
 import { frameColor, IPV6_PROTOS, layers, PROTO_COLORS, PROTOS, type Proto } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
+import { inbound, LAYER_NAMES } from './osi';
 
 export class SimPanel {
   private readonly modeRt: HTMLButtonElement;
@@ -16,6 +17,8 @@ export class SimPanel {
   private readonly filterInputs = new Map<Proto, HTMLInputElement>();
   private readonly v6Labels: HTMLElement[] = [];
   private logKey = '';
+  /** Schicht, bis zu der der Empfänger ausgepackt hat – je Ereignis einmal berechnet (Zustand zum Zeitpunkt des Empfangs) */
+  private layerCache = new Map<number, { layer: number; verdict: string }>();
   private detailFor: unknown = undefined;
 
   constructor(
@@ -77,7 +80,7 @@ export class SimPanel {
     this.logWrap = h(
       'div',
       { class: 'log' },
-      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Zeit'), h('th', {}, 'Von → Bei'), h('th', {}, 'Ereignis'))), this.logBody),
+      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Zeit'), h('th', {}, 'Von → Bei'), h('th', { class: 'layer-col', title: 'Bis zu welcher OSI-Schicht der Empfänger ausgepackt hat' }, 'S'), h('th', {}, 'Ereignis'))), this.logBody),
     );
     this.detail = h('div', { class: 'detail' });
 
@@ -165,6 +168,7 @@ export class SimPanel {
           ...(e.from ? toCell : [e.at]),
           members.length > 1 ? h('span', { class: 'flood', title: 'An mehrere Ports geflutet' }, ` ×${members.length}`) : null,
         ),
+        h('td', { class: 'layer-col' }, this.layerBadge(members)),
         h(
           'td',
           {},
@@ -188,6 +192,34 @@ export class SimPanel {
     });
     this.logBody.replaceChildren(...rows);
     if (atBottom) this.logWrap.scrollTop = this.logWrap.scrollHeight;
+  }
+
+  private layerOf(e: LogEntry): { layer: number; verdict: string } | null {
+    if (!e.frame || !e.link) return null;
+    let r = this.layerCache.get(e.id);
+    if (!r) {
+      const steps = inbound(this.app.topo, this.app.engine, e.frame, e.link.to);
+      const last = steps[steps.length - 1];
+      r = { layer: last?.layer ?? 1, verdict: e.dropped ? 'drop' : (last?.verdict ?? 'deliver') };
+      this.layerCache.set(e.id, r);
+      if (this.layerCache.size > 3000) this.layerCache.delete(this.layerCache.keys().next().value!);
+    }
+    // Verwerfen kann der Empfänger auch erst später melden
+    return e.dropped ? { ...r, verdict: 'drop' } : r;
+  }
+
+  /** Abzeichen: höchste ausgepackte Schicht (bei gefluteten Frames über alle Empfänger) */
+  private layerBadge(members: LogEntry[]): HTMLElement | null {
+    const all = members.map((m) => ({ m, r: this.layerOf(m) })).filter((x): x is { m: LogEntry; r: { layer: number; verdict: string } } => !!x.r);
+    if (!all.length) return null;
+    const kept = all.filter((x) => x.r.verdict !== 'drop');
+    const best = (kept.length ? kept : all).reduce((a, b) => (b.r.layer > a.r.layer ? b : a));
+    const drop = !kept.length;
+    const what = drop ? 'verworfen' : best.r.verdict === 'forward' ? 'weitergeleitet' : 'verarbeitet';
+    const title = all
+      .map((x) => `${x.m.at}: bis Schicht ${x.r.layer} (${LAYER_NAMES[x.r.layer]}) ausgepackt – ${x.r.verdict === 'drop' ? 'verworfen' : x.r.verdict === 'forward' ? 'weitergeleitet' : 'verarbeitet'}`)
+      .join('\n');
+    return h('span', { class: `layer-badge l${best.r.layer}${drop ? ' dropped' : ''}`, title: title || what }, `${drop ? '✕' : ''}${best.r.layer}`);
   }
 
   private renderDetail(): void {

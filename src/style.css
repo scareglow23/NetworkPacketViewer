@@ -418,6 +418,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-bott
   font-weight: 700;
   text-align: center;
 }
+.layer-badge.dropped { background: #fff; color: #c62828; box-shadow: 0 0 0 1.5px #c62828 inset; }
+th.layer-col, td.layer-col { width: 26px; padding-left: 2px; padding-right: 2px; text-align: center; }
 
 /* Kapselung: Treppe aus Header-Blöcken */
 .encap-controls { display: flex; gap: 6px; margin: 6px 0 10px; flex-wrap: wrap; }
@@ -639,3 +641,9 @@ button.primary:hover:not(:disabled) { background: #1a5fcc; }
   .grid2 { grid-template-columns: 1fr; }
   .brand { display: none; }
 }
+
+/* Umschalter OSI / TCP/IP */
+.seg-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg-toggle button { border: 0; border-radius: 0; padding: 3px 8px; font-size: 12px; background: transparent; }
+.seg-toggle button + button { border-left: 1px solid var(--border); }
+.seg-toggle button.active { background: var(--accent); color: #fff; }

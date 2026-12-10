@@ -5,7 +5,7 @@ import type { Endpoint } from '../sim/engine';
 import type { Frame, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
 import { isNdp, shortBridge, summarize } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
-import { encapsulation, hopChanges, inbound, isResponse, LAYER_NAMES, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
+import { encapsulation, hopChanges, inbound, isResponse, layerLabel, relabel, type LayerModel, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
 import { L3Device } from '../sim/l3';
 import { DEVICE_LABELS } from '../model/topology';
 
@@ -333,6 +333,8 @@ export class PduWindow {
   private tab: PduTab = 'headers';
   /** OSI-Ablauf: Anzahl der aufgedeckten Schritte (Durchschalten von Hand) */
   private shown = 0;
+  /** Schichtenmodell für die Beschriftung (wird pro Browser gemerkt) */
+  private model: LayerModel = PduWindow.loadModel();
   private dragOffset: { x: number; y: number } | null = null;
 
   constructor(
@@ -367,6 +369,37 @@ export class PduWindow {
     };
     head.addEventListener('pointerup', stop);
     head.addEventListener('pointercancel', stop);
+  }
+
+  private static loadModel(): LayerModel {
+    try {
+      return localStorage.getItem('pv-layer-model') === 'tcpip' ? 'tcpip' : 'osi';
+    } catch {
+      return 'osi';
+    }
+  }
+
+  private setModel(m: LayerModel): void {
+    this.model = m;
+    try {
+      localStorage.setItem('pv-layer-model', m);
+    } catch {
+      /* ohne Speicher: gilt nur bis zum Neuladen */
+    }
+    this.render();
+  }
+
+  /** Im TCP/IP-Modell: Schichtnummern in allen Texten und Abzeichen umrechnen */
+  private applyModel(root: HTMLElement): void {
+    if (this.model === 'osi') return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeValue && n.nodeValue.includes('Schicht')) n.nodeValue = relabel(n.nodeValue, this.model);
+    }
+    root.querySelectorAll<HTMLElement>('.layer-badge').forEach((b) => {
+      const d = /^\d$/.test(b.textContent ?? '') ? Number(b.textContent) : 0;
+      if (d) b.textContent = String(layerLabel(d, this.model).num);
+    });
   }
 
   isOpen(): boolean {
@@ -573,6 +606,7 @@ export class PduWindow {
     const content =
       this.tab === 'headers' ? this.renderHeaders(info.frame) : this.tab === 'osi' && flow ? this.renderFlow(flow) : this.renderHop(info, prev);
     this.body.replaceChildren(...content.filter((x): x is HTMLElement => x !== null));
+    this.applyModel(this.body);
     // In/Out nebeneinander braucht Platz: Popup breiter machen
     const wide = this.tab === 'osi' && flow?.kind === 'through' && !!flow.out;
     if (this.pop.classList.toggle('wide', wide) !== this.pop.classList.contains('was-wide')) {
@@ -631,6 +665,13 @@ export class PduWindow {
       h('button', { class: 'primary', disabled: this.shown >= total, onClick: () => go(this.shown + 1) }, 'Schritt ▶'),
       h('button', { disabled: this.shown >= total, onClick: () => go(total) }, 'Alles'),
       h('span', { class: 'muted encap-progress' }, `Schritt ${this.shown} von ${total}`),
+      h(
+        'span',
+        { class: 'seg-toggle', title: 'Schichtenmodell für die Beschriftung' },
+        ...(['osi', 'tcpip'] as LayerModel[]).map((m) =>
+          h('button', { class: m === this.model ? 'active' : '', onClick: () => this.setModel(m) }, m === 'osi' ? 'OSI (7)' : 'TCP/IP (4)'),
+        ),
+      ),
     );
   }
 
@@ -646,8 +687,8 @@ export class PduWindow {
         h(
           'div',
           { class: `encap-label l${st.layer}${vis ? '' : ' pending'} ${rowClass(i)}`, style: `grid-row: ${row}; grid-column: 1` },
-          h('b', {}, String(st.layer)),
-          ` ${LAYER_NAMES[st.layer]}`,
+          h('b', {}, String(layerLabel(st.layer, this.model).num)),
+          ` ${layerLabel(st.layer, this.model).name}`,
           h('span', { class: 'encap-pdu' }, vis ? st.pdu : ''),
         ),
       );
@@ -706,7 +747,7 @@ export class PduWindow {
     const bits = '1010 … 1011 | 0110 1001 0011 …';
     layers.forEach((layer, r) => {
       const row = r + 2;
-      grid.append(h('div', { class: `inout-label l${layer}`, style: `grid-row: ${row}; grid-column: ${mid}` }, h('b', {}, String(layer)), ` ${LAYER_NAMES[layer]}`));
+      grid.append(h('div', { class: `inout-label l${layer}`, style: `grid-row: ${row}; grid-column: ${mid}` }, h('b', {}, String(layerLabel(layer, this.model).num)), ` ${layerLabel(layer, this.model).name}`));
       // In (links)
       const ii = p.steps.findIndex((s) => s.layer === layer);
       if (ii >= 0) {
@@ -755,7 +796,7 @@ export class PduWindow {
         ? h(
             'div',
             { class: `encap-note l${p.steps[currentIdx].layer}` },
-            h('b', {}, `Schicht ${p.steps[currentIdx].layer} – ${LAYER_NAMES[p.steps[currentIdx].layer]}: `),
+            h('b', {}, `Schicht ${p.steps[currentIdx].layer} – ${layerLabel(p.steps[currentIdx].layer, this.model).name}: `),
             ...(p.texts.get(currentIdx) ?? []).map((t) => h('div', {}, t.text)),
           )
         : null;

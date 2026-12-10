@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { specToTopology, type NetworkSpec } from '../src/model/spec';
 import { Engine, type LogEntry } from '../src/sim/engine';
 import type { HostDevice } from '../src/sim/devices/host';
-import { encapsulation, hopChanges, inbound, isResponse, previousHop, segmentsAfter } from '../src/ui/osi';
+import { encapsulation, hopChanges, inbound, isResponse, layerLabel, previousHop, relabel, segmentsAfter } from '../src/ui/osi';
 
 const net: NetworkSpec = {
   devices: [
@@ -157,5 +157,15 @@ describe('Antwort erkennen (In/Out am Endgerät)', () => {
   it('weitergeleitetes Paket ist keine Antwort', () => {
     const { find } = run('192.168.2.10');
     expect(isResponse(find('SW1', 'R1').frame!, find('R1', 'B').frame!)).toBe(false);
+  });
+});
+
+describe('TCP/IP-Modell', () => {
+  it('rechnet Schichtnummern um', () => {
+    expect(layerLabel(7, 'tcpip')).toEqual({ num: 4, name: 'Anwendung' });
+    expect(layerLabel(3, 'tcpip').name).toBe('Internet');
+    expect(relabel('ausgepackt bis Schicht 3, Schicht 4–7 bleiben', 'tcpip')).toBe('ausgepackt bis Schicht 2, Schicht 3–4 bleiben');
+    expect(relabel('Schicht 1 und Schicht 2', 'tcpip')).toBe('Schicht 1 und Schicht 1');
+    expect(relabel('Schicht 3', 'osi')).toBe('Schicht 3');
   });
 });
