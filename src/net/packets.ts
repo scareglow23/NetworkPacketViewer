@@ -83,6 +83,34 @@ export interface Ipv4Packet {
   payload: IcmpMessage | UdpDatagram | TcpSegment;
 }
 
+// ---------- IPv6 ----------
+
+export type Icmp6Type = 'echo-request' | 'echo-reply' | 'ns' | 'na' | 'rs' | 'ra' | 'time-exceeded' | 'unreachable';
+
+export interface Icmp6Message {
+  kind: 'ICMPv6';
+  type: Icmp6Type;
+  id?: number;
+  seq?: number;
+  /** NS/NA: gesuchte bzw. gemeldete Adresse */
+  target?: string;
+  /** NS/NA/RS/RA: Link-Layer-Adresse des Absenders (Option) */
+  mac?: string;
+  /** RA: Präfix für SLAAC */
+  prefix?: string;
+  prefixLen?: number;
+  /** Fehlermeldungen: ursprüngliches Paket */
+  original?: { dst: string; id: number; seq: number };
+}
+
+export interface Ipv6Packet {
+  kind: 'IPv6';
+  src: string;
+  dst: string;
+  hopLimit: number;
+  payload: Icmp6Message;
+}
+
 /** Spanning-Tree-BPDU (IEEE 802.1D, vereinfacht) */
 export interface BpduPacket {
   kind: 'BPDU';
@@ -104,13 +132,17 @@ export interface Frame {
   dst: string;
   /** 802.1Q-Tag (VLAN-ID) – nur auf Trunk-Verbindungen vorhanden */
   vlan?: number;
-  payload: ArpPacket | Ipv4Packet | BpduPacket;
+  payload: ArpPacket | Ipv4Packet | BpduPacket | Ipv6Packet;
 }
 
-export type Proto = 'ARP' | 'STP' | 'ICMP' | 'DHCP' | 'DNS' | 'TCP' | 'HTTP';
-export const PROTOS: Proto[] = ['ARP', 'STP', 'ICMP', 'DHCP', 'DNS', 'TCP', 'HTTP'];
+export type Proto = 'ARP' | 'STP' | 'ICMP' | 'DHCP' | 'DNS' | 'TCP' | 'HTTP' | 'ICMPv6' | 'NDP';
+export const PROTOS: Proto[] = ['ARP', 'STP', 'ICMP', 'DHCP', 'DNS', 'TCP', 'HTTP', 'ICMPv6', 'NDP'];
+/** Protokolle, die nur bei eingeschaltetem IPv6 vorkommen (Filter nur dann anzeigen) */
+export const IPV6_PROTOS: Proto[] = ['ICMPv6', 'NDP'];
 
 export const PROTO_COLORS: Record<Proto, string> = {
+  ICMPv6: '#a61e4d',
+  NDP: '#7048e8',
   STP: '#3d5afe',
   ARP: '#d4a20a',
   ICMP: '#d63384',
@@ -136,6 +168,7 @@ export function isReply(f: Frame): boolean {
   const p = f.payload;
   if (p.kind === 'ARP') return p.op === 'reply';
   if (p.kind === 'BPDU') return false;
+  if (p.kind === 'IPv6') return p.payload.type === 'echo-reply' || p.payload.type === 'na' || p.payload.type === 'ra';
   const l4 = p.payload;
   if (l4.kind === 'ICMP') return l4.type !== 'echo-request';
   if (l4.kind === 'UDP') {
@@ -150,6 +183,7 @@ export function protoOf(f: Frame): Proto {
   const p = f.payload;
   if (p.kind === 'ARP') return 'ARP';
   if (p.kind === 'BPDU') return 'STP';
+  if (p.kind === 'IPv6') return ['ns', 'na', 'rs', 'ra'].includes(p.payload.type) ? 'NDP' : 'ICMPv6';
   const l4 = p.payload;
   if (l4.kind === 'ICMP') return 'ICMP';
   if (l4.kind === 'UDP') return l4.payload.kind;
@@ -168,8 +202,34 @@ export function summarize(f: Frame): string {
   return f.vlan !== undefined ? `${s} · 802.1Q VLAN ${f.vlan}` : s;
 }
 
+const ICMP6_LABEL: Record<Icmp6Type, string> = {
+  'echo-request': 'Echo-Anfrage',
+  'echo-reply': 'Echo-Antwort',
+  ns: 'Neighbor Solicitation',
+  na: 'Neighbor Advertisement',
+  rs: 'Router Solicitation',
+  ra: 'Router Advertisement',
+  'time-exceeded': 'Hop Limit abgelaufen',
+  unreachable: 'Ziel nicht erreichbar',
+};
+
 function summarizePayload(f: Frame): string {
   const p = f.payload;
+  if (p.kind === 'IPv6') {
+    const m = p.payload;
+    switch (m.type) {
+      case 'ns':
+        return p.src === '::' ? `NDP NS (DAD): Ist ${m.target} schon vergeben?` : `NDP Neighbor Solicitation: Wer hat ${m.target}?`;
+      case 'na':
+        return `NDP Neighbor Advertisement: ${m.target} ist ${m.mac}`;
+      case 'rs':
+        return 'NDP Router Solicitation: Gibt es hier einen Router?';
+      case 'ra':
+        return `NDP Router Advertisement: Präfix ${m.prefix ?? '?'}/${m.prefixLen ?? '?'}`;
+      default:
+        return `ICMPv6 ${ICMP6_LABEL[m.type]} ${p.src} → ${p.dst}`;
+    }
+  }
   if (p.kind === 'BPDU') return `STP-BPDU: Root ${shortBridge(p.root)}, Kosten ${p.cost} (von ${shortBridge(p.bridge)} ${p.portName})`;
   if (p.kind === 'ARP') {
     if (p.op === 'request' && p.senderIp === '0.0.0.0') return `ARP-Probe: Ist ${p.targetIp} schon vergeben?`;
@@ -203,10 +263,30 @@ export function layers(f: Frame): Layer[] {
         ['Ziel-MAC', f.dst === BROADCAST_MAC ? `${f.dst} (Broadcast)` : f.dst === STP_MAC ? `${f.dst} (STP-Multicast)` : f.dst],
         ['Quell-MAC', f.src],
         ...(f.vlan !== undefined ? ([['802.1Q-Tag', `VLAN ${f.vlan} (TPID 0x8100)`]] as [string, string][]) : []),
-        ['Typ', p.kind === 'ARP' ? 'ARP (0x0806)' : p.kind === 'BPDU' ? 'IEEE 802.3 / LLC (STP)' : 'IPv4 (0x0800)'],
+        ['Typ', p.kind === 'ARP' ? 'ARP (0x0806)' : p.kind === 'BPDU' ? 'IEEE 802.3 / LLC (STP)' : p.kind === 'IPv6' ? 'IPv6 (0x86DD)' : 'IPv4 (0x0800)'],
       ],
     },
   ];
+  if (p.kind === 'IPv6') {
+    const m = p.payload;
+    out.push({
+      title: 'Schicht 3 – IPv6',
+      fields: [
+        ['Quell-IP', p.src],
+        ['Ziel-IP', p.dst],
+        ['Hop Limit', String(p.hopLimit)],
+        ['Next Header', '58 (ICMPv6)'],
+      ],
+    });
+    const fields: [string, string][] = [['Typ', ICMP6_LABEL[m.type]]];
+    if (m.id !== undefined) fields.push(['ID', String(m.id)], ['Sequenz', String(m.seq ?? 0)]);
+    if (m.target) fields.push(['Zieladresse (Target)', m.target]);
+    if (m.mac) fields.push(['Link-Layer-Adresse', m.mac]);
+    if (m.prefix) fields.push(['Präfix', `${m.prefix}/${m.prefixLen}`]);
+    if (m.original) fields.push(['Ursprüngliches Ziel', m.original.dst]);
+    out.push({ title: ['ns', 'na', 'rs', 'ra'].includes(m.type) ? 'ICMPv6 – NDP' : 'ICMPv6', fields });
+    return out;
+  }
   if (p.kind === 'BPDU') {
     out.push({
       title: 'STP – Bridge Protocol Data Unit',

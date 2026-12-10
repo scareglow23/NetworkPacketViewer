@@ -71,6 +71,12 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
 - internet (Port Eth0, Standard-IP 203.0.113.1/24): "records": [{"name":"www.example.com","ip":"93.184.216.34"}]
   Öffentlicher DNS 8.8.8.8 ist immer da. Private Adressen werden im Internet nicht geroutet → Router braucht NAT.
 
+IPv6 (Stufe 1: Dual-Stack, Link-Local, SLAAC, NDP, ICMPv6, statische Routen) – nur mit "ipv6": true auf oberster Ebene:
+- Endgeräte: ohne Angabe SLAAC (Adresse aus Router Advertisement + EUI-64); statisch: "ip6": "2001:db8:1::10/64", "gateway6": "2001:db8:1::1"
+- Router-Schnittstellen: { "ip6": "2001:db8:1::1/64", "ra": true }  (ra = Router Advertisements für SLAAC senden)
+- Router: "routes6": [{ "prefix": "2001:db8:3::/64", "nextHop": "2001:db8:ff::2" }]  (Default: "::/0")
+- ping/tracert erkennen IPv6-Adressen automatisch. DNS/HTTP über IPv6 gibt es noch nicht.
+
 Links: "Gerät" (erster freier Port; Router→Internet nimmt automatisch WAN) oder "Gerät:Port".
 Standardmaske 255.255.255.0.
 
@@ -79,7 +85,7 @@ Standardmaske 255.255.255.0.
 - {"type":"dhcp","device":"Laptop1","network":"192.168.2.0/24"}        // APIPA zählt nicht
 - {"type":"dns","from":"PC1","name":"www.schule.lan","expectIp":"192.168.1.10"}
 - {"type":"http","from":"PC1","url":"www.schule.lan","contains":"Willkommen","expect":true}
-- {"type":"config","device":"R1","field":"ip|mask|gateway|dns|dhcpClient|nat|defaultRoute|dhcpServer|dnsServer|httpServer|dnsRecord|dhcpRelay|stpRoot|portVlan","port":0,"value":"..."}
+- {"type":"config","device":"R1","field":"ip|mask|gateway|dns|dhcpClient|nat|defaultRoute|dhcpServer|dnsServer|httpServer|dnsRecord|dhcpRelay|stpRoot|portVlan|ip6","port":0,"value":"..."}
     (Ja/Nein-Felder: "true"/"false"; dnsRecord: "name ip"; dhcpRelay: Server-IP, port = Index der Router-Schnittstelle 0=Gi0/0 1=Gi0/1 2=WAN;
      stpRoot: "true" = dieser Switch muss STP-Root-Bridge sein; portVlan: Switch-Port (port = Index, 0 = Fa0/1) hat VLAN "10" bzw. ist "trunk")
 - {"type":"devices","deviceType":"pc","min":3}

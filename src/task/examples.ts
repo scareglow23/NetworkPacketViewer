@@ -406,4 +406,63 @@ function routerOnAStick(): ExampleTask {
   };
 }
 
-export const EXAMPLE_TASKS: ExampleTask[] = [firstNetwork(), dhcpDns(), internet(), dhcpRelay(), stpRedundancy(), vlanSeparation(), routerOnAStick()];
+// ---------- 8: IPv6 mit SLAAC ----------
+
+function ipv6Slaac(): ExampleTask {
+  const { topo, add, link } = builder();
+  topo.ipv6 = true;
+  const r = add('router', 430, 80);
+  const sw1 = add('switch', 230, 230);
+  const sw2 = add('switch', 630, 230);
+  const pc0 = add('pc', 130, 400);
+  const nb0 = add('laptop', 330, 400);
+  const pc1 = add('pc', 630, 400);
+  link(r, 0, sw1, 0);
+  link(r, 1, sw2, 0);
+  link(pc0, 0, sw1, 1);
+  link(nb0, 0, sw1, 2);
+  link(pc1, 0, sw2, 1);
+  const task = emptyTask(topo);
+  task.title = '8 · IPv6 mit SLAAC';
+  task.text = [
+    'Das Netz soll IPv6 sprechen – ohne dass an den Endgeräten etwas eingetragen wird.',
+    'Die Endgeräte stehen auf „Automatisch (SLAAC)“ und haben bisher nur eine Link-Local-Adresse (fe80::…).',
+    '',
+    '1. Router: Gi0/0 bekommt 2001:db8:1::1/64, Gi0/1 bekommt 2001:db8:2::1/64.',
+    '2. An beiden Schnittstellen „RA senden“ einschalten.',
+    '3. Beobachte im Simulationsmodus Router Solicitation und Router Advertisement – und wie die PCs',
+    '   ihre Adresse aus Präfix + MAC (EUI-64) bilden. ipconfig zeigt das Ergebnis.',
+    '4. Teste ping zwischen den Netzen mit den IPv6-Adressen.',
+  ].join('\n');
+  task.checks = [
+    c({ type: 'config', device: r.id, field: 'ip6', port: 0, value: '2001:db8:1::1/64', points: 1 }),
+    c({ type: 'config', device: r.id, field: 'ip6', port: 1, value: '2001:db8:2::1/64', points: 1 }),
+    c({ type: 'ping', from: pc0.id, to: '2001:db8:1::1', expect: true, points: 2, hint: 'Hat PC0 schon eine IPv6-Adresse? Ohne Router Advertisement kein SLAAC.' }),
+    c({ type: 'ping', from: pc0.id, to: pc1.id, expect: true, points: 3, hint: 'Beide Router-Schnittstellen brauchen eine Adresse und eingeschaltete RAs.' }),
+    c({ type: 'ping', from: nb0.id, to: pc1.id, expect: true, points: 2 }),
+  ];
+  task.locks.readonly = [pc0.id, nb0.id, pc1.id];
+  task.locks.allowAdd = false;
+  task.locks.allowDelete = false;
+  return {
+    task,
+    solution: () => {
+      const t = structuredClone(task.start);
+      const rr = byName(t, 'Router0');
+      Object.assign(rr.ports[0], { ip6: '2001:db8:1::1', prefix6: 64, ra: true });
+      Object.assign(rr.ports[1], { ip6: '2001:db8:2::1', prefix6: 64, ra: true });
+      return t;
+    },
+  };
+}
+
+export const EXAMPLE_TASKS: ExampleTask[] = [
+  firstNetwork(),
+  dhcpDns(),
+  internet(),
+  dhcpRelay(),
+  stpRedundancy(),
+  vlanSeparation(),
+  routerOnAStick(),
+  ipv6Slaac(),
+];

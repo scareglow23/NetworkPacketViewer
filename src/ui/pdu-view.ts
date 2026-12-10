@@ -6,6 +6,7 @@ import type { Frame, Ipv4Packet, TcpSegment, UdpDatagram } from '../net/packets'
 import { shortBridge, summarize } from '../net/packets';
 import { BROADCAST_IP, BROADCAST_MAC } from '../net/addr';
 import { L3Device } from '../sim/l3';
+import { isMulticast6 } from '../net/ipv6';
 import { SwitchDevice } from '../sim/devices/switch';
 import { DEVICE_LABELS } from '../model/topology';
 
@@ -58,7 +59,7 @@ function ethernetHeader(f: Frame): Header {
         c('Ziel-MAC', f.dst, 48),
         c('Quell-MAC', f.src, 48),
         ...(f.vlan !== undefined ? [c('802.1Q-Tag', `0x8100 · VLAN ${f.vlan}`, 32)] : []),
-        c('Typ', f.payload.kind === 'ARP' ? '0x0806' : '0x0800', 16),
+        c('Typ', f.payload.kind === 'ARP' ? '0x0806' : f.payload.kind === 'IPv6' ? '0x86DD' : '0x0800', 16),
         c('Daten', 'variabel', 56),
         c('FCS', '0x00000000', 32),
       ],
@@ -100,6 +101,34 @@ function headers(f: Frame): Header[] {
       content:
         'Mit BPDUs wählen die Switches eine Root-Bridge (kleinste Bridge-ID) und bestimmen pro Port die Rolle: ' +
         'Root-Port (bester Weg zur Root), Designated-Port (bester Port im Segment) oder Alternate (blockiert, verhindert Schleifen).',
+    });
+    return out;
+  }
+  if (p.kind === 'IPv6') {
+    const m = p.payload;
+    const icmpType: Record<string, number> = { 'echo-request': 128, 'echo-reply': 129, rs: 133, ra: 134, ns: 135, na: 136, 'time-exceeded': 3, unreachable: 1 };
+    const bodyLen = m.type === 'echo-request' || m.type === 'echo-reply' ? 8 + 32 : m.type === 'ra' ? 16 + 32 + 8 : 24 + 8;
+    out.push({
+      title: 'IPv6',
+      width: 32,
+      rows: [
+        [c('Ver', 6, 4), c('Traffic Class', '0x00', 8), c('Flow Label', '0x00000', 20)],
+        [c('Payload Length', bodyLen, 16), c('Next Header', '58 (ICMPv6)', 8), c('Hop Limit', p.hopLimit, 8)],
+        [c('Quelladresse (128 Bit)', p.src, 32)],
+        [c('Zieladresse (128 Bit)', p.dst, 32)],
+      ],
+    });
+    const rows: Cell[][] = [[c('Typ', `${icmpType[m.type]} (${summarize({ ...f, vlan: undefined }).split(':')[0]})`, 8), c('Code', 0, 8), c('Prüfsumme', '0x0000', 16)]];
+    if (m.id !== undefined) rows.push([c('Identifier', m.id, 16), c('Sequenznummer', m.seq ?? 0, 16)]);
+    if (m.type === 'ra') rows.push([c('Hop Limit', 64, 8), c('Flags', 'M=0 O=0', 8), c('Router Lifetime', '1800 s', 16)]);
+    if (m.target) rows.push([c('Target Address', m.target, 32)]);
+    if (m.prefix) rows.push([c('Option: Prefix Information', `${m.prefix}/${m.prefixLen} (autonom → SLAAC)`, 32)]);
+    if (m.mac) rows.push([c(m.type === 'na' ? 'Option: Target Link-Layer Address' : 'Option: Source Link-Layer Address', m.mac, 32)]);
+    out.push({
+      title: ['ns', 'na', 'rs', 'ra'].includes(m.type) ? 'ICMPv6 – Neighbor Discovery (NDP)' : 'ICMPv6',
+      width: 32,
+      rows,
+      content: m.original ? `Fehlermeldung zu einem Paket an ${m.original.dst}` : m.type.startsWith('echo') ? '32 Byte Testdaten' : undefined,
     });
     return out;
   }
@@ -225,6 +254,9 @@ function osiRows(f: Frame, fromPort: string, toPort: string): OsiRow[] {
   let app = '';
   let l4 = '';
   let l3 = '';
+  if (p.kind === 'IPv6') {
+    l3 = `IPv6 ${p.src} → ${p.dst}, Hop Limit ${p.hopLimit} · ${summarize({ ...f, vlan: undefined })}`;
+  }
   if (p.kind === 'IPv4') {
     const x = p.payload;
     l3 = `IPv4 ${p.src} → ${p.dst}, TTL ${p.ttl}${x.kind === 'ICMP' ? ' · ICMP' : ''}`;
@@ -311,6 +343,39 @@ function inbound(app: App, f: Frame, to: Endpoint): string[] {
       steps.push(`ARP: Gratuitous ARP – ${p.senderIp} gibt seine Adresse bekannt. Ein vorhandener Eintrag wird aktualisiert.`);
     } else {
       steps.push(`ARP: Gesucht wird ${p.targetIp}, nicht meine Adresse → die Anfrage wird ignoriert.`);
+    }
+    return steps;
+  }
+  if (p.kind === 'IPv6') {
+    const m = p.payload;
+    const mine = dev instanceof L3Device && dev.isLocalIp6(p.dst);
+    if (!mine) {
+      if (cfg.type === 'router' && !isMulticast6(p.dst)) {
+        steps.push(`Schicht 3: Die Ziel-IP ${p.dst} gehört nicht dem Router → IPv6-Routingtabelle, Hop Limit um 1 verringern, weiterleiten.`);
+      } else {
+        steps.push(`Schicht 3: Die Ziel-IP ${p.dst} ist nicht meine (bzw. Multicast-Gruppe nicht abonniert) → verwerfen.`);
+      }
+      return steps;
+    }
+    steps.push(`Schicht 3: Die Ziel-IP ${p.dst} ${isMulticast6(p.dst) ? 'ist eine Multicast-Gruppe, in der ich bin' : 'gehört mir'} → weiter an ICMPv6.`);
+    switch (m.type) {
+      case 'ns':
+        steps.push(`NDP: Gesucht wird ${m.target}. Ist das meine Adresse, antworte ich mit einem Neighbor Advertisement (meine MAC) – das ersetzt ARP.`);
+        break;
+      case 'na':
+        steps.push(`NDP: ${m.target} = ${m.mac} wird in den Neighbor Cache eingetragen; wartende Pakete können jetzt raus.`);
+        break;
+      case 'rs':
+        steps.push(cfg.type === 'router' ? 'NDP: Ein Gerät sucht einen Router → ich antworte mit einem Router Advertisement (Präfix für SLAAC).' : 'NDP: Router Solicitation – nur Router antworten darauf.');
+        break;
+      case 'ra':
+        steps.push(`NDP: Router Advertisement mit Präfix ${m.prefix}/${m.prefixLen} → bei SLAAC bildet das Gerät daraus seine Adresse (Präfix + EUI-64 aus der MAC); der Router wird Standard-Gateway.`);
+        break;
+      case 'echo-request':
+        steps.push('ICMPv6: Echo-Anfrage → eine Echo-Antwort wird an den Absender gesendet.');
+        break;
+      default:
+        steps.push(`ICMPv6: ${summarize(f)} → das Ergebnis wird an ping/tracert gemeldet.`);
     }
     return steps;
   }

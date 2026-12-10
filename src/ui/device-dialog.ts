@@ -13,6 +13,7 @@ import {
   type RouteConfig,
 } from '../model/topology';
 import { isValidIp, isValidMask, prefixToMask } from '../net/addr';
+import { isValidIp6, isValidPrefixLen, linkLocal } from '../net/ipv6';
 import type { StatusTable } from '../sim/device';
 import { PUBLIC_DNS } from '../sim/devices/internet';
 
@@ -223,7 +224,7 @@ export class DeviceDialog {
       case 'services': {
         const active = document.activeElement;
         const editing = !!active && this.body.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
-        if (!editing && JSON.stringify(cfg) !== this.snapshot) this.renderTab();
+        if (!editing && this.snap(cfg) !== this.snapshot) this.renderTab();
         break;
       }
       case 'cmd':
@@ -262,17 +263,22 @@ export class DeviceDialog {
     this.renderTab();
   }
 
+  /** Fingerabdruck für die Änderungserkennung (Konfiguration + IPv6-Schalter des Netzes) */
+  private snap(cfg: DeviceConfig | null): string {
+    return JSON.stringify(cfg) + (this.app.topo.ipv6 ? '|v6' : '');
+  }
+
   /** Nach eigenen Formular-Änderungen: speichern, ohne das Formular neu aufzubauen. */
   private commit(): void {
     if (!this.id) return;
     this.app.configChanged(this.id);
-    this.snapshot = JSON.stringify(this.cfg);
+    this.snapshot = this.snap(this.cfg);
   }
 
   private renderTab(): void {
     const cfg = this.cfg;
     if (!cfg) return;
-    this.snapshot = JSON.stringify(cfg);
+    this.snapshot = this.snap(cfg);
     this.termOut = null;
     this.browserView = null;
     let content: (HTMLElement | null)[] = [];
@@ -394,7 +400,114 @@ export class DeviceDialog {
         textField('DNS-Server', cfg.dns, (v) => ((cfg.dns = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: 'z. B. 192.168.1.10' }),
       ),
       dis ? h('p', { class: 'muted' }, 'Die Werte werden per DHCP bezogen.') : null,
+      this.ipv6HostFields(cfg),
     ];
+  }
+
+  /** IPv6 für Endgeräte/Server – nur sichtbar, wenn IPv6 im Netz eingeschaltet ist */
+  private ipv6HostFields(cfg: DeviceConfig): HTMLElement | null {
+    if (!this.app.topo.ipv6) return null;
+    const p = cfg.ports[0];
+    const slaac = (cfg.ip6Mode ?? 'slaac') === 'slaac';
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, 'IPv6'),
+      h(
+        'div',
+        { class: 'radio-row' },
+        radio(`ip6mode-${cfg.id}`, 'Automatisch (SLAAC)', slaac, () => {
+          cfg.ip6Mode = 'slaac';
+          delete p.ip6;
+          delete cfg.gateway6;
+          this.commit();
+          this.app.requestSlaac(cfg.id);
+          this.renderTab();
+        }),
+        radio(`ip6mode-${cfg.id}`, 'Statisch', !slaac, () => {
+          cfg.ip6Mode = 'static';
+          this.commit();
+          this.renderTab();
+        }),
+        slaac ? h('button', { onClick: () => this.app.requestSlaac(cfg.id), title: 'Router Solicitation senden' }, 'Router anfragen') : null,
+      ),
+      h('p', { class: 'muted mono' }, `Link-Local: ${linkLocal(p.mac)}`),
+      slaac
+        ? h(
+            'p',
+            { class: 'muted mono' },
+            p.ip6 ? `Adresse: ${p.ip6}/${p.prefix6 ?? 64}  ·  Gateway: ${cfg.gateway6 ?? '–'}` : 'Noch keine Adresse – es ist kein Router Advertisement angekommen.',
+          )
+        : h(
+            'div',
+            { class: 'grid2' },
+            textField('IPv6-Adresse', p.ip6 ?? '', (v) => ((p.ip6 = v), this.commit()), { validate: isValidIp6, placeholder: 'z. B. 2001:db8:1::10' }),
+            textField('Präfixlänge', String(p.prefix6 ?? 64), (v) => ((p.prefix6 = Math.max(0, Math.min(128, parseInt(v, 10) || 64))), this.commit()), {
+              validate: (v) => isValidPrefixLen(Number(v)),
+            }),
+            textField('Standard-Gateway (IPv6)', cfg.gateway6 ?? '', (v) => ((cfg.gateway6 = v), this.commit()), {
+              validate: isValidIp6,
+              placeholder: 'z. B. 2001:db8:1::1 oder fe80::…',
+            }),
+          ),
+    );
+  }
+
+  /** IPv6 am Router: Adresse, Präfix und Router Advertisements je Schnittstelle, statische IPv6-Routen */
+  private ipv6RouterFields(cfg: DeviceConfig): HTMLElement | null {
+    if (!this.app.topo.ipv6) return null;
+    const rows = cfg.ports.map((p) => {
+      const ra = h('input', { type: 'checkbox', checked: !!p.ra });
+      ra.addEventListener('change', () => {
+        p.ra = ra.checked;
+        this.commit();
+      });
+      const pre = inlineInput(String(p.prefix6 ?? 64), (v) => ((p.prefix6 = Math.max(0, Math.min(128, parseInt(v, 10) || 64))), this.commit()), (v) =>
+        isValidPrefixLen(Number(v)),
+      );
+      pre.classList.add('narrow');
+      return h(
+        'tr',
+        {},
+        h('td', {}, h('b', {}, p.name), h('div', { class: 'muted mono small' }, linkLocal(p.mac))),
+        h('td', {}, inlineInput(p.ip6 ?? '', (v) => ((p.ip6 = v), this.commit()), isValidIp6, '2001:db8:1::1')),
+        h('td', {}, pre),
+        h('td', {}, h('label', { class: 'check' }, ra, ' senden')),
+      );
+    });
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, 'IPv6'),
+      h(
+        'p',
+        { class: 'muted' },
+        'Router Advertisements (RA) teilen den Endgeräten das Präfix mit; daraus bilden sie ihre Adresse selbst (SLAAC). Die Link-Local-Adresse (fe80::) entsteht automatisch aus der MAC.',
+      ),
+      h(
+        'table',
+        { class: 'tbl form' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Schnittstelle / Link-Local'), h('th', {}, 'IPv6-Adresse'), h('th', {}, 'Präfix'), h('th', {}, 'RA'))),
+        h('tbody', {}, ...rows),
+      ),
+      textArea(
+        'Statische IPv6-Routen – eine pro Zeile: Präfix/Länge NextHop  (Default-Route: ::/0 NextHop)',
+        (cfg.routes6 ?? []).map((r) => `${r.prefix}/${r.len} ${r.nextHop}`).join('\n'),
+        3,
+        (v) => {
+          cfg.routes6 = v
+            .split('\n')
+            .map((l) => l.trim().split(/\s+/).filter((x) => x.toLowerCase() !== 'via'))
+            .filter((t) => t.length >= 2)
+            .map(([pfx, hop]) => {
+              const [a, l] = pfx.split('/');
+              return { prefix: a, len: Number(l ?? 64), nextHop: hop };
+            });
+          this.commit();
+        },
+        '2001:db8:2::/64 2001:db8:ff::2',
+      ),
+    );
   }
 
   private routerConfig(cfg: DeviceConfig): (HTMLElement | null)[] {
@@ -424,6 +537,7 @@ export class DeviceDialog {
         h('tbody', {}, ...rows),
       ),
       this.subinterfaceFields(cfg),
+      this.ipv6RouterFields(cfg),
       h('h3', {}, 'Routing'),
       textField('Default-Route (Next Hop, z. B. Gateway des Providers)', cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), {
         validate: isValidIp,

@@ -111,6 +111,13 @@ export class Engine {
 
   private stpSig = '';
 
+  /** IPv6 starten: Router senden Router Advertisements, SLAAC-Geräte fragen nach einem Router. */
+  startIpv6(): void {
+    if (!this.topo.ipv6) return;
+    for (const d of this.devices.values()) if (d instanceof RouterDevice) d.announceRA();
+    for (const d of this.devices.values()) if (d instanceof HostDevice && d.ip6Mode === 'slaac') d.solicitRouter();
+  }
+
   /** Startet Spanning Tree auf allen Switches neu (z. B. nach Änderung von Priorität oder STP an/aus). */
   restartStp(): void {
     for (const d of this.devices.values()) if (d instanceof SwitchDevice) d.stpRestart();

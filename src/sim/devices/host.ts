@@ -1,8 +1,9 @@
 ﻿// Endgerät (PC, Notebook, Handy): Ping, Tracert, DHCP-Client, DNS-Resolver, Browser (HTTP über TCP).
 import { L3Device } from '../l3';
 import type { StatusTable } from '../device';
-import type { ArpPacket, DhcpMessage, HttpMessage, IcmpMessage, Ipv4Packet, TcpFlag, TcpSegment, UdpDatagram } from '../../net/packets';
+import type { ArpPacket, DhcpMessage, HttpMessage, Icmp6Message, IcmpMessage, Ipv4Packet, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../../net/packets';
 import { BROADCAST_IP, BROADCAST_MAC, ZERO_MAC, isValidIp } from '../../net/addr';
+import { ALL_ROUTERS, eq6, isValidIp6, norm6, slaacAddress } from '../../net/ipv6';
 
 export type Print = (line: string) => void;
 
@@ -63,7 +64,8 @@ export const ARP_PROBE_WAIT = 12;
 const DHCP_MAX_ATTEMPTS = 4;
 
 export class HostDevice extends L3Device {
-  private icmpWaiters = new Map<string, (pkt: Ipv4Packet, msg: IcmpMessage) => void>();
+  /** Wartende ping/tracert-Anfragen (IPv4 und IPv6), Schlüssel "id:seq" */
+  private icmpWaiters = new Map<string, (r: { kind: 'reply' | 'ttl' | 'unreachable'; from: string; ttl: number }) => void>();
   private dnsWaiters = new Map<number, (ip: string | null) => void>();
   private tcpConns = new Map<number, TcpConn>();
   private dhcp: DhcpState | null = null;
@@ -102,6 +104,14 @@ export class HostDevice extends L3Device {
       `   Subnetzmaske  . . . . . . : ${p.ip ? p.mask : '(keine)'}`,
       `   Standardgateway . . . . . : ${this.cfg.gateway || '(keines)'}`,
       `   DNS-Server  . . . . . . . : ${this.cfg.dns || '(keiner)'}`,
+      ...(this.v6
+        ? [
+            `   IPv6-Konfiguration  . . . : ${this.ip6Mode === 'slaac' ? 'automatisch (SLAAC)' : 'statisch'}`,
+            `   Verbindungslokale IPv6  . : ${this.linkLocalOf(0)}`,
+            `   IPv6-Adresse  . . . . . . : ${this.global6(0) ? `${this.global6(0)}/${this.prefixLen6(0)}` : '(keine)'}`,
+            `   Standardgateway (IPv6)  . : ${this.cfg.gateway6 || '(keines)'}`,
+          ]
+        : []),
     ];
   }
 
@@ -120,27 +130,23 @@ export class HostDevice extends L3Device {
       cb(r);
     };
     timer = this.engine.setTimer(PING_TIMEOUT, () => finish({ kind: 'timeout' }));
-    this.icmpWaiters.set(key, (pkt, msg) =>
-      finish({
-        kind: msg.type === 'echo-reply' ? 'reply' : msg.type === 'time-exceeded' ? 'ttl' : 'unreachable',
-        from: pkt.src,
-        ttl: pkt.ttl,
-        time: this.engine.time - t0,
-      }),
-    );
-    const ok = this.sendIp({
-      kind: 'IPv4',
-      src: this.ip,
-      dst,
-      ttl,
-      payload: { kind: 'ICMP', type: 'echo-request', id, seq },
-    });
+    this.icmpWaiters.set(key, (r) => finish({ ...r, time: this.engine.time - t0 }));
+    const ok = isValidIp6(dst)
+      ? this.sendIp6({ kind: 'IPv6', src: '', dst: norm6(dst), hopLimit: ttl, payload: { kind: 'ICMPv6', type: 'echo-request', id, seq } })
+      : this.sendIp({ kind: 'IPv4', src: this.ip, dst, ttl, payload: { kind: 'ICMP', type: 'echo-request', id, seq } });
     if (!ok) finish({ kind: 'noroute' });
   }
 
+  /** Kann das Gerät dieses Ziel überhaupt ansprechen? (Fehlermeldung oder null) */
+  private cannotReach(target: string): string | null {
+    if (isValidIp6(target.trim())) return this.v6 ? null : 'Fehler: IPv6 ist in diesem Netz ausgeschaltet.';
+    return this.hasIp() ? null : 'Fehler: Keine gültige IP-Adresse konfiguriert.';
+  }
+
   ping(target: string, print: Print, done: () => void, count = 4): void {
-    if (!this.hasIp()) {
-      print('Fehler: Keine gültige IP-Adresse konfiguriert.');
+    const err = this.cannotReach(target);
+    if (err) {
+      print(err);
       done();
       return;
     }
@@ -188,8 +194,9 @@ export class HostDevice extends L3Device {
   }
 
   tracert(target: string, print: Print, done: () => void): void {
-    if (!this.hasIp()) {
-      print('Fehler: Keine gültige IP-Adresse konfiguriert.');
+    const err = this.cannotReach(target);
+    if (err) {
+      print(err);
       done();
       return;
     }
@@ -230,7 +237,50 @@ export class HostDevice extends L3Device {
   protected onIcmp(pkt: Ipv4Packet, msg: IcmpMessage): void {
     const key =
       msg.type === 'echo-reply' ? `${msg.id}:${msg.seq}` : msg.original ? `${msg.original.id}:${msg.original.seq}` : '';
-    this.icmpWaiters.get(key)?.(pkt, msg);
+    const w = this.icmpWaiters.get(key);
+    if (!w) {
+      this.drop('ICMP-Antwort ohne passende Anfrage');
+      return;
+    }
+    w({ kind: msg.type === 'echo-reply' ? 'reply' : msg.type === 'time-exceeded' ? 'ttl' : 'unreachable', from: pkt.src, ttl: pkt.ttl });
+  }
+
+  protected onIcmp6(pkt: Ipv6Packet, m: Icmp6Message): void {
+    const key = m.type === 'echo-reply' ? `${m.id}:${m.seq}` : m.original ? `${m.original.id}:${m.original.seq}` : '';
+    const w = this.icmpWaiters.get(key);
+    if (!w) {
+      this.drop('ICMPv6-Antwort ohne passende Anfrage');
+      return;
+    }
+    w({ kind: m.type === 'echo-reply' ? 'reply' : m.type === 'time-exceeded' ? 'ttl' : 'unreachable', from: pkt.src, ttl: pkt.hopLimit });
+  }
+
+  // ---------- IPv6: SLAAC ----------
+
+  /** Adresse per SLAAC (Standard) oder statisch? */
+  get ip6Mode(): 'slaac' | 'static' {
+    return this.cfg.ip6Mode ?? 'slaac';
+  }
+
+  /** Router Solicitation senden: "Gibt es hier einen Router?" – die Antwort (RA) liefert das Präfix für SLAAC. */
+  solicitRouter(): void {
+    if (!this.v6 || !this.engine.peerOf(this.cfg.id, 0)) return;
+    this.sendIp6(
+      { kind: 'IPv6', src: this.linkLocalOf(0), dst: ALL_ROUTERS, hopLimit: 255, payload: { kind: 'ICMPv6', type: 'rs', mac: this.cfg.ports[0].mac } },
+      0,
+    );
+  }
+
+  protected onRouterAdvert(pkt: Ipv6Packet, m: Icmp6Message, port: number): void {
+    super.onRouterAdvert(pkt, m, port);
+    if (this.ip6Mode !== 'slaac' || !m.prefix) return;
+    const p = this.cfg.ports[0];
+    const addr = slaacAddress(m.prefix, p.mac);
+    const changed = !eq6(p.ip6, addr) || !eq6(this.cfg.gateway6, pkt.src);
+    p.ip6 = addr;
+    p.prefix6 = m.prefixLen ?? 64;
+    this.cfg.gateway6 = norm6(pkt.src);
+    if (changed) this.engine.changed();
   }
 
   // ---------- DNS ----------
@@ -239,6 +289,10 @@ export class HostDevice extends L3Device {
     const n = name.trim();
     if (isValidIp(n)) {
       cb(n);
+      return;
+    }
+    if (isValidIp6(n)) {
+      cb(norm6(n));
       return;
     }
     const dns = this.cfg.dns;

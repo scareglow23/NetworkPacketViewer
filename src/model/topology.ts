@@ -45,6 +45,20 @@ export interface PortConfig {
   native?: number;
   /** Router-Subinterface: Index des physischen Ports (z. B. Gi0/0 für Gi0/0.10); VLAN steht in "vlan" */
   parent?: number;
+  // ---- IPv6 ----
+  /** Globale IPv6-Adresse (statisch oder per SLAAC gebildet) */
+  ip6?: string;
+  /** Präfixlänge (Standard 64) */
+  prefix6?: number;
+  /** Router: Router Advertisements an dieser Schnittstelle senden (für SLAAC) */
+  ra?: boolean;
+}
+
+export interface Route6Config {
+  /** Netz, z. B. "2001:db8:2::" */
+  prefix: string;
+  len: number;
+  nextHop: string;
 }
 
 export interface DhcpPoolConfig {
@@ -97,6 +111,13 @@ export interface DeviceConfig {
   stp?: boolean;
   /** Switch: STP-Bridge-Priorität (Standard 32768, Vielfache von 4096) */
   stpPriority?: number;
+  // ---- IPv6 ----
+  /** Endgeräte: Adresse per SLAAC (Standard) oder statisch */
+  ip6Mode?: 'slaac' | 'static';
+  /** Endgeräte: IPv6-Standard-Gateway (bei SLAAC die Link-Local-Adresse des Routers) */
+  gateway6?: string;
+  /** Router: statische IPv6-Routen (Präfixlänge 0 = Default-Route) */
+  routes6?: Route6Config[];
 }
 
 export interface LinkEnd {
@@ -113,6 +134,8 @@ export interface LinkConfig {
 export interface Topology {
   devices: DeviceConfig[];
   links: LinkConfig[];
+  /** IPv6 in diesem Netz eingeschaltet (Standard: aus) */
+  ipv6?: boolean;
 }
 
 export const DEFAULT_PAGE = `<!doctype html>

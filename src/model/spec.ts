@@ -15,12 +15,24 @@ import {
   type Topology,
 } from './topology';
 import { isValidIp, isValidMask } from '../net/addr';
+import { isValidIp6 } from '../net/ipv6';
 
 export interface InterfaceSpec {
   ip?: string;
   mask?: string;
   /** DHCP-Relay: IP des DHCP-Servers (schaltet das Relay ein) */
   relay?: string;
+  /** IPv6-Adresse (statisch), optional "/64" angehängt */
+  ip6?: string;
+  prefix6?: number;
+  /** Router Advertisements senden (SLAAC) */
+  ra?: boolean;
+}
+
+/** IPv6-Präfixangabe "2001:db8::/64" + Länge lesen */
+function splitPrefix6(s: string | undefined, len?: number): { ip: string; len: number } {
+  const [a, l] = (s ?? '').split('/');
+  return { ip: a.trim(), len: len ?? (l ? Number(l) : 64) };
 }
 
 export interface DeviceSpec {
@@ -34,6 +46,14 @@ export interface DeviceSpec {
   gateway?: string;
   dns?: string;
   dhcp?: boolean;
+  // IPv6 (nur wirksam, wenn das Netz "ipv6": true hat)
+  /** Endgeräte: statische IPv6-Adresse, optional mit "/64" – ohne Angabe: SLAAC */
+  ip6?: string;
+  prefix6?: number;
+  ip6Mode?: 'slaac' | 'static';
+  gateway6?: string;
+  /** Router: statische IPv6-Routen, z. B. [{ "prefix": "2001:db8:2::/64", "nextHop": "2001:db8:ff::2" }] */
+  routes6?: { prefix: string; len?: number; nextHop: string }[];
   // Router
   interfaces?: Record<string, InterfaceSpec>;
   defaultRoute?: string;
@@ -60,6 +80,8 @@ export interface DeviceSpec {
 export type LinkSpec = [string, string] | { a: string; b: string };
 
 export interface NetworkSpec {
+  /** IPv6 im Netz einschalten (Standard: aus) */
+  ipv6?: boolean;
   devices: DeviceSpec[];
   links?: LinkSpec[];
 }
@@ -83,7 +105,8 @@ function findPort(d: DeviceConfig, name: string): number {
 /** Baut eine Topologie aus der vereinfachten Beschreibung. Wirft bei groben Fehlern, sammelt sonst Warnungen. */
 export function specToTopology(spec: NetworkSpec): BuildResult {
   if (!spec || !Array.isArray(spec.devices)) throw new Error('"devices" fehlt oder ist keine Liste.');
-  const topo: Topology = { devices: [], links: [] };
+  const usesV6 = spec.devices.some((d) => d.ip6 || d.routes6 || Object.values(d.interfaces ?? {}).some((i) => i.ip6 || i.ra));
+  const topo: Topology = { devices: [], links: [], ...(spec.ipv6 ? { ipv6: true } : {}) };
   const warnings: string[] = [];
   const byName = new Map<string, DeviceConfig>();
   const ipCheck = (what: string, v: string | undefined) => {
@@ -126,6 +149,15 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       ipCheck(`${s.name} Gateway`, s.gateway);
       ipCheck(`${s.name} DNS`, s.dns);
       if (d.dhcpClient && s.ip) w('steht auf DHCP – die angegebene IP wird beim Start durch DHCP ersetzt.');
+      if (s.ip6) {
+        const { ip, len } = splitPrefix6(s.ip6, s.prefix6);
+        if (!isValidIp6(ip)) w(`„${s.ip6}“ ist keine gültige IPv6-Adresse.`);
+        d.ports[0].ip6 = ip;
+        d.ports[0].prefix6 = len;
+        d.ip6Mode = 'static';
+      }
+      if (s.ip6Mode) d.ip6Mode = s.ip6Mode;
+      if (s.gateway6) d.gateway6 = s.gateway6;
     }
     if (s.type === 'router') {
       for (const [portName, cfg] of Object.entries(s.interfaces ?? {})) {
@@ -138,6 +170,7 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
             w(`Subinterface „${portName}“: physischer Port „${sub[1]}“ gibt es nicht.`);
             continue;
           }
+          const v6 = cfg.ip6 ? splitPrefix6(cfg.ip6, cfg.prefix6) : null;
           d.ports.push({
             name: `${d.ports[parent].name}.${sub[2]}`,
             mac: d.ports[parent].mac,
@@ -146,6 +179,8 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
             parent,
             vlan,
             ...(cfg.relay ? { relay: true, helper: cfg.relay } : {}),
+            ...(v6 ? { ip6: v6.ip, prefix6: v6.len } : {}),
+            ...(cfg.ra ? { ra: true } : {}),
           });
           ipCheck(`${s.name} ${portName}`, cfg.ip);
           continue;
@@ -162,8 +197,21 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
           p.relay = true;
           p.helper = cfg.relay;
         }
+        if (cfg.ip6) {
+          const { ip, len } = splitPrefix6(cfg.ip6, cfg.prefix6);
+          if (!isValidIp6(ip)) w(`${p.name}: „${cfg.ip6}“ ist keine gültige IPv6-Adresse.`);
+          p.ip6 = ip;
+          p.prefix6 = len;
+        }
+        if (cfg.ra !== undefined) p.ra = !!cfg.ra;
         ipCheck(`${s.name} ${p.name}`, cfg.ip);
         maskCheck(`${s.name} ${p.name} Maske`, cfg.mask);
+      }
+      if (s.routes6) {
+        d.routes6 = s.routes6.map((r) => {
+          const { ip, len } = splitPrefix6(r.prefix, r.len);
+          return { prefix: ip, len, nextHop: r.nextHop };
+        });
       }
       if (s.defaultRoute !== undefined) d.gateway = s.defaultRoute;
       if (s.routes) d.routes = s.routes.map((r) => ({ network: r.network, mask: r.mask, nextHop: r.nextHop }));
@@ -245,6 +293,7 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
   for (const d of topo.devices) {
     if (!topo.links.some((l) => l.a.device === d.id || l.b.device === d.id)) warnings.push(`${d.name} ist mit nichts verbunden.`);
   }
+  if (usesV6 && !spec.ipv6) warnings.push('IPv6-Adressen angegeben, aber "ipv6": true fehlt – IPv6 ist im Netz ausgeschaltet.');
   return { topo, warnings };
 }
 
@@ -261,6 +310,10 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
         if (d.gateway) s.gateway = d.gateway;
         if (d.dns) s.dns = d.dns;
       }
+      if (topo.ipv6 && d.ip6Mode === 'static' && d.ports[0].ip6) {
+        s.ip6 = `${d.ports[0].ip6}/${d.ports[0].prefix6 ?? 64}`;
+        if (d.gateway6) s.gateway6 = d.gateway6;
+      }
     }
     if (d.type === 'internet') {
       s.ip = d.ports[0].ip;
@@ -270,9 +323,15 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
     if (d.type === 'router') {
       s.interfaces = {};
       for (const p of d.ports) {
-        if (!p.ip && !p.relay) continue;
-        s.interfaces[p.name] = { ip: p.ip, mask: p.mask, ...(p.relay && p.helper ? { relay: p.helper } : {}) };
+        if (!p.ip && !p.relay && !p.ip6 && p.parent === undefined) continue;
+        s.interfaces[p.name] = {
+          ...(p.ip ? { ip: p.ip, mask: p.mask } : {}),
+          ...(p.relay && p.helper ? { relay: p.helper } : {}),
+          ...(p.ip6 ? { ip6: `${p.ip6}/${p.prefix6 ?? 64}` } : {}),
+          ...(p.ra ? { ra: true } : {}),
+        };
       }
+      if (d.routes6?.length) s.routes6 = d.routes6.map((r) => ({ prefix: `${r.prefix}/${r.len}`, nextHop: r.nextHop }));
       if (d.gateway) s.defaultRoute = d.gateway;
       if (d.routes?.length) s.routes = d.routes;
       if (d.nat) s.nat = true;
@@ -300,7 +359,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
   });
   const portName = (id: string, i: number) => topo.devices.find((d) => d.id === id)?.ports[i]?.name ?? String(i);
   const links: LinkSpec[] = topo.links.map((l) => [`${name(l.a.device)}:${portName(l.a.device, l.a.port)}`, `${name(l.b.device)}:${portName(l.b.device, l.b.port)}`]);
-  return { devices, links };
+  return { ...(topo.ipv6 ? { ipv6: true } : {}), devices, links };
 }
 
 /** Kurzbeschreibung für Ausgaben (Geräte mit Adressen, Kabel). */

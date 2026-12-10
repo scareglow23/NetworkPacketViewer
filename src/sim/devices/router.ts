@@ -1,8 +1,9 @@
 // Router: Weiterleitung zwischen Netzen, statische Routen, Default-Route, NAT (PAT) am WAN-Port, DHCP-Server.
 import { L3Device } from '../l3';
 import type { StatusTable } from '../device';
-import type { DhcpMessage, IcmpType, Ipv4Packet, UdpDatagram } from '../../net/packets';
-import type { RouteConfig } from '../../model/topology';
+import type { DhcpMessage, IcmpType, Ipv4Packet, Ipv6Packet, UdpDatagram } from '../../net/packets';
+import type { Route6Config, RouteConfig } from '../../model/topology';
+import { ALL_NODES, eq6, isLinkLocal, isValidIp6, network6, norm6 } from '../../net/ipv6';
 import { BROADCAST_IP, isValidIp, isValidMask, networkAddress, prefixLength, sameSubnet } from '../../net/addr';
 import { DhcpServer, serveDhcp } from '../services';
 
@@ -32,6 +33,89 @@ export class RouterDevice extends L3Device {
 
   protected routes(): RouteConfig[] {
     return this.cfg.routes ?? [];
+  }
+
+  // ---------- IPv6 ----------
+
+  protected defaultHopLimit = 64;
+
+  protected isRouter6(): boolean {
+    return true;
+  }
+
+  protected routes6(): Route6Config[] {
+    return this.cfg.routes6 ?? [];
+  }
+
+  /** Router Advertisement: Präfix der Schnittstelle an alle Knoten (für SLAAC), Absender = Link-Local des Routers */
+  sendRA(port: number, dst = ALL_NODES): void {
+    const g = this.global6(port);
+    const p = this.cfg.ports[port];
+    if (!g || !p?.ra) return;
+    this.sendIp6(
+      {
+        kind: 'IPv6',
+        src: this.linkLocalOf(port),
+        dst,
+        hopLimit: 255,
+        payload: { kind: 'ICMPv6', type: 'ra', prefix: network6(g, this.prefixLen6(port)), prefixLen: this.prefixLen6(port), mac: p.mac },
+      },
+      port,
+    );
+  }
+
+  /** Unaufgeforderte Router Advertisements an allen Schnittstellen mit aktivem RA */
+  announceRA(): void {
+    if (!this.v6) return;
+    this.cfg.ports.forEach((p, i) => {
+      if (p.ra && this.global6(i) && this.engine.peerOf(this.cfg.id, p.parent ?? i)) this.sendRA(i);
+    });
+  }
+
+  protected onIpv6Changed(): void {
+    this.announceRA();
+  }
+
+  protected onRouterSolicit(pkt: Ipv6Packet, port: number): void {
+    if (pkt.payload.mac && !eq6(pkt.src, '::')) this.learn6(pkt.src, pkt.payload.mac, port);
+    if (!this.cfg.ports[port]?.ra || !this.global6(port)) {
+      this.drop(`Router Solicitation – an ${this.cfg.ports[port]?.name} sind keine Router Advertisements eingeschaltet`);
+      return;
+    }
+    this.sendRA(port);
+  }
+
+  protected forward6(pkt: Ipv6Packet, inPort: number): void {
+    if (isLinkLocal(pkt.dst) || isLinkLocal(pkt.src)) {
+      this.drop('Link-Local-Adressen werden nicht geroutet');
+      return;
+    }
+    if (pkt.hopLimit <= 1) {
+      this.note(`Hop Limit abgelaufen – IPv6-Paket an ${pkt.dst} verworfen`);
+      this.drop('Hop Limit abgelaufen');
+      this.icmp6Error(pkt, inPort, 'time-exceeded');
+      return;
+    }
+    pkt.hopLimit -= 1;
+    if (!this.route6(pkt.dst)) {
+      this.noRoute(pkt.dst);
+      this.drop(`keine IPv6-Route zu ${pkt.dst}`);
+      this.icmp6Error(pkt, inPort, 'unreachable');
+      return;
+    }
+    this.sendIp6(pkt);
+  }
+
+  private icmp6Error(pkt: Ipv6Packet, inPort: number, type: 'time-exceeded' | 'unreachable'): void {
+    const m = pkt.payload;
+    if (m.type !== 'echo-request') return; // keine Fehlermeldung auf Fehlermeldungen/NDP
+    this.sendIp6({
+      kind: 'IPv6',
+      src: this.srcFor6(inPort, pkt.src),
+      dst: pkt.src,
+      hopLimit: this.defaultHopLimit,
+      payload: { kind: 'ICMPv6', type, original: { dst: pkt.dst, id: m.id ?? 0, seq: m.seq ?? 0 } },
+    });
   }
 
   get natEnabled(): boolean {
@@ -203,6 +287,23 @@ export class RouterDevice extends L3Device {
         title: 'NAT-Tabelle',
         head: ['Protokoll', 'Innen (privat)', 'Außen (öffentlich)'],
         rows: [...this.natOut.values()].map((e) => [e.proto, `${e.insideIp}:${e.insidePort}`, `${wan}:${e.publicPort}`]),
+      });
+    }
+    if (this.v6) {
+      const rows6: string[][] = [];
+      ports.forEach((p, i) => {
+        const g = this.global6(i);
+        if (g) rows6.push(['C', `${network6(g, this.prefixLen6(i))}/${this.prefixLen6(i)}`, 'direkt', p.name]);
+      });
+      for (const r of this.routes6()) {
+        if (!isValidIp6(r.prefix) || !isValidIp6(r.nextHop)) continue;
+        rows6.push([r.len === 0 ? 'S*' : 'S', `${norm6(r.prefix)}/${r.len}`, norm6(r.nextHop), '']);
+      }
+      tables.push({ title: 'IPv6-Routingtabelle', head: ['Typ', 'Präfix', 'Next Hop', 'Schnittstelle'], rows: rows6 });
+      tables.push({
+        title: 'IPv6-Adressen',
+        head: ['Schnittstelle', 'Link-Local', 'Global', 'RA'],
+        rows: ports.map((p, i) => [p.name, this.linkLocalOf(i), this.global6(i) ? `${this.global6(i)}/${this.prefixLen6(i)}` : '–', p.ra ? 'an' : 'aus']),
       });
     }
     const relays = ports.filter((p) => p.relay);

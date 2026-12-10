@@ -5,6 +5,7 @@ import { SwitchDevice } from '../sim/devices/switch';
 import { isEndDevice, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { findRef, newId, describeCheck, type Check, type ConfigCheck } from '../model/task';
 import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask } from '../net/addr';
+import { eq6, isValidIp6 } from '../net/ipv6';
 
 export interface CheckResult {
   check: Check;
@@ -25,6 +26,7 @@ class Sandbox {
     for (const dev of this.engine.devices.values()) {
       if (dev instanceof HostDevice && dev.cfg.dhcpClient && this.engine.peerOf(dev.cfg.id, 0)) dev.renew(() => {}, () => {});
     }
+    this.engine.startIpv6();
     this.engine.runUntilIdle();
   }
 
@@ -95,6 +97,8 @@ function configValue(d: DeviceConfig, c: ConfigCheck): string {
       if (!p) return '';
       return p.mode === 'trunk' ? 'trunk' : String(p.vlan ?? 1);
     }
+    case 'ip6':
+      return d.ports[c.port]?.ip6 ?? ''; // Vergleich in runCheck (Schreibweisen)
   }
 }
 
@@ -123,6 +127,12 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
         const isRoot = sim.isRoot();
         return { ok: String(isRoot) === c.value, detail: isRoot ? 'ist Root-Bridge' : `Root-Bridge ist ${s.topo.devices.find((x) => x.type === 'switch' && (s.engine.device(x.id) as SwitchDevice).isRoot())?.name ?? '–'}` };
       }
+      if (c.field === 'ip6') {
+        const p = d.ports[c.port];
+        const [want, wantLen] = c.value.trim().split('/');
+        const ok = !!p && eq6(p.ip6, want) && (!wantLen || (p.prefix6 ?? 64) === Number(wantLen));
+        return { ok, detail: `aktuell: ${p?.ip6 ? `${p.ip6}/${p.prefix6 ?? 64}` : '(leer)'}` };
+      }
       if (c.field === 'dnsRecord') {
         const [name, ip] = c.value.trim().split(/\s+/);
         const recs = d.services?.dns.records ?? [];
@@ -139,7 +149,9 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
       const h = s.host(c.from);
       if (typeof h === 'string') return { ok: false, detail: h };
       const target = findRef(s.topo, c.to);
-      const ips = target ? target.ports.map((p) => p.ip).filter(isValidIp) : [c.to.trim()];
+      const ips = target
+        ? [...target.ports.map((p) => p.ip).filter(isValidIp), ...(s.topo.ipv6 ? target.ports.map((p) => p.ip6).filter((x): x is string => isValidIp6(x)) : [])]
+        : [c.to.trim()];
       if (target && ips.length === 0) return { ok: c.expect === false, detail: `${target.name} hat keine IP-Adresse` };
       const reached = ips.some((ip) => s.ping(h, ip));
       return { ok: reached === c.expect, detail: reached ? 'erreichbar' : 'nicht erreichbar' };

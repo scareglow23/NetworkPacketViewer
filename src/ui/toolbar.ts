@@ -47,6 +47,7 @@ export class Toolbar {
     const view = [
       iconButton(TOOL_ICONS.ip, 'IP', app.view.showIps, 'IP-Adressen ein-/ausblenden', () => app.setView({ showIps: !app.view.showIps })),
       iconButton(TOOL_ICONS.ports, 'Ports', app.view.showPorts, 'Port-Namen ein-/ausblenden', () => app.setView({ showPorts: !app.view.showPorts })),
+      iconButton(TOOL_ICONS.ipv6, 'IPv6', !!app.topo.ipv6, 'IPv6 in diesem Netz ein-/ausschalten', () => app.setIpv6(!app.topo.ipv6)),
     ];
     const taskLabel = app.taskMode === 'author' ? 'Editor' : 'Aufgabe';
     const taskBtn = iconButton(TOOL_ICONS.task, taskLabel, !!app.task, 'Aufgaben: erstellen, Beispiele, bearbeiten, schließen', () =>

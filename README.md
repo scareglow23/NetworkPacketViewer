@@ -45,6 +45,15 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 - **APIPA:** Ohne DHCP-Server vergibt sich ein Client 169.254.x.y/16.
 - **DHCP-Konflikte:** Clients prüfen ihre Adresse per ARP-Probe und senden bei einem Konflikt DHCPDECLINE.
 
+## VLANs und IPv6
+
+- **VLANs (802.1Q):** Switch-Ports als Access-Port (VLAN-ID) oder Trunk (erlaubte VLANs, Native VLAN). Router-on-a-Stick über Subinterfaces wie `Gi0/0.10`.
+- **IPv6:** wird pro Netz mit dem Knopf **„IPv6“** in der Werkzeugleiste eingeschaltet, standardmäßig ist es aus. Ist es aus, gibt es keine IPv6-Felder und keine IPv6-Pakete.
+  - Endgeräte beziehen ihre Adresse automatisch per SLAAC oder bekommen sie statisch. Die Link-Local-Adresse entsteht aus der MAC (EUI-64).
+  - Router senden Router Advertisements je Schnittstelle. Statische IPv6-Routen werden unterstützt.
+  - NDP (Neighbor Solicitation/Advertisement über Solicited-Node-Multicast) ersetzt ARP. `ping` und `tracert` funktionieren mit IPv6-Adressen.
+  - Noch nicht dabei: DHCPv6 und DNS bzw. HTTP über IPv6.
+
 ## KI-Schnittstelle (MCP)
 
 Mit dem MCP-Server kann eine KI (z. B. Claude) Netze und Aufgaben bauen, sie in der echten Simulation testen und als Datei speichern.

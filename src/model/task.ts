@@ -15,7 +15,8 @@ export type ConfigField =
   | 'dnsRecord'
   | 'dhcpRelay'
   | 'stpRoot'
-  | 'portVlan';
+  | 'portVlan'
+  | 'ip6';
 
 export const CONFIG_FIELD_LABELS: Record<ConfigField, string> = {
   ip: 'IP-Adresse',
@@ -32,6 +33,7 @@ export const CONFIG_FIELD_LABELS: Record<ConfigField, string> = {
   dhcpRelay: 'DHCP-Relay aktiv → Server-IP (Router)',
   stpRoot: 'ist STP-Root-Bridge (Switch)',
   portVlan: 'Switch-Port: VLAN-Nummer oder „trunk“',
+  ip6: 'IPv6-Adresse (z. B. 2001:db8:1::1/64)',
 };
 
 /** Felder mit Ja/Nein-Wert */
@@ -284,6 +286,8 @@ export function describeCheck(c: Check, topo: Topology): string {
           return `${dn} ${dev?.ports[c.port]?.name ?? ''}: DHCP-Relay aktiv → ${c.value}`;
         case 'stpRoot':
           return `${dn} ${yes ? 'ist' : 'ist NICHT'} die Root-Bridge (STP)`;
+        case 'ip6':
+          return `${dn} ${dev?.ports[c.port]?.name ?? ''}: IPv6-Adresse = ${c.value}`;
         case 'portVlan': {
           const pn = dev?.ports[c.port]?.name ?? `Port ${c.port + 1}`;
           return c.value.trim().toLowerCase() === 'trunk' ? `${dn} ${pn} ist ein Trunk` : `${dn} ${pn} ist Access-Port in VLAN ${c.value.trim()}`;

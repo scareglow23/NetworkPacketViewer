@@ -4,6 +4,7 @@ import { PduWindow } from './pdu-view';
 import { L3Device } from '../sim/l3';
 import { HostDevice } from '../sim/devices/host';
 import { SwitchDevice } from '../sim/devices/switch';
+import { RouterDevice } from '../sim/devices/router';
 import {
   connect,
   createDevice,
@@ -325,6 +326,23 @@ export class App {
     this.renderAll();
   }
 
+  /** IPv6 im Netz ein-/ausschalten. Aus = keine IPv6-Felder, keine NDP/RA-Pakete. */
+  setIpv6(on: boolean): void {
+    if (on) this.topo.ipv6 = true;
+    else delete this.topo.ipv6;
+    this.structureChanged();
+    if (on) this.engine.startIpv6();
+    this.toolbar.render();
+    this.renderAll();
+    this.toast(on ? 'IPv6 eingeschaltet: Router mit RA verteilen Präfixe, Endgeräte bilden ihre Adressen per SLAAC.' : 'IPv6 ausgeschaltet.');
+  }
+
+  /** SLAAC anstoßen (Router Solicitation), z. B. nach Kabel anstecken oder Umschalten auf "automatisch" */
+  requestSlaac(id: string): void {
+    const dev = this.engine.device(id);
+    if (dev instanceof HostDevice && this.topo.ipv6 && dev.ip6Mode === 'slaac') dev.solicitRouter();
+  }
+
   /** Protokoll im Filter ein-/ausschalten (betrifft Ereignisliste und Animation). */
   setFilter(p: Proto, on: boolean): void {
     if (on) this.filters.add(p);
@@ -379,6 +397,11 @@ export class App {
       this.structureChanged();
       this.autoDhcp(a.device);
       this.autoDhcp(b.device);
+      for (const id of [a.device, b.device]) {
+        const dev = this.engine.device(id);
+        if (dev instanceof HostDevice && !dev.global6(0)) this.requestSlaac(id);
+        if (dev instanceof RouterDevice) dev.announceRA();
+      }
     }
     return err;
   }
@@ -753,6 +776,7 @@ export class App {
     const p = d.frame.payload;
     if (p.kind === 'ARP') return dev.cfg.ports[d.to.port]?.ip === p.targetIp;
     if (p.kind === 'IPv4') return p.dst === '255.255.255.255' || dev.isLocalIp(p.dst);
+    if (p.kind === 'IPv6') return dev.isLocalIp6(p.dst);
     return false;
   }
 
@@ -900,6 +924,7 @@ export class App {
 
   private startDhcpClients(): void {
     for (const d of this.topo.devices) this.autoDhcp(d.id);
+    this.engine.startIpv6();
   }
 
   /** Holt automatisch eine Adresse per DHCP, wenn das Gerät auf DHCP steht und verbunden ist. */

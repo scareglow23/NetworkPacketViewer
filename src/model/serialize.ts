@@ -5,7 +5,7 @@ export const FILE_FORMAT = 'packetviewer';
 export const FILE_VERSION = 1;
 
 export function toJson(topo: Topology): string {
-  return JSON.stringify({ format: FILE_FORMAT, version: FILE_VERSION, devices: topo.devices, links: topo.links }, null, 2);
+  return JSON.stringify({ format: FILE_FORMAT, version: FILE_VERSION, ...(topo.ipv6 ? { ipv6: true } : {}), devices: topo.devices, links: topo.links }, null, 2);
 }
 
 export function fromJson(text: string): Topology {
@@ -15,7 +15,7 @@ export function fromJson(text: string): Topology {
   } catch {
     throw new Error('Die Datei ist kein gültiges JSON.');
   }
-  const obj = data as { devices?: unknown; links?: unknown };
+  const obj = data as { devices?: unknown; links?: unknown; ipv6?: unknown };
   if (!obj || !Array.isArray(obj.devices) || !Array.isArray(obj.links)) {
     throw new Error('Keine gültige PacketViewer-Datei.');
   }
@@ -40,5 +40,5 @@ export function fromJson(text: string): Topology {
   const links = (obj.links as LinkConfig[]).filter(
     (l) => l && l.a && l.b && ids.has(l.a.device) && ids.has(l.b.device) && typeof l.id === 'string',
   );
-  return { devices, links };
+  return { devices, links, ...(obj.ipv6 === true ? { ipv6: true } : {}) };
 }

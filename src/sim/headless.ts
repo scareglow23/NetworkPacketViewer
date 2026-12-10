@@ -30,6 +30,7 @@ export function runCommands(topo: Topology, commands: CommandSpec[], opts: { max
   for (const dev of engine.devices.values()) {
     if (dev instanceof HostDevice && dev.cfg.dhcpClient && !dev.hasIp() && engine.peerOf(dev.cfg.id, 0)) dev.renew(() => {}, () => {});
   }
+  engine.startIpv6(); // SLAAC: Router Advertisements / Router Solicitations
   engine.runUntilIdle();
   const startLog = engine.log.length;
 

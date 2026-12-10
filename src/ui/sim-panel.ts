@@ -1,7 +1,7 @@
 // Seitenleiste: Echtzeit-/Simulationsmodus, Steuerung, Ereignisliste mit Filtern, Paket-Details nach Schichten.
 import type { App } from './app';
 import { h } from './dom';
-import { frameColor, layers, PROTO_COLORS, PROTOS, type Proto } from '../net/packets';
+import { frameColor, IPV6_PROTOS, layers, PROTO_COLORS, PROTOS, type Proto } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
 
 export class SimPanel {
@@ -14,6 +14,7 @@ export class SimPanel {
   private readonly logBody: HTMLElement;
   private readonly detail: HTMLElement;
   private readonly filterInputs = new Map<Proto, HTMLInputElement>();
+  private readonly v6Labels: HTMLElement[] = [];
   private logKey = '';
   private detailFor: unknown = undefined;
 
@@ -60,7 +61,9 @@ export class SimPanel {
         const input = h('input', { type: 'checkbox', checked: app.filters.has(p) });
         input.addEventListener('change', () => app.setFilter(p, input.checked));
         this.filterInputs.set(p, input);
-        return h('label', {}, input, h('span', { class: 'chip', style: `background:${PROTO_COLORS[p]}` }), p);
+        const label = h('label', {}, input, h('span', { class: 'chip', style: `background:${PROTO_COLORS[p]}` }), p);
+        if (IPV6_PROTOS.includes(p)) this.v6Labels.push(label);
+        return label;
       }),
       h(
         'span',
@@ -108,6 +111,8 @@ export class SimPanel {
     this.playBtn.textContent = app.playing ? '⏸ Pause' : '▶ Abspielen';
     this.timeEl.textContent = `Zeit: ${app.engine.time}  ·  unterwegs: ${app.engine.inFlight().length} Paket(e)`;
     for (const [p, input] of this.filterInputs) input.checked = app.filters.has(p);
+    // ICMPv6/NDP-Filter nur anzeigen, wenn IPv6 im Netz eingeschaltet ist
+    for (const l of this.v6Labels) l.hidden = !app.topo.ipv6;
     const { logOpen, detailOpen } = app.view;
     this.logHead.textContent = `${logOpen ? '▾' : '▸'} Ereignisliste`;
     this.detailHead.textContent = `${detailOpen ? '▾' : '▸'} Paket-Details`;

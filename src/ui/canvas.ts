@@ -245,7 +245,7 @@ export class Canvas {
 
     let d = '';
     for (const dev of topo.devices) {
-      const lines = view.showIps ? ipLines(dev) : [];
+      const lines = view.showIps ? ipLines(dev, !!topo.ipv6) : [];
       const sim = this.app.engine.device(dev.id);
       if (sim instanceof SwitchDevice && sim.isRoot()) lines.unshift('★ Root-Bridge');
       const title = [dev.name, ...dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}/${p.mask}`)].join('\n');
@@ -573,16 +573,22 @@ export function envelope(frame: Frame): string {
 }
 
 /** Beschriftungszeilen unter einem Gerät (IP-Adressen). */
-function ipLines(dev: DeviceConfig): string[] {
+function ipLines(dev: DeviceConfig, v6: boolean): string[] {
   switch (dev.type) {
     case 'switch':
       return [];
-    case 'router':
-      return dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}`);
+    case 'router': {
+      const lines = dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}`);
+      if (v6) lines.push(...dev.ports.filter((p) => p.ip6).map((p) => `${p.name}: ${p.ip6}/${p.prefix6 ?? 64}`));
+      return lines;
+    }
     default: {
       const p = dev.ports[0];
-      if (p?.ip) return [`${p.ip}/${maskBits(p.mask)}${p.ip.startsWith('169.254.') ? ' (APIPA)' : ''}`];
-      return [dev.dhcpClient ? 'DHCP …' : 'keine IP'];
+      const lines: string[] = [];
+      if (p?.ip) lines.push(`${p.ip}/${maskBits(p.mask)}${p.ip.startsWith('169.254.') ? ' (APIPA)' : ''}`);
+      else if (!v6 || dev.dhcpClient) lines.push(dev.dhcpClient ? 'DHCP …' : 'keine IP');
+      if (v6) lines.push(p?.ip6 ? `${p.ip6}/${p.prefix6 ?? 64}` : (dev.ip6Mode ?? 'slaac') === 'slaac' ? 'SLAAC …' : 'keine IPv6');
+      return lines;
     }
   }
 }

@@ -7,7 +7,7 @@ const HELP = [
   '  ipconfig              IP-Konfiguration anzeigen',
   '  ipconfig /renew       Adresse per DHCP anfordern',
   '  ipconfig /release     DHCP-Adresse freigeben',
-  '  ping [-n Anzahl] <Ziel>   Erreichbarkeit testen (IP-Adresse oder Name)',
+  '  ping [-n Anzahl] <Ziel>   Erreichbarkeit testen (IPv4/IPv6-Adresse oder Name)',
   '  tracert <Ziel>        Weg zum Ziel verfolgen',
   '  nslookup <Name>       Namen per DNS auflösen',
   '  arp -a                ARP-Tabelle anzeigen',

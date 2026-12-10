@@ -1,7 +1,22 @@
 // Gemeinsame Schicht-3-Logik für alle Geräte mit IP-Adressen (Endgeräte, Server, Router, Internet):
 // ARP, Routing-Entscheidung, Versand, lokale Zustellung, Echo-Antworten.
 import { SimDevice, type StatusTable } from './device';
-import type { ArpPacket, Frame, IcmpMessage, Ipv4Packet, TcpSegment, UdpDatagram } from '../net/packets';
+import type { ArpPacket, Frame, Icmp6Message, IcmpMessage, Ipv4Packet, Ipv6Packet, TcpSegment, UdpDatagram } from '../net/packets';
+import {
+  ALL_NODES,
+  ALL_ROUTERS,
+  UNSPECIFIED,
+  eq6,
+  isLinkLocal,
+  isMulticast6,
+  isMulticastMac,
+  isValidIp6,
+  linkLocal,
+  multicastMac,
+  norm6,
+  sameNet6,
+  solicitedNode,
+} from '../net/ipv6';
 import {
   BROADCAST_IP,
   BROADCAST_MAC,
@@ -11,7 +26,7 @@ import {
   prefixLength,
   sameSubnet,
 } from '../net/addr';
-import type { RouteConfig } from '../model/topology';
+import type { Route6Config, RouteConfig } from '../model/topology';
 
 export const ARP_TIMEOUT = 20;
 
@@ -34,8 +49,11 @@ export abstract class L3Device extends SimDevice {
   /** Fingerabdruck der eigenen Adressen, um echte Adressänderungen zu erkennen */
   private ifaceSig = this.addressSignature();
 
+  private ifaceSig6 = this.addressSignature6();
+
   reset(): void {
     this.clearCaches();
+    this.clearCaches6();
   }
 
   /** Leert ARP-Tabelle und ARP-Warteschlange (wie "arp -d"). */
@@ -49,18 +67,32 @@ export abstract class L3Device extends SimDevice {
     return this.cfg.ports.map((p) => `${p.ip}/${p.mask}`).join(',');
   }
 
+  private addressSignature6(): string {
+    return this.cfg.ports.map((p) => `${p.ip6 ?? ''}/${p.prefix6 ?? 64}/${p.ra ? 1 : 0}`).join(',');
+  }
+
   /**
    * Nach einer Konfigurationsänderung aufrufen. Wie bei einem echten Betriebssystem wird der
    * ARP-Cache nur geleert, wenn sich die eigene IP-Adresse oder Maske geändert hat. Anschließend
-   * wird die neue Adresse per Gratuitous ARP bekannt gegeben.
+   * wird die neue Adresse per Gratuitous ARP bekannt gegeben. Für IPv6 entsprechend der Neighbor Cache.
    */
   configUpdated(): void {
     const sig = this.addressSignature();
-    if (sig === this.ifaceSig) return;
-    this.ifaceSig = sig;
-    this.clearCaches();
-    this.announce();
+    if (sig !== this.ifaceSig) {
+      this.ifaceSig = sig;
+      this.clearCaches();
+      this.announce();
+    }
+    const sig6 = this.addressSignature6();
+    if (sig6 !== this.ifaceSig6) {
+      this.ifaceSig6 = sig6;
+      this.clearCaches6();
+      if (this.v6) this.onIpv6Changed();
+    }
   }
+
+  /** Router überschreiben das (Router Advertisements senden). */
+  protected onIpv6Changed(): void {}
 
   /** Gratuitous ARP: "Ich bin <IP> mit <MAC>" an alle im Netz. */
   announce(): void {
@@ -74,10 +106,11 @@ export abstract class L3Device extends SimDevice {
     });
   }
 
-  /** Pakete, die auf die ARP-Auflösung des nächsten Hops warten (für die Anzeige am Gerät). */
-  waiting(): { packet: Ipv4Packet; port: number; nextHop: string }[] {
-    const out: { packet: Ipv4Packet; port: number; nextHop: string }[] = [];
+  /** Pakete, die auf die ARP- bzw. NDP-Auflösung des nächsten Hops warten (für die Anzeige am Gerät). */
+  waiting(): { packet: Ipv4Packet | Ipv6Packet; port: number; nextHop: string }[] {
+    const out: { packet: Ipv4Packet | Ipv6Packet; port: number; nextHop: string }[] = [];
     for (const [nextHop, p] of this.pending) for (const packet of p.packets) out.push({ packet, port: p.port, nextHop });
+    for (const [nextHop, p] of this.pending6) for (const packet of p.packets) out.push({ packet, port: p.port, nextHop });
     return out;
   }
 
@@ -151,15 +184,251 @@ export abstract class L3Device extends SimDevice {
     }
     const me = this.cfg.ports[port];
     if (!me) return;
-    if (frame.dst !== me.mac && frame.dst !== BROADCAST_MAC) {
+    const ipv6Multicast = this.v6 && isMulticastMac(frame.dst);
+    if (frame.dst !== me.mac && frame.dst !== BROADCAST_MAC && !ipv6Multicast) {
       this.drop(`Ziel-MAC ${frame.dst} ist nicht meine`);
       return;
     }
     const p = frame.payload;
     if (p.kind === 'ARP') this.handleArp(p, port);
     else if (p.kind === 'IPv4') this.handleIp(p, port);
-    else this.drop('STP-BPDUs sind nur für Switches');
+    else if (p.kind === 'IPv6') {
+      if (this.v6) this.handleIp6(p, port);
+      else this.drop('IPv6 ist in diesem Netz ausgeschaltet');
+    } else this.drop('STP-BPDUs sind nur für Switches');
   }
+
+  // =====================================================================
+  // IPv6: Adressen, Neighbor Discovery (NDP), Routing, Zustellung
+  // =====================================================================
+
+  /** Neighbor Cache (entspricht der ARP-Tabelle bei IPv4) */
+  readonly nd = new Map<string, { mac: string; port: number }>();
+  private readonly pending6 = new Map<string, { port: number; packets: Ipv6Packet[]; timer: number }>();
+  protected defaultHopLimit = 128;
+
+  /** Ist IPv6 in diesem Netz eingeschaltet? */
+  get v6(): boolean {
+    return !!this.engine.topo.ipv6;
+  }
+
+  clearCaches6(): void {
+    for (const p of this.pending6.values()) this.engine.clearTimer(p.timer);
+    this.pending6.clear();
+    this.nd.clear();
+  }
+
+  linkLocalOf(i: number): string {
+    return linkLocal(this.cfg.ports[i]?.mac ?? '00:00:00:00:00:00');
+  }
+
+  /** Globale IPv6-Adresse einer Schnittstelle (oder null) */
+  global6(i: number): string | null {
+    const p = this.cfg.ports[i];
+    return p && isValidIp6(p.ip6) && !isLinkLocal(p.ip6) ? norm6(p.ip6) : null;
+  }
+
+  prefixLen6(i: number): number {
+    return this.cfg.ports[i]?.prefix6 ?? 64;
+  }
+
+  /** Gehört die Adresse zu dieser Schnittstelle (Link-Local oder global)? */
+  protected ownsAddr6(ip: string, i: number): boolean {
+    return eq6(ip, this.linkLocalOf(i)) || eq6(ip, this.global6(i) ?? undefined);
+  }
+
+  /** Eigene Adresse oder abonnierte Multicast-Gruppe (all-nodes, all-routers, solicited-node) */
+  isLocalIp6(ip: string): boolean {
+    if (!isValidIp6(ip)) return false;
+    if (eq6(ip, ALL_NODES)) return true;
+    if (eq6(ip, ALL_ROUTERS)) return this.isRouter6();
+    return this.cfg.ports.some((_, i) => {
+      const own = [this.linkLocalOf(i), this.global6(i)].filter((x): x is string => !!x);
+      return own.some((a) => eq6(ip, a) || eq6(ip, solicitedNode(a)));
+    });
+  }
+
+  protected isRouter6(): boolean {
+    return false;
+  }
+
+  protected routes6(): Route6Config[] {
+    return [];
+  }
+
+  /** Quelladresse für ein Ziel: Link-Local für Link-Local-Ziele, sonst die globale Adresse der Schnittstelle */
+  protected srcFor6(port: number, dst: string): string {
+    if (isLinkLocal(dst) || isMulticast6(dst)) return this.linkLocalOf(port);
+    return this.global6(port) ?? this.linkLocalOf(port);
+  }
+
+  /** IPv6-Routing: direkt verbunden → statische Routen (längster Präfix) → Default-Gateway */
+  route6(dst: string): RouteResult | null {
+    if (!isValidIp6(dst)) return null;
+    if (isLinkLocal(dst)) {
+      const n = this.nd.get(norm6(dst));
+      return { port: n?.port ?? this.firstLinkedPort(), nextHop: norm6(dst) };
+    }
+    for (let i = 0; i < this.cfg.ports.length; i++) {
+      const g = this.global6(i);
+      if (g && sameNet6(dst, g, this.prefixLen6(i))) return { port: i, nextHop: norm6(dst) };
+    }
+    const routes = this.routes6()
+      .filter((r) => isValidIp6(r.prefix) && isValidIp6(r.nextHop))
+      .sort((a, b) => b.len - a.len);
+    for (const r of routes) {
+      if (sameNet6(dst, r.prefix, r.len)) {
+        const hop = this.resolveNextHop6(r.nextHop);
+        if (hop) return hop;
+      }
+    }
+    const gw = this.cfg.gateway6;
+    if (isValidIp6(gw)) return this.resolveNextHop6(gw);
+    return null;
+  }
+
+  private resolveNextHop6(nextHop: string): RouteResult | null {
+    if (isLinkLocal(nextHop)) {
+      const n = this.nd.get(norm6(nextHop));
+      return { port: n?.port ?? this.firstLinkedPort(), nextHop: norm6(nextHop) };
+    }
+    for (let i = 0; i < this.cfg.ports.length; i++) {
+      const g = this.global6(i);
+      if (g && sameNet6(nextHop, g, this.prefixLen6(i))) return { port: i, nextHop: norm6(nextHop) };
+    }
+    return null;
+  }
+
+  private firstLinkedPort(): number {
+    const i = this.cfg.ports.findIndex((p, k) => this.engine.peerOf(this.cfg.id, p.parent ?? k));
+    return i < 0 ? 0 : i;
+  }
+
+  /** Versendet ein IPv6-Paket (inkl. NDP-Auflösung des nächsten Hops). */
+  sendIp6(pkt: Ipv6Packet, outPort?: number): boolean {
+    if (!this.v6) return false;
+    if (isMulticast6(pkt.dst)) {
+      const port = outPort ?? this.firstLinkedPort();
+      if (!pkt.src) pkt.src = this.linkLocalOf(port);
+      this.sendFrame(port, multicastMac(pkt.dst), pkt);
+      return true;
+    }
+    if (this.isLocalIp6(pkt.dst)) {
+      this.engine.setTimer(1, () => this.handleIp6(pkt, 0));
+      return true;
+    }
+    const r = outPort !== undefined && isLinkLocal(pkt.dst) ? { port: outPort, nextHop: norm6(pkt.dst) } : this.route6(pkt.dst);
+    if (!r) {
+      this.noRoute(pkt.dst);
+      return false;
+    }
+    if (!pkt.src) pkt.src = this.srcFor6(r.port, pkt.dst);
+    const known = this.nd.get(r.nextHop);
+    if (known && known.port === r.port) {
+      this.sendFrame(r.port, known.mac, pkt);
+      return true;
+    }
+    let p = this.pending6.get(r.nextHop);
+    if (!p) {
+      const nextHop = r.nextHop;
+      const timer = this.engine.setTimer(ARP_TIMEOUT, () => {
+        const q = this.pending6.get(nextHop);
+        if (!q) return;
+        this.pending6.delete(nextHop);
+        this.note(`NDP: Keine Antwort für ${nextHop} – ${q.packets.length} Paket(e) verworfen`);
+      });
+      p = { port: r.port, packets: [], timer };
+      this.pending6.set(nextHop, p);
+      // Neighbor Solicitation an die Solicited-Node-Multicast-Adresse des Ziels
+      const sn = solicitedNode(nextHop);
+      this.sendFrame(r.port, multicastMac(sn), {
+        kind: 'IPv6',
+        src: isLinkLocal(nextHop) ? this.linkLocalOf(r.port) : this.srcFor6(r.port, nextHop),
+        dst: sn,
+        hopLimit: 255,
+        payload: { kind: 'ICMPv6', type: 'ns', target: nextHop, mac: this.cfg.ports[r.port].mac },
+      });
+    }
+    p.packets.push(pkt);
+    return true;
+  }
+
+  protected learn6(ip: string, mac: string, port: number): void {
+    if (!isValidIp6(ip) || eq6(ip, UNSPECIFIED)) return;
+    const key = norm6(ip);
+    this.nd.set(key, { mac, port });
+    const p = this.pending6.get(key);
+    if (p) {
+      this.pending6.delete(key);
+      this.engine.clearTimer(p.timer);
+      for (const pkt of p.packets) this.sendFrame(port, mac, pkt);
+    }
+  }
+
+  protected handleIp6(pkt: Ipv6Packet, port: number): void {
+    if (this.isLocalIp6(pkt.dst)) this.deliver6(pkt, port);
+    else if (isMulticast6(pkt.dst)) this.drop(`Multicast-Gruppe ${pkt.dst} nicht abonniert`);
+    else this.forward6(pkt, port);
+  }
+
+  /** Endgeräte leiten nicht weiter – nur der Router überschreibt das. */
+  protected forward6(pkt: Ipv6Packet, _inPort: number): void {
+    this.drop(`Ziel-IP ${pkt.dst} ist nicht meine – Endgeräte leiten nicht weiter`);
+  }
+
+  protected deliver6(pkt: Ipv6Packet, port: number): void {
+    const m = pkt.payload;
+    const me = this.cfg.ports[port];
+    switch (m.type) {
+      case 'ns':
+        if (!m.target || !this.ownsAddr6(m.target, port)) {
+          this.drop(`NDP: Gesucht wird ${m.target}, nicht meine Adresse`);
+          return;
+        }
+        if (m.mac && !eq6(pkt.src, UNSPECIFIED)) this.learn6(pkt.src, m.mac, port);
+        this.sendFrame(port, m.mac ?? multicastMac(ALL_NODES), {
+          kind: 'IPv6',
+          src: norm6(m.target),
+          dst: eq6(pkt.src, UNSPECIFIED) ? ALL_NODES : pkt.src,
+          hopLimit: 255,
+          payload: { kind: 'ICMPv6', type: 'na', target: norm6(m.target), mac: me.mac },
+        });
+        return;
+      case 'na':
+        if (m.target && m.mac) this.learn6(m.target, m.mac, port);
+        return;
+      case 'rs':
+        this.onRouterSolicit(pkt, port);
+        return;
+      case 'ra':
+        this.onRouterAdvert(pkt, m, port);
+        return;
+      case 'echo-request':
+        this.sendIp6(
+          {
+            kind: 'IPv6',
+            src: isMulticast6(pkt.dst) ? this.srcFor6(port, pkt.src) : norm6(pkt.dst),
+            dst: pkt.src,
+            hopLimit: this.defaultHopLimit,
+            payload: { kind: 'ICMPv6', type: 'echo-reply', id: m.id, seq: m.seq },
+          },
+          isLinkLocal(pkt.src) ? port : undefined,
+        );
+        return;
+      default:
+        this.onIcmp6(pkt, m, port);
+    }
+  }
+
+  protected onRouterSolicit(_pkt: Ipv6Packet, _port: number): void {
+    this.drop('Router Solicitation – nur Router antworten');
+  }
+
+  protected onRouterAdvert(pkt: Ipv6Packet, m: Icmp6Message, port: number): void {
+    if (m.mac) this.learn6(pkt.src, m.mac, port);
+  }
+
+  protected onIcmp6(_pkt: Ipv6Packet, _m: Icmp6Message, _port: number): void {}
 
   protected handleArp(a: ArpPacket, port: number): void {
     const me = this.cfg.ports[port];
@@ -271,7 +540,7 @@ export abstract class L3Device extends SimDevice {
     this.note(`Keine Route zu ${dst} – Paket verworfen`);
   }
 
-  protected sendFrame(port: number, dstMac: string, pkt: Ipv4Packet): void {
+  protected sendFrame(port: number, dstMac: string, pkt: Ipv4Packet | Ipv6Packet): void {
     const me = this.cfg.ports[port];
     if (!me) return;
     if (!this.send(port, { src: me.mac, dst: dstMac, payload: pkt })) {
@@ -320,12 +589,20 @@ export abstract class L3Device extends SimDevice {
   }
 
   status(): StatusTable[] {
-    return [
+    const tables: StatusTable[] = [
       {
         title: 'ARP-Tabelle',
         head: ['IP-Adresse', 'MAC-Adresse', 'Schnittstelle'],
         rows: [...this.arp].map(([ip, e]) => [ip, e.mac, this.cfg.ports[e.port]?.name ?? '?']),
       },
     ];
+    if (this.v6) {
+      tables.push({
+        title: 'IPv6-Neighbor-Cache (NDP)',
+        head: ['IPv6-Adresse', 'MAC-Adresse', 'Schnittstelle'],
+        rows: [...this.nd].map(([ip, e]) => [ip, e.mac, this.cfg.ports[e.port]?.name ?? '?']),
+      });
+    }
+    return tables;
   }
 }
