@@ -89,7 +89,7 @@ export class Toolbar {
     );
     const tools = [
       iconButton(TOOL_ICONS.select, 'Auswahl', is('select'), 'Auswählen, verschieben, konfigurieren (Esc)', () => app.setTool({ kind: 'select' })),
-      iconButton(TOOL_ICONS.cable, 'Verbindung', is('cable'), 'Zwei Geräte verbinden – erster freier Port wird automatisch gewählt (Umschalt+Klick: Port selbst wählen)', () => app.setTool({ kind: 'cable' })),
+      iconButton(TOOL_ICONS.cable, 'Verbindung', is('cable'), 'Zwei Geräte verbinden', () => app.setTool({ kind: 'cable' })),
       iconButton(TOOL_ICONS.pdu, 'Paket', is('pdu'), 'Einfaches Paket: einzelnen Ping von Quelle zu Ziel senden', () => app.setTool({ kind: 'pdu' })),
     ];
     const undo = iconButton(TOOL_ICONS.undo, 'Zurück', false, 'Rückgängig (Strg+Z)', () => app.undo());

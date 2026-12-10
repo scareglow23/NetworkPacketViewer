@@ -19,6 +19,12 @@ export class SimPanel {
   private readonly detailBtn: HTMLButtonElement;
   private readonly simpleBtn: HTMLButtonElement;
   private readonly maxBtn: HTMLButtonElement;
+  private allBtn!: HTMLButtonElement;
+
+  /** Sind alle (sichtbaren) Protokolle eingeschaltet? */
+  private allOn(): boolean {
+    return [...this.filterBtns.keys()].filter((p) => !this.filterBtns.get(p)!.hidden).every((p) => this.app.filters.has(p));
+  }
   private readonly logSection: HTMLElement;
   private readonly logHead: HTMLButtonElement;
   private logKey = '';
@@ -74,8 +80,7 @@ export class SimPanel {
       h(
         'span',
         { class: 'filter-all' },
-        h('button', { class: 'mini-btn', title: 'Alle Protokolle anzeigen', onClick: () => app.setAllFilters(true) }, 'Alle'),
-        h('button', { class: 'mini-btn', title: 'Alle Protokolle ausblenden', onClick: () => app.setAllFilters(false) }, 'Keine'),
+        (this.allBtn = h('button', { class: 'proto-toggle all-toggle', title: 'Alle Protokolle ein- bzw. ausschalten', onClick: () => app.setAllFilters(!this.allOn()) }, 'Alle') as HTMLButtonElement),
       ),
     );
 
@@ -131,7 +136,8 @@ export class SimPanel {
     const simple = !!app.view.logSimple;
     this.simpleBtn.classList.toggle('active', simple);
     this.detailBtn.classList.toggle('active', !simple);
-    this.filtersEl.hidden = simple;
+
+    queueMicrotask(() => this.allBtn.classList.toggle('active', this.allOn()));
     for (const [p, b] of this.filterBtns) {
       b.classList.toggle('active', app.filters.has(p));
       // ICMPv6/NDP/DHCPv6 nur anzeigen, wenn IPv6 im Netz eingeschaltet ist
@@ -157,7 +163,7 @@ export class SimPanel {
       // Einfach: nur Ergebnisse (Ping erfolgreich, Adresse erhalten, Webseite geladen …) und Warnungen
       this.logHeadRow.replaceChildren(h('th', {}, 'Zeit'), h('th', {}, 'Gerät'), h('th', {}, 'Ergebnis'));
       const rows = log
-        .filter((e) => e.result)
+        .filter((e) => e.result && (!e.proto || app.filters.has(e.proto)))
         .slice(-250)
         .map((e) =>
           h(

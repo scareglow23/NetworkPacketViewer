@@ -33,6 +33,8 @@ interface BoxState {
   y0: number;
   x1: number;
   y1: number;
+  /** Auswahl vor dem Aufziehen (bei Strg/Umschalt wird ergänzt) */
+  base: string[];
 }
 
 interface PanState {
@@ -464,15 +466,16 @@ export class Canvas {
         return;
       case 'select': {
         if (!devId) {
-          if (e.shiftKey) {
-            // Umschalt + Ziehen auf freier Fläche: Auswahlrahmen
-            this.box = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y };
-            this.svg.setPointerCapture(e.pointerId);
+          // Touch oder Alt + Ziehen: Ansicht verschieben
+          if (e.pointerType === 'touch' || e.altKey) {
+            this.startPan(e);
             return;
           }
-          // Leere Fläche ziehen: Ansicht verschieben (Klick ohne Ziehen hebt die Auswahl auf)
-          if (this.app.selection.size && !e.ctrlKey) this.app.setSelection([]);
-          this.startPan(e);
+          // Ziehen auf freier Fläche: Auswahlrahmen (Strg/Umschalt: zur Auswahl hinzufügen)
+          const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+          this.box = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y, base: additive ? [...this.app.selection] : [] };
+          if (!additive && this.app.selection.size) this.app.setSelection([]);
+          this.svg.setPointerCapture(e.pointerId);
           return;
         }
         if (e.shiftKey || e.ctrlKey || e.metaKey) {
@@ -501,6 +504,12 @@ export class Canvas {
     this.svg.setPointerCapture(e.pointerId);
   }
 
+  private devicesInBox(b: BoxState): string[] {
+    const [x0, x1] = [Math.min(b.x0, b.x1), Math.max(b.x0, b.x1)];
+    const [y0, y1] = [Math.min(b.y0, b.y1), Math.max(b.y0, b.y1)];
+    return this.app.topo.devices.filter((d) => d.x >= x0 && d.x <= x1 && d.y >= y0 && d.y <= y1).map((d) => d.id);
+  }
+
   /** Mausposition in Weltkoordinaten, falls die Maus über der Arbeitsfläche ist (z. B. zum Einfügen) */
   pointerWorld(): { x: number; y: number } | null {
     return this.mouseInside ? { ...this.mouse } : null;
@@ -526,7 +535,8 @@ export class Canvas {
     } else if (this.box) {
       this.box.x1 = pt.x;
       this.box.y1 = pt.y;
-      this.renderOverlay();
+      // Schon beim Ziehen zeigen, was ausgewählt wird
+      this.app.setSelection([...this.box.base, ...this.devicesInBox(this.box)]);
     } else if (this.drag) {
       const dr = this.drag;
       if (!dr.moved && Math.hypot(pt.x - dr.sx, pt.y - dr.sy) > 4 / this.zoom.s) dr.moved = true;
@@ -569,7 +579,7 @@ export class Canvas {
       const [x0, x1] = [Math.min(b.x0, b.x1), Math.max(b.x0, b.x1)];
       const [y0, y1] = [Math.min(b.y0, b.y1), Math.max(b.y0, b.y1)];
       const inside = this.app.topo.devices.filter((d) => d.x >= x0 && d.x <= x1 && d.y >= y0 && d.y <= y1).map((d) => d.id);
-      this.app.setSelection([...this.app.selection, ...inside]);
+      this.app.setSelection([...b.base, ...inside]);
       this.renderOverlay();
       return;
     }

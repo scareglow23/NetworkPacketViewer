@@ -714,3 +714,4 @@ tr.result.fail td:last-child { color: #8a1c1c; }
 /* Gerätedialog: zwischen Geräten blättern */
 .dlg-head .nav-btn { font-size: 22px; line-height: 1; padding: 0 8px; }
 .dlg-head h2 { flex: 1; }
+.proto-toggle.all-toggle { --pc: var(--accent); }

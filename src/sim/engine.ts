@@ -200,8 +200,8 @@ export class Engine {
   }
 
   /** Ergebnis für die einfache Ereignisliste (z. B. "Ping-Antwort von …") */
-  result(device: string, info: string, kind: 'ok' | 'fail' | 'info'): void {
-    this.pushLog({ time: this.time, at: this.name(device), info, result: kind });
+  result(device: string, info: string, kind: 'ok' | 'fail' | 'info', proto?: Proto): void {
+    this.pushLog({ time: this.time, at: this.name(device), info, result: kind, ...(proto ? { proto } : {}) });
     this.changed();
   }
 

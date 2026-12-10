@@ -1208,7 +1208,7 @@ export class App {
             h('li', {}, 'Lehrkräfte: „Neue Aufgabe aus aktuellem Netz“ → Startnetz festlegen, Lösung bauen, „💡 Vorschläge“ oder „+ Regel“, dann „Für Schüler exportieren“. Abgaben (.pvr) einfach öffnen – sie werden nachgeprüft.'),
             h('li', {}, 'Switches: Spanning Tree verhindert Schleifen – LEDs grün = Forwarding, gelb = Learning, orange = blockiert. Priorität und STP an/aus in der Switch-Konfiguration.'),
             h('li', {}, 'Router: DHCP-Relay (ip helper-address) unten in der Router-Konfiguration einschalten, wenn der DHCP-Server in einem anderen Netz steht.'),
-            h('li', {}, 'Tasten: Strg+Z / Strg+Y = Rückgängig/Wiederholen, Umschalt+Ziehen = Auswahlrahmen, Strg/Umschalt+Klick = Gerät zur Auswahl, Strg+A = alles auswählen, Strg+C / Strg+V = kopieren/einfügen, Strg+D = duplizieren, Entf = Auswahl löschen, Leertaste = Schritt, + − 0 F = Zoom, T/S/A = Werkzeugleiste/Simulation/Aufgabe ein- und ausblenden, Esc = abbrechen.'),
+            h('li', {}, 'Tasten: Strg+Z / Strg+Y = Rückgängig/Wiederholen, Ziehen auf freier Fläche = Auswahlrahmen, Alt+Ziehen oder mittlere Maustaste = Ansicht verschieben, Strg/Umschalt+Klick = Gerät zur Auswahl, Strg+A = alles auswählen, Strg+C / Strg+V = kopieren/einfügen, Strg+D = duplizieren, Entf = Auswahl löschen, Leertaste = Schritt, + − 0 F = Zoom, T/S/A = Werkzeugleiste/Simulation/Aufgabe ein- und ausblenden, Esc = abbrechen.'),
           ),
           h('p', { class: 'muted' }, 'Internet: 203.0.113.1 ist das Gateway des Providers, 8.8.8.8 ein öffentlicher DNS-Server. Öffentliche Webseiten: siehe Internet-Wolke → Konfiguration.'),
         ),

@@ -156,7 +156,7 @@ export class HostDevice extends L3Device {
     this.resolve(target, (ip) => {
       if (!ip) {
         print(`Ping-Anforderung konnte Host "${target}" nicht finden.`);
-        this.engine.result(this.cfg.id, `Ping: Name "${target}" nicht gefunden (DNS)`, 'fail');
+        this.engine.result(this.cfg.id, `Ping: Name "${target}" nicht gefunden (DNS)`, 'fail', 'DNS');
         done();
         return;
       }
@@ -178,7 +178,7 @@ export class HostDevice extends L3Device {
       const sendOne = () => {
         seq++;
         this.echo(ip, id, seq, 128, (r) => {
-          const res = (text: string, kind: 'ok' | 'fail') => this.engine.result(this.cfg.id, text, kind);
+          const res = (text: string, kind: 'ok' | 'fail') => this.engine.result(this.cfg.id, text, kind, isValidIp6(ip) ? 'ICMPv6' : 'ICMP');
           if (r.kind === 'reply') {
             received++;
             print(`Antwort von ${r.from}: Bytes=32 Zeit=${r.time}ms TTL=${r.ttl}`);
@@ -481,7 +481,7 @@ export class HostDevice extends L3Device {
     this.cfg.dns = '';
     this.configUpdated();
     print(`Es wurde eine APIPA-Adresse automatisch konfiguriert: ${port.ip} / ${APIPA_MASK}`);
-    this.engine.result(this.cfg.id, `DHCP fehlgeschlagen – kein Server, APIPA-Adresse ${port.ip}`, 'fail');
+    this.engine.result(this.cfg.id, `DHCP fehlgeschlagen – kein Server, APIPA-Adresse ${port.ip}`, 'fail', 'DHCP');
     print('Hinweis: Damit sind nur Geräte im selben Netz mit APIPA-Adresse erreichbar – kein Gateway, kein Internet.');
     this.engine.changed();
   }
@@ -573,7 +573,7 @@ export class HostDevice extends L3Device {
     this.cfg.dns = m.dns ?? '';
     this.configUpdated();
     d.print(`Keine Antwort auf die ARP-Probe – Adresse ${port.ip} wird verwendet.`);
-    this.engine.result(this.cfg.id, `DHCP erfolgreich – Adresse ${port.ip} erhalten`, 'ok');
+    this.engine.result(this.cfg.id, `DHCP erfolgreich – Adresse ${port.ip} erhalten`, 'ok', 'DHCP');
     d.print('');
     this.ipconfigLines().forEach(d.print);
     d.done();
@@ -618,7 +618,7 @@ export class HostDevice extends L3Device {
     }
     this.resolve(host, (ip) => {
       if (!ip) {
-        this.engine.result(this.cfg.id, `Webseite ${host}: Name nicht gefunden (DNS)`, 'fail');
+        this.engine.result(this.cfg.id, `Webseite ${host}: Name nicht gefunden (DNS)`, 'fail', 'DNS');
         done({ ok: false, error: `Der Server "${host}" wurde nicht gefunden (DNS-Auflösung fehlgeschlagen).` });
         return;
       }
@@ -632,6 +632,7 @@ export class HostDevice extends L3Device {
           this.cfg.id,
           r.ok ? `Webseite ${host} geladen (HTTP ${r.status ?? 200})` : `Webseite ${host} nicht geladen – ${r.error ?? `HTTP ${r.status}`}`,
           r.ok ? 'ok' : 'fail',
+          'HTTP',
         );
         done({ ...r, ip });
       };
