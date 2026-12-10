@@ -38,7 +38,6 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
   const start = () => {
     started = true;
     term.busy = true;
-    app.hintIfPaused();
   };
   const done = () => {
     term.busy = false;

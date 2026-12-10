@@ -304,11 +304,6 @@ export class DeviceDialog {
     if (this.tab === 'browser') this.updateBrowser();
   }
 
-  private simHint(): HTMLElement | null {
-    return this.app.mode === 'simulation'
-      ? h('p', { class: 'hint' }, 'Simulationsmodus: Pakete bewegen sich erst mit ▶ Abspielen oder ⏭ Schritt (Seitenleiste). Du kannst den Dialog dafür schließen.')
-      : null;
-  }
 
   // ---------- Konfiguration ----------
 
@@ -619,7 +614,6 @@ export class DeviceDialog {
       type: 'text',
       spellcheck: 'false',
       autocomplete: 'off',
-      placeholder: 'z. B. ping 192.168.1.1  –  „help“ zeigt alle Befehle',
     });
     input.addEventListener('keydown', (e) => {
       const term = this.app.terminal(cfg.id);
@@ -649,7 +643,6 @@ export class DeviceDialog {
     });
     requestAnimationFrame(() => input.focus());
     return [
-      this.simHint(),
       h('div', { class: 'terminal', onClick: () => input.focus() }, this.termOut, h('div', { class: 'term-line' }, h('span', {}, 'C:\\>'), input)),
     ];
   }
@@ -675,7 +668,7 @@ export class DeviceDialog {
     });
     this.browserView = h('div', { class: 'browser-view' });
     this.browserKey = '';
-    return [this.simHint(), h('div', { class: 'url-bar' }, h('span', { class: 'muted' }, 'http://'), url, h('button', { onClick: go }, 'Öffnen')), this.browserView];
+    return [h('div', { class: 'url-bar' }, h('span', { class: 'muted' }, 'http://'), url, h('button', { onClick: go }, 'Öffnen')), this.browserView];
   }
 
   private updateBrowser(): void {
@@ -693,7 +686,7 @@ export class DeviceDialog {
       frame.srcdoc = st.html;
       this.browserView.replaceChildren(h('div', { class: 'muted' }, `HTTP ${st.status ?? ''} von ${st.ip ?? ''}`), frame);
     } else {
-      this.browserView.replaceChildren(h('p', { class: 'muted' }, 'Gib eine Adresse ein und klicke auf „Öffnen“.'));
+      this.browserView.replaceChildren();
     }
   }
 
@@ -708,7 +701,6 @@ export class DeviceDialog {
     this.statusKey = key;
     this.body.replaceChildren(
       ...tables.map(renderTable),
-      h('p', { class: 'muted' }, 'Die Tabellen füllen sich, sobald Pakete unterwegs waren. „↺ Zurücksetzen“ in der Seitenleiste leert sie.'),
     );
   }
 }

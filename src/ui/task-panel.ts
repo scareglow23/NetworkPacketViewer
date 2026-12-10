@@ -199,7 +199,6 @@ export class TaskPanel {
         'fieldset',
         {},
         h('legend', {}, 'Prüfregeln'),
-        h('p', { class: 'muted' }, 'Tipp: Baue die Lösung auf der Arbeitsfläche und lass dir Regeln vorschlagen. Die Checkliste unten prüft live gegen die Arbeitsfläche.'),
         h(
           'div',
           { class: 'task-actions' },
@@ -279,7 +278,7 @@ export class TaskPanel {
         h('span', { class: 'muted' }, `${points} / ${max} Punkte`),
       ),
       h('div', { class: 'progress' }, h('div', { class: 'bar' + (pct === 100 ? ' done' : ''), style: `width:${pct}%` })),
-      items.length ? h('ol', { class: 'checklist' }, ...items) : h('p', { class: 'muted' }, 'Noch keine Prüfregeln.'),
+      h('ol', { class: 'checklist' }, ...items),
       done,
     );
   }

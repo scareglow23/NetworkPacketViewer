@@ -244,21 +244,15 @@ export class App {
     const t = this.tool;
     switch (t.kind) {
       case 'place':
-        return `Klicke auf die Arbeitsfläche, um ein Gerät vom Typ „${DEVICE_LABELS[t.type]}“ zu platzieren. (Esc bricht ab)`;
+        return `${DEVICE_LABELS[t.type]} platzieren`;
       case 'cable':
-        return t.first
-          ? 'Klicke jetzt das zweite Gerät an. (Esc bricht ab)'
-          : 'Kabel: Klicke das erste Gerät an und wähle den Port.';
+        return t.first ? 'Kabel: zweites Gerät' : 'Kabel: erstes Gerät';
       case 'delete':
-        return 'Löschen: Klicke ein Gerät oder ein Kabel an. (Esc beendet)';
+        return 'Löschen';
       case 'pdu':
-        return t.from
-          ? 'Einfaches Paket: Klicke jetzt das Zielgerät an.'
-          : 'Einfaches Paket: Klicke das Quellgerät (PC, Notebook, Handy, Server) an.';
+        return t.from ? 'Paket: Ziel' : 'Paket: Quelle';
       default:
-        return this.mode === 'simulation'
-          ? 'Simulationsmodus: Starte einen Ping oder Browser-Aufruf, dann mit ▶ abspielen oder ⏭ schrittweise ansehen.'
-          : 'Gerät anklicken: konfigurieren · Gerät ziehen: verschieben · Fläche ziehen: Ansicht verschieben · Mausrad / + − 0 F: Zoom · T/S: Leisten';
+        return '';
     }
   }
 
@@ -268,10 +262,6 @@ export class App {
     const ms = kind === 'warn' ? 6000 : 2600;
     setTimeout(() => t.classList.add('hide'), ms);
     setTimeout(() => t.remove(), ms + 600);
-  }
-
-  hintIfPaused(): void {
-    if (this.mode === 'simulation' && !this.playing) this.toast('Simulationsmodus: Mit ▶ Abspielen oder ⏭ Schritt geht es weiter.');
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -868,7 +858,7 @@ export class App {
   terminal(id: string): TerminalState {
     let t = this.terminals.get(id);
     if (!t) {
-      t = { lines: ['PacketViewer-Eingabeaufforderung – „help“ zeigt alle Befehle.', ''], busy: false, history: [] };
+      t = { lines: [], busy: false, history: [] };
       this.terminals.set(id, t);
     }
     return t;
@@ -903,7 +893,6 @@ export class App {
       }
       this.scheduleUi();
     });
-    this.hintIfPaused();
     this.scheduleUi();
   }
 

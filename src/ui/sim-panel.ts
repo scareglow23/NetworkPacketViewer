@@ -181,17 +181,6 @@ export class SimPanel {
       }
       return tr;
     });
-    if (rows.length === 0) {
-      rows.push(
-        h('tr', { class: 'empty' }, h(
-          'td',
-          { colspan: '3' },
-          'Noch keine Ereignisse. Probier es aus: Klicke auf einen PC → Reiter „Eingabeaufforderung“ → z. B. ping 192.168.1.11. ' +
-            'Im Simulationsmodus geht es dann mit ⏭ Schritt (Leertaste) oder ▶ Abspielen weiter. ' +
-            'Schneller: Werkzeug „Paket“ (Briefumschlag) → Quelle und Ziel anklicken.',
-        )),
-      );
-    }
     this.logBody.replaceChildren(...rows);
     if (atBottom) this.logWrap.scrollTop = this.logWrap.scrollHeight;
   }
@@ -201,9 +190,7 @@ export class SimPanel {
     if (sel === this.detailFor) return;
     this.detailFor = sel;
     if (!sel) {
-      this.detail.replaceChildren(
-        h('p', { class: 'muted' }, 'Klicke auf ein Ereignis oder im Simulationsmodus auf ein Paket (Briefumschlag), um seinen Aufbau nach Schichten zu sehen.'),
-      );
+      this.detail.replaceChildren();
       return;
     }
     this.detail.replaceChildren(
