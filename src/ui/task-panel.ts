@@ -367,7 +367,7 @@ export class TaskPanel {
             row('Gerät', select(deviceOpts(), toId(d.device), (v) => { set('device', v); build(); })),
             row('Eigenschaft', select(fieldOpts, d.field, (v) => { set('field', v); set('value', BOOLEAN_FIELDS.includes(v as ConfigField) ? 'true' : ''); build(); })),
           );
-          if ((d.field === 'ip' || d.field === 'mask' || d.field === 'dhcpRelay') && dev) {
+          if ((d.field === 'ip' || d.field === 'mask' || d.field === 'dhcpRelay' || d.field === 'portVlan') && dev) {
             fields.push(row('Schnittstelle', select(dev.ports.map((p, i): [string, string] => [String(i), p.name]), String(d.port), (v) => set('port', Number(v)))));
           }
           fields.push(

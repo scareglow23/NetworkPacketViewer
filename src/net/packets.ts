@@ -102,6 +102,8 @@ export const STP_MAC = '01:80:C2:00:00:00';
 export interface Frame {
   src: string;
   dst: string;
+  /** 802.1Q-Tag (VLAN-ID) – nur auf Trunk-Verbindungen vorhanden */
+  vlan?: number;
   payload: ArpPacket | Ipv4Packet | BpduPacket;
 }
 
@@ -162,6 +164,11 @@ const ICMP_LABEL: Record<IcmpType, string> = {
 };
 
 export function summarize(f: Frame): string {
+  const s = summarizePayload(f);
+  return f.vlan !== undefined ? `${s} · 802.1Q VLAN ${f.vlan}` : s;
+}
+
+function summarizePayload(f: Frame): string {
   const p = f.payload;
   if (p.kind === 'BPDU') return `STP-BPDU: Root ${shortBridge(p.root)}, Kosten ${p.cost} (von ${shortBridge(p.bridge)} ${p.portName})`;
   if (p.kind === 'ARP') {
@@ -195,6 +202,7 @@ export function layers(f: Frame): Layer[] {
       fields: [
         ['Ziel-MAC', f.dst === BROADCAST_MAC ? `${f.dst} (Broadcast)` : f.dst === STP_MAC ? `${f.dst} (STP-Multicast)` : f.dst],
         ['Quell-MAC', f.src],
+        ...(f.vlan !== undefined ? ([['802.1Q-Tag', `VLAN ${f.vlan} (TPID 0x8100)`]] as [string, string][]) : []),
         ['Typ', p.kind === 'ARP' ? 'ARP (0x0806)' : p.kind === 'BPDU' ? 'IEEE 802.3 / LLC (STP)' : 'IPv4 (0x0800)'],
       ],
     },

@@ -6,6 +6,7 @@ import type { Frame, Ipv4Packet, TcpSegment, UdpDatagram } from '../net/packets'
 import { shortBridge, summarize } from '../net/packets';
 import { BROADCAST_IP, BROADCAST_MAC } from '../net/addr';
 import { L3Device } from '../sim/l3';
+import { SwitchDevice } from '../sim/devices/switch';
 import { DEVICE_LABELS } from '../model/topology';
 
 interface Cell {
@@ -56,6 +57,7 @@ function ethernetHeader(f: Frame): Header {
         c('Präambel', '101010…1011', 64),
         c('Ziel-MAC', f.dst, 48),
         c('Quell-MAC', f.src, 48),
+        ...(f.vlan !== undefined ? [c('802.1Q-Tag', `0x8100 · VLAN ${f.vlan}`, 32)] : []),
         c('Typ', f.payload.kind === 'ARP' ? '0x0806' : '0x0800', 16),
         c('Daten', 'variabel', 56),
         c('FCS', '0x00000000', 32),
@@ -271,6 +273,15 @@ function inbound(app: App, f: Frame, to: Endpoint): string[] {
     return steps;
   }
   if (cfg.type === 'switch') {
+    const sw = dev instanceof SwitchDevice ? dev : null;
+    if (sw && port) {
+      const v = sw.isTrunk(to.port) ? (f.vlan ?? sw.nativeVlan(to.port)) : sw.accessVlan(to.port);
+      steps.push(
+        sw.isTrunk(to.port)
+          ? `VLAN: ${port.name} ist ein Trunk → der Frame gehört zu VLAN ${v}${f.vlan === undefined ? ' (ungetaggt = Native VLAN)' : ' (802.1Q-Tag)'}.`
+          : `VLAN: ${port.name} ist Access-Port in VLAN ${v} → der Frame gehört zu VLAN ${v}. Er wird nur an Ports dieses VLANs (und passende Trunks) weitergegeben.`,
+      );
+    }
     steps.push(`Schicht 2: Die Quell-MAC ${f.src} wird mit Port ${port?.name} in die MAC-Adresstabelle eingetragen.`);
     if (f.dst === BROADCAST_MAC) steps.push('Schicht 2: Die Ziel-MAC ist ein Broadcast → der Frame wird an alle anderen Ports geflutet.');
     else steps.push(`Schicht 2: Die Ziel-MAC ${f.dst} wird in der MAC-Tabelle gesucht → gezielt weiterleiten, falls bekannt, sonst an alle anderen Ports fluten.`);

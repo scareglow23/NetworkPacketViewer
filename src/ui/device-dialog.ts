@@ -4,9 +4,12 @@ import { h, makeDraggable, placeInView } from './dom';
 import { abortCommand, executeCommand } from './terminal';
 import {
   DEVICE_LABELS,
+  isValidVlan,
+  parseVlanList,
   type DeviceConfig,
   type DhcpPoolConfig,
   type DnsRecord,
+  type PortConfig,
   type RouteConfig,
 } from '../model/topology';
 import { isValidIp, isValidMask, prefixToMask } from '../net/addr';
@@ -330,7 +333,7 @@ export class DeviceDialog {
         return [
           this.nameField(cfg),
           h('p', { class: 'muted' }, 'Der Switch arbeitet auf Schicht 2 und braucht keine IP-Konfiguration. Er lernt automatisch, an welchem Port welche MAC-Adresse hängt (siehe Reiter „Status“).'),
-          h('p', { class: 'muted' }, `Ports: ${cfg.ports.map((p) => p.name).join(', ')}`),
+          this.vlanFields(cfg),
           h(
             'fieldset',
             {},
@@ -397,16 +400,20 @@ export class DeviceDialog {
   private routerConfig(cfg: DeviceConfig): (HTMLElement | null)[] {
     cfg.routes ??= [];
     cfg.dhcpPool ??= { enabled: false, start: '', count: 50, mask: '255.255.255.0', gateway: '', dns: '' };
-    const rows = cfg.ports.map((p, i) =>
-      h(
-        'tr',
-        {},
-        h('td', {}, h('b', {}, p.name), i === 2 ? h('div', { class: 'muted' }, 'außen / Internet') : h('div', { class: 'muted' }, 'innen / LAN')),
-        h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, 'IP-Adresse')),
-        h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0')),
-        h('td', { class: 'mono muted small' }, p.mac),
-      ),
-    );
+    // Physische Schnittstellen (Subinterfaces stehen in einem eigenen Abschnitt)
+    const rows = cfg.ports
+      .map((p, i) => ({ p, i }))
+      .filter(({ p }) => p.parent === undefined)
+      .map(({ p, i }) =>
+        h(
+          'tr',
+          {},
+          h('td', {}, h('b', {}, p.name), i === 2 ? h('div', { class: 'muted' }, 'außen / Internet') : h('div', { class: 'muted' }, 'innen / LAN')),
+          h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, 'IP-Adresse')),
+          h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0')),
+          h('td', { class: 'mono muted small' }, p.mac),
+        ),
+      );
     return [
       this.nameField(cfg),
       h('h3', {}, 'Schnittstellen'),
@@ -416,6 +423,7 @@ export class DeviceDialog {
         h('thead', {}, h('tr', {}, h('th', {}, 'Port'), h('th', {}, 'IP-Adresse'), h('th', {}, 'Subnetzmaske'), h('th', {}, 'MAC'))),
         h('tbody', {}, ...rows),
       ),
+      this.subinterfaceFields(cfg),
       h('h3', {}, 'Routing'),
       textField('Default-Route (Next Hop, z. B. Gateway des Providers)', cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), {
         validate: isValidIp,
@@ -442,6 +450,148 @@ export class DeviceDialog {
       ),
       this.relayFields(cfg),
     ];
+  }
+
+  /** Switch: VLAN pro Port (Access) bzw. Trunk mit erlaubten VLANs und Native VLAN */
+  private vlanFields(cfg: DeviceConfig): HTMLElement {
+    const linked = (i: number) => this.app.topo.links.some((l) => (l.a.device === cfg.id && l.a.port === i) || (l.b.device === cfg.id && l.b.port === i));
+    const rows = cfg.ports.map((p, i) => {
+      const trunk = p.mode === 'trunk';
+      const vlanIn = inlineInput(String(p.vlan ?? 1), (v) => ((p.vlan = Math.max(1, Math.min(4094, parseInt(v, 10) || 1))), this.commit()), (v) => isValidVlan(Number(v)));
+      const allowedIn = inlineInput(p.allowed ?? '', (v) => ((p.allowed = v), this.commit()), (v) => !!parseVlanList(v) || /^(all|alle)?$/i.test(v.trim()), 'alle');
+      const nativeIn = inlineInput(String(p.native ?? 1), (v) => ((p.native = Math.max(1, Math.min(4094, parseInt(v, 10) || 1))), this.commit()), (v) => isValidVlan(Number(v)));
+      vlanIn.classList.add('narrow');
+      nativeIn.classList.add('narrow');
+      const mode = select(
+        [
+          ['access', 'Access'],
+          ['trunk', 'Trunk'],
+        ],
+        trunk ? 'trunk' : 'access',
+        (v) => {
+          p.mode = v === 'trunk' ? 'trunk' : 'access';
+          this.commit();
+          this.renderTab();
+        },
+      );
+      return h(
+        'tr',
+        { class: linked(i) ? '' : 'unlinked' },
+        h('td', {}, h('b', {}, p.name)),
+        h('td', {}, mode),
+        h('td', {}, trunk ? h('span', { class: 'muted' }, '–') : vlanIn),
+        h('td', {}, trunk ? allowedIn : h('span', { class: 'muted' }, '–')),
+        h('td', {}, trunk ? nativeIn : h('span', { class: 'muted' }, '–')),
+      );
+    });
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, 'VLANs (802.1Q)'),
+      h(
+        'p',
+        { class: 'muted' },
+        'Access-Port: gehört zu genau einem VLAN, Frames sind ungetaggt (für Endgeräte). Trunk: transportiert mehrere VLANs mit 802.1Q-Tag ' +
+          '(zwischen Switches oder zum Router mit Subinterfaces). Frames im Native VLAN laufen ungetaggt. Frames werden nur innerhalb desselben VLANs weitergeleitet.',
+      ),
+      h(
+        'table',
+        { class: 'tbl form vlan-table' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Port'), h('th', {}, 'Modus'), h('th', {}, 'VLAN'), h('th', {}, 'Erlaubte VLANs'), h('th', {}, 'Native'))),
+        h('tbody', {}, ...rows),
+      ),
+    );
+  }
+
+  /** Router: Subinterfaces für Router-on-a-Stick (z. B. Gi0/0.10 für VLAN 10) */
+  private subinterfaceFields(cfg: DeviceConfig): HTMLElement {
+    const physical = cfg.ports.map((p, i) => ({ p, i })).filter(({ p, i }) => p.parent === undefined && i !== 2);
+    const subs = cfg.ports.map((p, i) => ({ p, i })).filter(({ p }) => p.parent !== undefined);
+    const rename = (p: PortConfig) => {
+      p.name = `${cfg.ports[p.parent ?? 0]?.name}.${p.vlan}`;
+    };
+    const rows = subs.map(({ p, i }) =>
+      h(
+        'tr',
+        {},
+        h(
+          'td',
+          {},
+          select(
+            physical.map(({ p: pp, i: pi }): [string, string] => [String(pi), pp.name]),
+            String(p.parent),
+            (v) => {
+              p.parent = Number(v);
+              p.mac = cfg.ports[p.parent].mac;
+              rename(p);
+              this.commit();
+              this.renderTab();
+            },
+          ),
+        ),
+        h(
+          'td',
+          {},
+          inlineInput(String(p.vlan ?? ''), (v) => {
+            p.vlan = Math.max(1, Math.min(4094, parseInt(v, 10) || 1));
+            rename(p);
+            this.commit();
+            this.renderTab();
+          }, (v) => isValidVlan(Number(v))),
+        ),
+        h('td', {}, h('b', {}, p.name)),
+        h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, 'IP-Adresse')),
+        h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0')),
+        h(
+          'td',
+          {},
+          h(
+            'button',
+            {
+              class: 'icon-btn',
+              title: 'Subinterface löschen',
+              onClick: () => {
+                cfg.ports.splice(i, 1);
+                this.commit();
+                this.renderTab();
+              },
+            },
+            '🗑',
+          ),
+        ),
+      ),
+    );
+    const add = () => {
+      const parent = physical[0]?.i ?? 0;
+      const used = new Set(subs.map(({ p }) => p.vlan));
+      let vlan = 10;
+      while (used.has(vlan)) vlan += 10;
+      const p: PortConfig = { name: '', mac: cfg.ports[parent].mac, ip: '', mask: '255.255.255.0', parent, vlan };
+      rename(p);
+      cfg.ports.push(p);
+      this.commit();
+      this.renderTab();
+    };
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, 'Subinterfaces (Router-on-a-Stick)'),
+      h(
+        'p',
+        { class: 'muted' },
+        'Für Routing zwischen VLANs über ein einziges Kabel: Pro VLAN ein Subinterface mit eigener IP (Gateway für dieses VLAN). ' +
+          'Der Switch-Port zum Router muss ein Trunk sein. Der Router sendet und empfängt dann Frames mit 802.1Q-Tag.',
+      ),
+      subs.length
+        ? h(
+            'table',
+            { class: 'tbl form' },
+            h('thead', {}, h('tr', {}, h('th', {}, 'Port'), h('th', {}, 'VLAN'), h('th', {}, 'Name'), h('th', {}, 'IP-Adresse'), h('th', {}, 'Maske'), h('th', {}, ''))),
+            h('tbody', {}, ...rows),
+          )
+        : null,
+      h('div', { class: 'task-actions' }, h('button', { onClick: add }, '+ Subinterface')),
+    );
   }
 
   /** DHCP-Relay (ip helper-address) pro Schnittstelle – standardmäßig aus. */

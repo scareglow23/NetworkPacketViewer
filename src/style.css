@@ -276,6 +276,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-bott
 .tbl th, .tbl td { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--border); }
 .tbl th { color: var(--muted); font-weight: 600; }
 .tbl.form td { vertical-align: middle; }
+.tbl.form input.narrow { width: 70px; }
+.vlan-table tr.unlinked td { opacity: .55; }
+.vlan-table select { width: auto; }
 
 /* Eingabeaufforderung im Stil einer echten Konsole */
 .terminal {

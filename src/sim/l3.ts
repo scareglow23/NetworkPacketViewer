@@ -65,7 +65,7 @@ export abstract class L3Device extends SimDevice {
   /** Gratuitous ARP: "Ich bin <IP> mit <MAC>" an alle im Netz. */
   announce(): void {
     this.cfg.ports.forEach((p, i) => {
-      if (!this.portConfigured(i) || !this.engine.peerOf(this.cfg.id, i)) return;
+      if (!this.portConfigured(i) || !this.engine.peerOf(this.cfg.id, p.parent ?? i)) return;
       this.send(i, {
         src: p.mac,
         dst: BROADCAST_MAC,
@@ -129,7 +129,26 @@ export abstract class L3Device extends SimDevice {
     return null;
   }
 
-  receive(frame: Frame, port: number): void {
+  /**
+   * Senden: Subinterfaces (z. B. Gi0/0.10) senden über ihren physischen Port mit 802.1Q-Tag.
+   */
+  protected send(port: number, frame: Frame): boolean {
+    const p = this.cfg.ports[port];
+    if (p?.parent !== undefined) return super.send(p.parent, { ...frame, vlan: p.vlan });
+    return super.send(port, frame);
+  }
+
+  receive(frame: Frame, physPort: number): void {
+    // Getaggte Frames gehören zum Subinterface mit dieser VLAN-ID; ungetaggte zum physischen Port
+    let port = physPort;
+    if (frame.vlan !== undefined) {
+      const sub = this.cfg.ports.findIndex((p) => p.parent === physPort && p.vlan === frame.vlan);
+      if (sub < 0) {
+        this.drop(`getaggter Frame (VLAN ${frame.vlan}) – kein Subinterface für dieses VLAN`);
+        return;
+      }
+      port = sub;
+    }
     const me = this.cfg.ports[port];
     if (!me) return;
     if (frame.dst !== me.mac && frame.dst !== BROADCAST_MAC) {

@@ -311,4 +311,99 @@ function stpRedundancy(): ExampleTask {
   };
 }
 
-export const EXAMPLE_TASKS: ExampleTask[] = [firstNetwork(), dhcpDns(), internet(), dhcpRelay(), stpRedundancy()];
+// ---------- 6: VLANs trennen ----------
+
+function vlanSeparation(): ExampleTask {
+  const { topo, add, link } = builder();
+  const sw = add('switch', 430, 140);
+  const pcs = [0, 1, 2, 3].map((i) =>
+    add('pc', 160 + i * 180, 380, (d) => {
+      d.ports[0].ip = `192.168.1.${10 + i}`;
+    }),
+  );
+  pcs.forEach((pc, i) => link(pc, 0, sw, i));
+  const task = emptyTask(topo);
+  task.title = '6 · VLANs trennen';
+  task.text = [
+    'Alle vier PCs hängen am selben Switch und erreichen sich gegenseitig.',
+    'Die Verwaltung (PC0, PC1) soll vom Schülernetz (PC2, PC3) getrennt werden – ohne zweiten Switch.',
+    '',
+    '1. Switch → Konfiguration → VLANs: Fa0/1 und Fa0/2 in VLAN 10, Fa0/3 und Fa0/4 in VLAN 20.',
+    '2. Teste mit ping: Innerhalb eines VLANs klappt es, zwischen den VLANs nicht.',
+    '3. Beobachte im Simulationsmodus, an welche Ports die ARP-Anfrage geflutet wird.',
+  ].join('\n');
+  task.checks = [
+    c({ type: 'config', device: sw.id, field: 'portVlan', port: 0, value: '10', points: 1 }),
+    c({ type: 'config', device: sw.id, field: 'portVlan', port: 1, value: '10', points: 1 }),
+    c({ type: 'config', device: sw.id, field: 'portVlan', port: 2, value: '20', points: 1 }),
+    c({ type: 'config', device: sw.id, field: 'portVlan', port: 3, value: '20', points: 1 }),
+    c({ type: 'ping', from: pcs[0].id, to: pcs[1].id, expect: true, points: 1 }),
+    c({ type: 'ping', from: pcs[2].id, to: pcs[3].id, expect: true, points: 1 }),
+    c({ type: 'ping', from: pcs[0].id, to: pcs[2].id, expect: false, points: 2, hint: 'Verwaltung und Schülernetz müssen in verschiedenen VLANs sein.' }),
+    c({ type: 'ping', from: pcs[3].id, to: pcs[1].id, expect: false, points: 2 }),
+  ];
+  task.locks.allowAdd = false;
+  task.locks.allowDelete = false;
+  return {
+    task,
+    solution: () => {
+      const t = structuredClone(task.start);
+      const s = byName(t, 'Switch0');
+      [10, 10, 20, 20].forEach((v, i) => (s.ports[i].vlan = v));
+      return t;
+    },
+  };
+}
+
+// ---------- 7: Router-on-a-Stick ----------
+
+function routerOnAStick(): ExampleTask {
+  const { topo, add, link } = builder();
+  const r = add('router', 430, 80);
+  const sw = add('switch', 430, 230, (d) => {
+    [10, 10, 20, 20].forEach((v, i) => (d.ports[i].vlan = v));
+  });
+  const ips = ['192.168.10.10', '192.168.10.11', '192.168.20.10', '192.168.20.11'];
+  const pcs = ips.map((ip, i) =>
+    add('pc', 160 + i * 180, 420, (d) => {
+      d.ports[0].ip = ip;
+      d.gateway = ip.replace(/\.\d+$/, '.1');
+    }),
+  );
+  pcs.forEach((pc, i) => link(pc, 0, sw, i));
+  link(r, 0, sw, 7);
+  const task = emptyTask(topo);
+  task.title = '7 · Router-on-a-Stick';
+  task.text = [
+    'VLAN 10 (192.168.10.0/24) und VLAN 20 (192.168.20.0/24) sind am Switch schon eingerichtet.',
+    'Damit sich die VLANs erreichen, soll der Router über EIN Kabel zwischen ihnen routen.',
+    '',
+    '1. Switch: Port Fa0/8 (zum Router) als Trunk einstellen.',
+    '2. Router → Konfiguration → Subinterfaces: Gi0/0.10 mit 192.168.10.1 und Gi0/0.20 mit 192.168.20.1 anlegen.',
+    '3. Teste ping von PC0 (VLAN 10) zu PC2 (VLAN 20) und schau dir im PDU-Popup den 802.1Q-Tag auf dem Trunk an.',
+  ].join('\n');
+  task.checks = [
+    c({ type: 'config', device: sw.id, field: 'portVlan', port: 7, value: 'trunk', points: 2, hint: 'Zum Router müssen beide VLANs – also ein Trunk.' }),
+    c({ type: 'ping', from: pcs[0].id, to: '192.168.10.1', expect: true, points: 1, hint: 'Hat der Router ein Subinterface für VLAN 10?' }),
+    c({ type: 'ping', from: pcs[2].id, to: '192.168.20.1', expect: true, points: 1 }),
+    c({ type: 'ping', from: pcs[0].id, to: pcs[2].id, expect: true, points: 3, hint: 'Gateways der PCs = IP des Subinterfaces im jeweiligen VLAN.' }),
+    c({ type: 'ping', from: pcs[3].id, to: pcs[1].id, expect: true, points: 2 }),
+  ];
+  task.locks.readonly = pcs.map((p) => p.id);
+  task.locks.allowAdd = false;
+  task.locks.allowDelete = false;
+  return {
+    task,
+    solution: () => {
+      const t = structuredClone(task.start);
+      byName(t, 'Switch0').ports[7].mode = 'trunk';
+      const rr = byName(t, 'Router0');
+      for (const v of [10, 20]) {
+        rr.ports.push({ name: `Gi0/0.${v}`, mac: rr.ports[0].mac, ip: `192.168.${v}.1`, mask: '255.255.255.0', parent: 0, vlan: v });
+      }
+      return t;
+    },
+  };
+}
+
+export const EXAMPLE_TASKS: ExampleTask[] = [firstNetwork(), dhcpDns(), internet(), dhcpRelay(), stpRedundancy(), vlanSeparation(), routerOnAStick()];

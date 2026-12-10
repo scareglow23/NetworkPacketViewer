@@ -90,6 +90,11 @@ function configValue(d: DeviceConfig, c: ConfigCheck): string {
     }
     case 'stpRoot':
       return ''; // wird in der Simulation ermittelt (runCheck)
+    case 'portVlan': {
+      const p = d.ports[c.port];
+      if (!p) return '';
+      return p.mode === 'trunk' ? 'trunk' : String(p.vlan ?? 1);
+    }
   }
 }
 

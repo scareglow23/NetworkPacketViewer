@@ -34,6 +34,17 @@ export interface PortConfig {
   relay?: boolean;
   /** Router: IP-Adresse des DHCP-Servers, an den weitergeleitet wird */
   helper?: string;
+  // ---- VLANs (802.1Q) ----
+  /** Switch-Port: Access (ein VLAN, ungetaggt) oder Trunk (mehrere VLANs, getaggt) */
+  mode?: 'access' | 'trunk';
+  /** Switch-Access-Port: VLAN-ID (Standard 1) */
+  vlan?: number;
+  /** Switch-Trunk: erlaubte VLANs, z. B. "all", "10,20", "10-20" (leer = alle) */
+  allowed?: string;
+  /** Switch-Trunk: Native VLAN (ungetaggt, Standard 1) */
+  native?: number;
+  /** Router-Subinterface: Index des physischen Ports (z. B. Gi0/0 für Gi0/0.10); VLAN steht in "vlan" */
+  parent?: number;
 }
 
 export interface DhcpPoolConfig {
@@ -208,8 +219,37 @@ export function linkAt(topo: Topology, end: LinkEnd): LinkConfig | undefined {
   );
 }
 
+/** Physische Ports (ohne Router-Subinterfaces) */
+export function isPhysical(p: PortConfig): boolean {
+  return p.parent === undefined;
+}
+
 export function freePorts(topo: Topology, d: DeviceConfig): number[] {
-  return d.ports.map((_, i) => i).filter((i) => !linkAt(topo, { device: d.id, port: i }));
+  return d.ports.map((_, i) => i).filter((i) => isPhysical(d.ports[i]) && !linkAt(topo, { device: d.id, port: i }));
+}
+
+/** VLAN-Liste wie "10,20,30-35" oder "all" → Menge (null = alle) */
+export function parseVlanList(s: string | undefined): Set<number> | null {
+  const t = (s ?? '').trim().toLowerCase();
+  if (!t || t === 'all' || t === 'alle') return null;
+  const out = new Set<number>();
+  for (const part of t.split(/[,\s]+/)) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!m) continue;
+    const a = Number(m[1]);
+    const b = m[2] ? Number(m[2]) : a;
+    for (let v = Math.min(a, b); v <= Math.max(a, b) && v <= 4094; v++) out.add(v);
+  }
+  return out;
+}
+
+export function isValidVlan(v: number): boolean {
+  return Number.isInteger(v) && v >= 1 && v <= 4094;
+}
+
+/** Kurzbeschreibung eines Switch-Ports: "VLAN 10" bzw. "Trunk" */
+export function switchPortLabel(p: PortConfig): string {
+  return p.mode === 'trunk' ? 'Trunk' : `VLAN ${p.vlan ?? 1}`;
 }
 
 /** Verbindet zwei Ports. Gibt eine Fehlermeldung zurück oder null bei Erfolg. */

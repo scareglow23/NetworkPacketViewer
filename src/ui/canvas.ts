@@ -220,11 +220,19 @@ export class Canvas {
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const len = Math.hypot(dx, dy) || 1;
-      const t = Math.min(0.45, 48 / len);
-      const label = (d: DeviceConfig, port: number, tt: number) =>
-        view.showPorts
-          ? `<text class="port" x="${(a.x + dx * tt).toFixed(1)}" y="${(a.y + dy * tt).toFixed(1)}">${esc(d.ports[port]?.name ?? '')}</text>`
-          : '';
+      const t = Math.min(0.45, 62 / len);
+      const label = (d: DeviceConfig, port: number, tt: number) => {
+        if (!view.showPorts) return '';
+        const p = d.ports[port];
+        // Switch-Ports: VLAN bzw. Trunk mit anzeigen (VLAN 1 nur, wenn es weitere VLANs gibt)
+        let suffix = '';
+        if (d.type === 'switch' && p) {
+          const usesVlans = d.ports.some((x) => x.mode === 'trunk' || (x.vlan ?? 1) !== 1);
+          if (p.mode === 'trunk') suffix = ' · Trunk';
+          else if (usesVlans) suffix = ` · V${p.vlan ?? 1}`;
+        }
+        return `<text class="port" x="${(a.x + dx * tt).toFixed(1)}" y="${(a.y + dy * tt).toFixed(1)}">${esc((p?.name ?? '') + suffix)}</text>`;
+      };
       s += `<g class="link" data-link="${esc(l.id)}">
         <line class="hit" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>
         <line class="wire" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>
@@ -515,7 +523,7 @@ export class Canvas {
         this.app.setTool({ kind: 'cable' });
       }
     };
-    if (dev.ports.length === 1) choose(free[0]);
+    if (dev.ports.filter((p) => p.parent === undefined).length === 1) choose(free[0]);
     else this.showPortMenu(dev, free, clientX, clientY, choose);
   }
 
@@ -527,6 +535,7 @@ export class Canvas {
       { class: 'port-menu' },
       h('div', { class: 'menu-title' }, `${dev.name}: Port wählen`),
       ...dev.ports.map((p, i) => {
+        if (p.parent !== undefined) return null; // Subinterfaces sind keine Steckplätze
         const used = !free.includes(i);
         return h(
           'button',
@@ -541,7 +550,7 @@ export class Canvas {
         );
       }),
     );
-    const height = 34 + dev.ports.length * 31;
+    const height = 34 + dev.ports.filter((p) => p.parent === undefined).length * 31;
     menu.style.left = `${Math.max(4, Math.min(clientX - r.left + 10, r.width - 170))}px`;
     menu.style.top = `${Math.max(4, Math.min(clientY - r.top + 10, r.height - height - 4))}px`;
     this.wrap.append(menu);

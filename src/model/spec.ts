@@ -5,6 +5,7 @@ import {
   connect,
   defaultPool,
   isEndDevice,
+  isValidVlan,
   serverPools,
   type DeviceConfig,
   type DeviceType,
@@ -51,6 +52,8 @@ export interface DeviceSpec {
   // Switch
   stp?: boolean;
   stpPriority?: number;
+  /** Switch-Ports: {"Fa0/1": {"vlan": 10}, "Fa0/8": {"mode": "trunk", "allowed": "10,20", "native": 1}} */
+  ports?: Record<string, { mode?: 'access' | 'trunk'; vlan?: number; allowed?: string; native?: number }>;
 }
 
 /** Verbindung: ["PC1", "Switch1"] oder ["PC1:Fa0", "Router1:Gi0/1"] */
@@ -126,6 +129,27 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
     }
     if (s.type === 'router') {
       for (const [portName, cfg] of Object.entries(s.interfaces ?? {})) {
+        // Subinterface (Router-on-a-Stick), z. B. "Gi0/0.10" → VLAN 10 auf Gi0/0
+        const sub = /^(.+)\.(\d+)$/.exec(portName.trim());
+        if (sub) {
+          const parent = findPort(d, sub[1]);
+          const vlan = Number((cfg as { vlan?: number }).vlan ?? sub[2]);
+          if (parent < 0 || d.ports[parent].parent !== undefined) {
+            w(`Subinterface „${portName}“: physischer Port „${sub[1]}“ gibt es nicht.`);
+            continue;
+          }
+          d.ports.push({
+            name: `${d.ports[parent].name}.${sub[2]}`,
+            mac: d.ports[parent].mac,
+            ip: cfg.ip ?? '',
+            mask: cfg.mask ?? '255.255.255.0',
+            parent,
+            vlan,
+            ...(cfg.relay ? { relay: true, helper: cfg.relay } : {}),
+          });
+          ipCheck(`${s.name} ${portName}`, cfg.ip);
+          continue;
+        }
         const i = findPort(d, portName);
         if (i < 0) {
           w(`Schnittstelle „${portName}“ gibt es nicht (vorhanden: ${d.ports.map((p) => p.name).join(', ')}).`);
@@ -163,6 +187,19 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       d.services.dns.records = s.records.map((r) => ({ name: r.name, ip: r.ip }));
     }
     if (s.type === 'switch') {
+      for (const [portName, pc] of Object.entries(s.ports ?? {})) {
+        const i = findPort(d, portName);
+        if (i < 0) {
+          w(`Port „${portName}“ gibt es nicht (vorhanden: ${d.ports.map((p) => p.name).join(', ')}).`);
+          continue;
+        }
+        const p = d.ports[i];
+        if (pc.mode) p.mode = pc.mode;
+        if (pc.vlan !== undefined) p.vlan = Number(pc.vlan);
+        if (pc.allowed !== undefined) p.allowed = String(pc.allowed);
+        if (pc.native !== undefined) p.native = Number(pc.native);
+        if (pc.vlan !== undefined && !isValidVlan(Number(pc.vlan))) w(`${p.name}: VLAN ${pc.vlan} ist ungültig (1–4094).`);
+      }
       if (s.stp !== undefined) d.stp = !!s.stp;
       if (s.stpPriority !== undefined) {
         const p = Math.round(Number(s.stpPriority) / 4096) * 4096;
@@ -242,6 +279,12 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
       if (d.dhcpPool?.enabled) s.dhcpPool = d.dhcpPool;
     }
     if (d.type === 'switch') {
+      const ports: NonNullable<DeviceSpec['ports']> = {};
+      for (const p of d.ports) {
+        if (p.mode === 'trunk') ports[p.name] = { mode: 'trunk', ...(p.allowed ? { allowed: p.allowed } : {}), ...(p.native && p.native !== 1 ? { native: p.native } : {}) };
+        else if (p.vlan && p.vlan !== 1) ports[p.name] = { vlan: p.vlan };
+      }
+      if (Object.keys(ports).length) s.ports = ports;
       if (d.stp === false) s.stp = false;
       if (d.stpPriority !== undefined && d.stpPriority !== 32768) s.stpPriority = d.stpPriority;
     }

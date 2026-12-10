@@ -2,6 +2,10 @@
 import { SimDevice, type StatusTable } from '../device';
 import { STP_MAC, shortBridge, type BpduPacket, type Frame } from '../../net/packets';
 import { BROADCAST_MAC } from '../../net/addr';
+import { parseVlanList } from '../../model/topology';
+
+/** MAC-Tabelle wird pro VLAN geführt */
+const macKey = (vlan: number, mac: string) => `${vlan}|${mac}`;
 
 /** Pfadkosten pro Link (FastEthernet = 19 nach 802.1D) */
 export const STP_PORT_COST = 19;
@@ -195,29 +199,81 @@ export class SwitchDevice extends SimDevice {
       this.drop(`Port ${this.cfg.ports[port]?.name} ist durch STP blockiert`);
       return;
     }
-    this.detectFlapping(frame.src, port);
-    this.macTable.set(frame.src, port);
+    // VLAN des Frames bestimmen (Access-Port: VLAN des Ports; Trunk: 802.1Q-Tag oder Native VLAN)
+    const v = this.ingressVlan(port, frame);
+    if (v === null) return;
+    const key = macKey(v, frame.src);
+    this.detectFlapping(key, frame.src, port);
+    this.macTable.set(key, port);
     if (state === 'learning') {
       this.drop(`Port ${this.cfg.ports[port]?.name} ist noch in STP-Learning (lernt nur MAC-Adressen)`);
       return;
     }
-    const out = frame.dst === BROADCAST_MAC || frame.dst === STP_MAC ? undefined : this.macTable.get(frame.dst);
+    // Nur innerhalb desselben VLANs weiterleiten bzw. fluten
+    const out = frame.dst === BROADCAST_MAC || frame.dst === STP_MAC ? undefined : this.macTable.get(macKey(v, frame.dst));
     if (out === undefined) {
-      for (let i = 0; i < this.cfg.ports.length; i++) if (i !== port && this.portState(i) === 'forwarding') this.send(i, frame);
-    } else if (out !== port && this.portState(out) === 'forwarding') {
-      this.send(out, frame);
+      for (let i = 0; i < this.cfg.ports.length; i++) {
+        if (i !== port && this.portState(i) === 'forwarding' && this.carries(i, v)) this.send(i, this.egress(i, v, frame));
+      }
+    } else if (out !== port && this.portState(out) === 'forwarding' && this.carries(out, v)) {
+      this.send(out, this.egress(out, v, frame));
     }
+  }
+
+  // ---------- VLANs (802.1Q) ----------
+
+  isTrunk(i: number): boolean {
+    return this.cfg.ports[i]?.mode === 'trunk';
+  }
+
+  accessVlan(i: number): number {
+    return this.cfg.ports[i]?.vlan ?? 1;
+  }
+
+  nativeVlan(i: number): number {
+    return this.cfg.ports[i]?.native ?? 1;
+  }
+
+  /** Transportiert Port i das VLAN v? */
+  carries(i: number, v: number): boolean {
+    if (!this.isTrunk(i)) return this.accessVlan(i) === v;
+    const allowed = parseVlanList(this.cfg.ports[i]?.allowed);
+    return allowed === null || allowed.has(v);
+  }
+
+  private ingressVlan(port: number, frame: Frame): number | null {
+    const name = this.cfg.ports[port]?.name ?? '?';
+    if (this.isTrunk(port)) {
+      const v = frame.vlan ?? this.nativeVlan(port);
+      if (!this.carries(port, v)) {
+        this.drop(`VLAN ${v} ist auf dem Trunk ${name} nicht erlaubt`);
+        return null;
+      }
+      return v;
+    }
+    const av = this.accessVlan(port);
+    if (frame.vlan !== undefined && frame.vlan !== av) {
+      this.drop(`getaggter Frame (VLAN ${frame.vlan}) an Access-Port ${name} (VLAN ${av}) – verworfen`);
+      return null;
+    }
+    return av;
+  }
+
+  /** Ausgehender Frame: Access → ohne Tag; Trunk → mit 802.1Q-Tag (außer Native VLAN) */
+  private egress(i: number, v: number, frame: Frame): Frame {
+    const { vlan: _old, ...rest } = frame;
+    return this.isTrunk(i) && v !== this.nativeVlan(i) ? { ...rest, vlan: v } : rest;
   }
 
   private flaps = new Map<string, number>();
   private flapNotedAt = -1000;
 
   /** Schleifen-Erkennung: Dieselbe Absender-MAC taucht ständig an wechselnden Ports auf (MAC-Flapping). */
-  private detectFlapping(mac: string, port: number): void {
-    const prev = this.macTable.get(mac);
+  private detectFlapping(key: string, mac: string, port: number): void {
+    const prev = this.macTable.get(key);
     if (prev === undefined || prev === port) return;
-    const n = (this.flaps.get(mac) ?? 0) + 1;
-    this.flaps.set(mac, n);
+    const n = (this.flaps.get(key) ?? 0) + 1;
+    this.flaps.set(key, n);
     if (n >= 4 && this.engine.time - this.flapNotedAt > 50) {
       this.flapNotedAt = this.engine.time;
       this.alert(
@@ -255,10 +311,26 @@ export class SwitchDevice extends SimDevice {
     } else {
       tables.push({ title: 'Spanning Tree (STP)', head: ['Hinweis'], rows: [['STP ist ausgeschaltet – Schleifen führen zu einem Broadcast-Sturm!']] });
     }
+    // VLAN-Übersicht: welche Ports gehören zu welchem VLAN, welche sind Trunks
+    const vlans = new Map<number, string[]>();
+    const trunks: string[] = [];
+    this.cfg.ports.forEach((p, i) => {
+      if (this.isTrunk(i)) trunks.push(`${p.name} (erlaubt: ${p.allowed?.trim() || 'alle'}, native ${this.nativeVlan(i)})`);
+      else vlans.set(this.accessVlan(i), [...(vlans.get(this.accessVlan(i)) ?? []), p.name]);
+    });
+    tables.push({
+      title: 'VLANs',
+      head: ['VLAN', 'Access-Ports'],
+      rows: [...vlans].sort((a, b) => a[0] - b[0]).map(([v, ports]) => [String(v), ports.join(', ')]),
+    });
+    if (trunks.length) tables.push({ title: 'Trunks (802.1Q)', head: ['Port'], rows: trunks.map((t) => [t]) });
     tables.push({
       title: 'MAC-Adresstabelle',
-      head: ['MAC-Adresse', 'Port'],
-      rows: [...this.macTable].map(([mac, p]) => [mac, this.cfg.ports[p]?.name ?? '?']),
+      head: ['VLAN', 'MAC-Adresse', 'Port'],
+      rows: [...this.macTable].map(([key, p]) => {
+        const [v, mac] = key.split('|');
+        return [v, mac, this.cfg.ports[p]?.name ?? '?'];
+      }),
     });
     return tables;
   }
