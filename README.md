@@ -3,7 +3,10 @@
 Leichtgewichtiger Netzwerk-Simulator für den Unterricht, angelehnt an die Topologie- und Simulationsansicht von Packet Tracer.
 Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation und offline.
 
-**Schnellstart:** `npm install && npm run build`, danach `dist/index.html` per Doppelklick öffnen (Details unter „Entwicklung“).
+**Online ausprobieren:** https://scareglow23.github.io/NetworkPacketViewer/
+(Beispielaufgaben direkt: `…/NetworkPacketViewer/#beispiel=1` bis `#beispiel=5`)
+
+**Offline:** `npm install && npm run build`, danach `dist/index.html` per Doppelklick öffnen (Details unter „Entwicklung“).
 
 ## Funktionen
 
