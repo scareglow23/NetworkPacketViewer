@@ -1,0 +1,583 @@
+// Arbeitsfläche (SVG): Geräte, Kabel, Port-/IP-Beschriftungen, animierte Pakete, Maus-Interaktion.
+import type { App, WaitingPacket } from './app';
+import { deviceIcon } from './icons';
+import { esc, h, storageGet, storageSet } from './dom';
+import { freePorts, type DeviceConfig } from '../model/topology';
+import { PROTO_COLORS, frameColor, protoOf, summarize, type Frame } from '../net/packets';
+import { isValidMask, prefixLength } from '../net/addr';
+import type { Delivery } from '../sim/engine';
+import { ROLE_LABELS, STATE_LABELS, SwitchDevice } from '../sim/devices/switch';
+
+const NS = 'http://www.w3.org/2000/svg';
+
+function group(cls: string): SVGGElement {
+  const el = document.createElementNS(NS, 'g');
+  el.setAttribute('class', cls);
+  return el;
+}
+
+interface DragState {
+  id: string;
+  dx: number;
+  dy: number;
+  sx: number;
+  sy: number;
+  moved: boolean;
+}
+
+interface PanState {
+  sx: number;
+  sy: number;
+  ox: number;
+  oy: number;
+}
+
+const STORAGE_ZOOM = 'packetviewer.zoom.v1';
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 4;
+
+export class Canvas {
+  readonly svg: SVGSVGElement;
+  /** Gruppe mit Zoom/Verschiebung; enthält alle Ebenen (Weltkoordinaten) */
+  private readonly world = group('world');
+  private readonly linkLayer = group('links');
+  private readonly overlay = group('overlay');
+  private readonly devLayer = group('devices');
+  private readonly pktLayer = group('packets');
+  private readonly zoomLabel: HTMLButtonElement;
+  private drag: DragState | null = null;
+  private pan: PanState | null = null;
+  /** Aktive Zeiger (für Pinch-Zoom auf Touch-Geräten) */
+  private pointers = new Map<number, { x: number; y: number }>();
+  private pinchDist = 0;
+  private mouse = { x: 0, y: 0 };
+  private menu: HTMLElement | null = null;
+  private pktEmpty = true;
+  /** Bildschirm = Welt · s + (x, y) */
+  private zoom = { x: 0, y: 0, s: 1 };
+
+  constructor(
+    private readonly app: App,
+    private readonly wrap: HTMLElement,
+  ) {
+    this.svg = document.createElementNS(NS, 'svg');
+    this.svg.setAttribute('class', 'net');
+    this.world.append(this.linkLayer, this.overlay, this.devLayer, this.pktLayer);
+    this.svg.append(this.world);
+    wrap.append(this.svg);
+
+    this.zoomLabel = h('button', { class: 'zoom-level', title: 'Zoom auf 100 % (Taste 0)', onClick: () => this.resetZoom() });
+    wrap.append(
+      h(
+        'div',
+        { class: 'zoom-bar' },
+        h('button', { title: 'Verkleinern (−)', onClick: () => this.zoomBy(1 / 1.25) }, '−'),
+        this.zoomLabel,
+        h('button', { title: 'Vergrößern (+)', onClick: () => this.zoomBy(1.25) }, '+'),
+        h('button', { title: 'Alles einpassen (F)', onClick: () => this.fit() }, '⤢'),
+      ),
+    );
+
+    this.svg.addEventListener('pointerdown', (e) => this.onDown(e));
+    this.svg.addEventListener('pointermove', (e) => this.onMove(e));
+    this.svg.addEventListener('pointerup', (e) => this.onUp(e));
+    this.svg.addEventListener('pointercancel', (e) => {
+      this.pointers.delete(e.pointerId);
+      this.drag = null;
+      this.pan = null;
+    });
+    this.svg.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    this.loadZoom();
+    this.applyZoom();
+  }
+
+  /** Bildschirmkoordinaten relativ zur Arbeitsfläche */
+  private screen(e: { clientX: number; clientY: number }): { x: number; y: number } {
+    const r = this.svg.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  /** Weltkoordinaten (Gerätepositionen) unter dem Mauszeiger */
+  private point(e: { clientX: number; clientY: number }): { x: number; y: number } {
+    const p = this.screen(e);
+    return { x: (p.x - this.zoom.x) / this.zoom.s, y: (p.y - this.zoom.y) / this.zoom.s };
+  }
+
+  // ---------- Zoom & Verschieben ----------
+
+  private applyZoom(): void {
+    const { x, y, s } = this.zoom;
+    this.world.setAttribute('transform', `translate(${x.toFixed(2)},${y.toFixed(2)}) scale(${s.toFixed(4)})`);
+    this.wrap.style.backgroundSize = `${20 * s}px ${20 * s}px`;
+    this.wrap.style.backgroundPosition = `${x}px ${y}px`;
+    this.zoomLabel.textContent = `${Math.round(s * 100)} %`;
+  }
+
+  private saveZoom(): void {
+    storageSet(STORAGE_ZOOM, JSON.stringify(this.zoom));
+  }
+
+  private loadZoom(): void {
+    const raw = storageGet(STORAGE_ZOOM);
+    if (!raw) return;
+    try {
+      const z = JSON.parse(raw) as { x?: unknown; y?: unknown; s?: unknown };
+      if (typeof z.x === 'number' && typeof z.y === 'number' && typeof z.s === 'number') {
+        this.zoom = { x: z.x, y: z.y, s: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z.s)) };
+      }
+    } catch {
+      /* ignorieren */
+    }
+  }
+
+  /** Zoomt so, dass der Punkt (cx, cy) auf dem Bildschirm an derselben Stelle bleibt. */
+  zoomAt(cx: number, cy: number, factor: number): void {
+    const { x, y, s } = this.zoom;
+    const ns = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, s * factor));
+    const wx = (cx - x) / s;
+    const wy = (cy - y) / s;
+    this.zoom = { x: cx - wx * ns, y: cy - wy * ns, s: ns };
+    this.applyZoom();
+    this.saveZoom();
+  }
+
+  /** Zoom um die Mitte der Arbeitsfläche */
+  zoomBy(factor: number): void {
+    const r = this.svg.getBoundingClientRect();
+    this.zoomAt(r.width / 2, r.height / 2, factor);
+  }
+
+  resetZoom(): void {
+    this.zoomBy(1 / this.zoom.s);
+  }
+
+  /** Nach dem Laden: nur einpassen, wenn Geräte außerhalb des sichtbaren Bereichs liegen (nie vergrößern). */
+  fitIfNeeded(): void {
+    const r = this.svg.getBoundingClientRect();
+    const { x, y, s } = this.zoom;
+    const outside = this.app.topo.devices.some((d) => {
+      const sx = d.x * s + x;
+      const sy = d.y * s + y;
+      return sx < 40 || sy < 40 || sx > r.width - 40 || sy > r.height - 70;
+    });
+    if (outside) this.fit(1);
+  }
+
+  /** Alle Geräte einpassen */
+  fit(maxScale = 2): void {
+    const devs = this.app.topo.devices;
+    const r = this.svg.getBoundingClientRect();
+    if (!devs.length || r.width === 0) {
+      this.zoom = { x: 0, y: 0, s: 1 };
+    } else {
+      const minX = Math.min(...devs.map((d) => d.x)) - 60;
+      const maxX = Math.max(...devs.map((d) => d.x)) + 60;
+      const minY = Math.min(...devs.map((d) => d.y)) - 50;
+      const maxY = Math.max(...devs.map((d) => d.y)) + 80;
+      const s = Math.min(maxScale, Math.max(MIN_ZOOM, Math.min(r.width / (maxX - minX), r.height / (maxY - minY))));
+      this.zoom = {
+        s,
+        x: (r.width - (maxX - minX) * s) / 2 - minX * s,
+        y: (r.height - (maxY - minY) * s) / 2 - minY * s,
+      };
+    }
+    this.applyZoom();
+    this.saveZoom();
+  }
+
+  private onWheel(e: WheelEvent): void {
+    e.preventDefault();
+    const p = this.screen(e);
+    if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+      // Mausrad bzw. Touchpad-Pinch (ctrlKey) → zoomen
+      const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+      this.zoomAt(p.x, p.y, Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0015)));
+    } else {
+      // Touchpad horizontal wischen → verschieben
+      this.zoom.x -= e.deltaX;
+      this.applyZoom();
+      this.saveZoom();
+    }
+  }
+
+  private device(id: string): DeviceConfig | undefined {
+    return this.app.topo.devices.find((d) => d.id === id);
+  }
+
+  // ---------- Zeichnen ----------
+
+  render(): void {
+    const { topo, view, tool } = this.app;
+    const byId = new Map(topo.devices.map((d) => [d.id, d]));
+    this.svg.classList.toggle('mode-delete', tool.kind === 'delete');
+    this.svg.classList.toggle('mode-place', tool.kind === 'place');
+
+    let s = '';
+    for (const l of topo.links) {
+      const a = byId.get(l.a.device);
+      const b = byId.get(l.b.device);
+      if (!a || !b) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const t = Math.min(0.45, 48 / len);
+      const label = (d: DeviceConfig, port: number, tt: number) =>
+        view.showPorts
+          ? `<text class="port" x="${(a.x + dx * tt).toFixed(1)}" y="${(a.y + dy * tt).toFixed(1)}">${esc(d.ports[port]?.name ?? '')}</text>`
+          : '';
+      s += `<g class="link" data-link="${esc(l.id)}">
+        <line class="hit" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>
+        <line class="wire" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>
+        <circle class="led ${this.ledClass(a.id, l.a.port)}" cx="${(a.x + dx * t * 0.62).toFixed(1)}" cy="${(a.y + dy * t * 0.62).toFixed(1)}" r="3.5"><title>${esc(this.ledTitle(a.id, l.a.port))}</title></circle>
+        <circle class="led ${this.ledClass(b.id, l.b.port)}" cx="${(b.x - dx * t * 0.62).toFixed(1)}" cy="${(b.y - dy * t * 0.62).toFixed(1)}" r="3.5"><title>${esc(this.ledTitle(b.id, l.b.port))}</title></circle>
+        ${label(a, l.a.port, t)}${label(b, l.b.port, 1 - t)}
+      </g>`;
+    }
+    this.linkLayer.innerHTML = s;
+
+    let d = '';
+    for (const dev of topo.devices) {
+      const lines = view.showIps ? ipLines(dev) : [];
+      const sim = this.app.engine.device(dev.id);
+      if (sim instanceof SwitchDevice && sim.isRoot()) lines.unshift('★ Root-Bridge');
+      const title = [dev.name, ...dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}/${p.mask}`)].join('\n');
+      const source = tool.kind === 'pdu' && tool.from === dev.id;
+      const first = tool.kind === 'cable' && tool.first?.device === dev.id;
+      d += `<g class="dev${source || first ? ' active' : ''}" data-id="${esc(dev.id)}" transform="translate(${dev.x},${dev.y})">
+        <title>${esc(title)}</title>
+        <rect class="halo" x="-38" y="-32" width="76" height="${76 + lines.length * 13}" rx="8"/>
+        ${deviceIcon(dev.type)}
+        <text class="name" y="36">${esc(dev.name)}</text>
+        ${lines.map((l, i) => `<text class="ip" y="${50 + i * 13}">${esc(l)}</text>`).join('')}
+      </g>`;
+    }
+    this.devLayer.innerHTML = d;
+    this.renderOverlay();
+  }
+
+  /** LED-Farbe am Kabelende: Switch-Ports zeigen den STP-Zustand (wie in Packet Tracer). */
+  private ledClass(deviceId: string, port: number): string {
+    const sim = this.app.engine.device(deviceId);
+    if (!(sim instanceof SwitchDevice)) return 'fwd';
+    const st = sim.portState(port);
+    return st === 'forwarding' ? 'fwd' : st === 'learning' ? 'learn' : 'block';
+  }
+
+  private ledTitle(deviceId: string, port: number): string {
+    const sim = this.app.engine.device(deviceId);
+    const name = sim?.cfg.ports[port]?.name ?? '';
+    if (!(sim instanceof SwitchDevice)) return `${name}: aktiv`;
+    return `${name}: ${ROLE_LABELS[sim.portRole(port)]} – ${STATE_LABELS[sim.portState(port)]}`;
+  }
+
+  private renderOverlay(): void {
+    const t = this.app.tool;
+    let from: DeviceConfig | undefined;
+    if (t.kind === 'cable' && t.first) from = this.device(t.first.device);
+    if (t.kind === 'pdu' && t.from) from = this.device(t.from);
+    this.overlay.innerHTML = from
+      ? `<line class="rubber${t.kind === 'pdu' ? ' pdu' : ''}" x1="${from.x}" y1="${from.y}" x2="${this.mouse.x}" y2="${this.mouse.y}"/>`
+      : '';
+  }
+
+  renderPackets(items: { d: Delivery; p: number; raw?: number }[], waiting: WaitingPacket[] = []): void {
+    if (items.length === 0 && waiting.length === 0 && this.pulses.length === 0 && this.drops.length === 0 && this.pktEmpty) return;
+    this.pktEmpty = items.length === 0 && waiting.length === 0 && this.pulses.length === 0 && this.drops.length === 0;
+    let s = '';
+    // Wartende Pakete: in der Gerätemitte (dort, wo sie später losfliegen), leicht gestapelt, mit Sanduhr
+    const stack = new Map<string, number>();
+    for (const w of waiting) {
+      const dev = this.device(w.device);
+      if (!dev) continue;
+      const n = stack.get(w.device) ?? 0;
+      stack.set(w.device, n + 1);
+      const x = dev.x + n * 4;
+      const y = dev.y - n * 4;
+      s += `<g class="pkt waiting" data-wait="${esc(w.key)}" transform="translate(${x},${y})">
+        <title>${esc(`${summarize(w.frame)} – wartet auf ARP-Antwort für ${w.nextHop}`)}</title>
+        ${envelope(w.frame)}
+        <circle cx="12" cy="-8" r="7" class="wait-badge"/>
+        <text x="12" y="-4.5" class="wait-icon" text-anchor="middle">⏳</text>
+      </g>`;
+    }
+    // Bei einem Broadcast-Sturm nicht tausende Umschläge zeichnen
+    for (const { d, p, raw } of items.slice(0, 300)) {
+      const a = this.device(d.from.device);
+      const b = this.device(d.to.device);
+      if (!a || !b) continue;
+      const x = a.x + (b.x - a.x) * p;
+      const y = a.y + (b.y - a.y) * p;
+      // Neues Paket „ploppt“ aus dem Gerät: am Anfang klein, wächst schnell auf volle Größe
+      const t = raw ?? 1;
+      const scale = t < 0.15 ? 0.45 + (t / 0.15) * 0.55 : 1;
+      s += `<g class="pkt" data-pkt="${d.id}" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${scale.toFixed(3)})">
+        <title>${esc(summarize(d.frame))}</title>
+        ${envelope(d.frame)}
+      </g>`;
+    }
+    // Verworfene Pakete: durchgestrichen am Gerät (wie in Packet Tracer)
+    const now = performance.now();
+    this.drops = this.drops.filter((dr) => dr.sticky || now - dr.start < DROP_MS);
+    const dropStack = new Map<string, number>();
+    for (const dr of this.drops) {
+      const dev = this.device(dr.device);
+      if (!dev) continue;
+      const n = dropStack.get(dr.device) ?? 0;
+      dropStack.set(dr.device, n + 1);
+      const fade = dr.sticky ? 1 : Math.max(0, 1 - (now - dr.start) / DROP_MS);
+      s += `<g class="pkt dropped" data-drop="${dr.key}" opacity="${(0.9 * fade).toFixed(2)}" transform="translate(${dev.x + 18 + n * 5},${dev.y - 20 - n * 5}) scale(0.85)">
+        <title>${esc(`Verworfen bei ${dev.name}: ${dr.reason}\n${summarize(dr.frame)}`)}</title>
+        ${envelope(dr.frame)}
+        <path d="M-14 -10 L14 10 M-14 10 L14 -10" stroke="#d32f2f" stroke-width="3" stroke-linecap="round"/>
+      </g>`;
+    }
+    // Empfangs-Ringe
+    this.pulses = this.pulses.filter((pl) => now - pl.start < PULSE_MS);
+    for (const pl of this.pulses) {
+      const dev = this.device(pl.device);
+      if (!dev) continue;
+      const k = (now - pl.start) / PULSE_MS;
+      s += `<circle class="pulse" cx="${dev.x}" cy="${dev.y}" r="${(14 + k * 26).toFixed(1)}" stroke="${pl.color}" opacity="${(1 - k).toFixed(2)}"/>`;
+    }
+    this.pktLayer.innerHTML = s;
+  }
+
+  private pulses: { device: string; color: string; start: number }[] = [];
+  private drops: { key: string; device: string; frame: Frame; reason: string; start: number; sticky: boolean }[] = [];
+  private dropSeq = 0;
+
+  /** Paket wurde beim Empfänger verworfen: durchgestrichen am Gerät zeigen. sticky = bis zum nächsten Schritt stehen lassen. */
+  markDrop(device: string, frame: Frame, reason: string, sticky: boolean): void {
+    this.drops.push({ key: `d${++this.dropSeq}`, device, frame, reason, start: performance.now(), sticky });
+    if (this.drops.length > 60) this.drops.splice(0, this.drops.length - 60);
+    this.pktEmpty = false;
+  }
+
+  clearDrops(): void {
+    this.drops = [];
+  }
+
+  dropInfo(key: string): { device: string; frame: Frame; reason: string } | undefined {
+    return this.drops.find((d) => d.key === key);
+  }
+
+  /** Kurzer Ring am Gerät: Paket ist angekommen und wurde verarbeitet. */
+  pulse(device: string, frame: Frame): void {
+    if (this.pulses.some((p) => p.device === device && performance.now() - p.start < 50)) return;
+    this.pulses.push({ device, color: frameColor(frame), start: performance.now() });
+    this.pktEmpty = false;
+  }
+
+  hasPulses(): boolean {
+    return this.pulses.length > 0;
+  }
+
+  // ---------- Interaktion ----------
+
+  private onDown(e: PointerEvent): void {
+    this.closeMenu();
+    this.pointers.set(e.pointerId, this.screen(e));
+    if (this.pointers.size === 2) {
+      // Zwei Finger: Pinch-Zoom starten, laufende Aktionen abbrechen
+      this.drag = null;
+      this.pan = null;
+      const [a, b] = [...this.pointers.values()];
+      this.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      return;
+    }
+    const pt = this.point(e);
+    const target = e.target as Element;
+    // Mittlere Maustaste: in jedem Werkzeug verschieben
+    if (e.button === 1) {
+      e.preventDefault();
+      this.startPan(e);
+      return;
+    }
+    const dropEl = target.closest('[data-drop]');
+    if (dropEl) {
+      const info = this.dropInfo(dropEl.getAttribute('data-drop') ?? '');
+      if (info) this.app.showDropped(info, { x: e.clientX, y: e.clientY });
+      return;
+    }
+    const waitEl = target.closest('[data-wait]');
+    if (waitEl) {
+      this.app.selectWaiting(waitEl.getAttribute('data-wait') ?? '', { x: e.clientX, y: e.clientY });
+      return;
+    }
+    const pkt = target.closest('[data-pkt]');
+    if (pkt) {
+      this.app.selectPacket(Number(pkt.getAttribute('data-pkt')), { x: e.clientX, y: e.clientY });
+      return;
+    }
+    const devId = target.closest('[data-id]')?.getAttribute('data-id') ?? null;
+    const linkId = target.closest('[data-link]')?.getAttribute('data-link') ?? null;
+    const tool = this.app.tool;
+    switch (tool.kind) {
+      case 'place':
+        if (!devId) this.app.placeDevice(tool.type, pt.x, pt.y);
+        return;
+      case 'delete':
+        if (devId) this.app.deleteDevice(devId);
+        else if (linkId) this.app.deleteLink(linkId);
+        return;
+      case 'cable':
+        if (devId) this.cableClick(devId, e.clientX, e.clientY);
+        else if (tool.first) this.app.setTool({ kind: 'cable' });
+        return;
+      case 'pdu':
+        if (devId) this.app.pduClick(devId);
+        else if (tool.from) this.app.setTool({ kind: 'pdu' });
+        return;
+      case 'select': {
+        if (!devId) {
+          // Leere Fläche ziehen: Ansicht verschieben
+          this.startPan(e);
+          return;
+        }
+        const d = this.device(devId);
+        if (!d) return;
+        this.drag = { id: devId, dx: pt.x - d.x, dy: pt.y - d.y, sx: pt.x, sy: pt.y, moved: false };
+        this.svg.setPointerCapture(e.pointerId);
+      }
+    }
+  }
+
+  private startPan(e: PointerEvent): void {
+    const p = this.screen(e);
+    this.pan = { sx: p.x, sy: p.y, ox: this.zoom.x, oy: this.zoom.y };
+    this.svg.classList.add('panning');
+    this.svg.setPointerCapture(e.pointerId);
+  }
+
+  private onMove(e: PointerEvent): void {
+    if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, this.screen(e));
+    if (this.pointers.size === 2) {
+      const [a, b] = [...this.pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      if (this.pinchDist > 0 && dist > 0) this.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, dist / this.pinchDist);
+      this.pinchDist = dist;
+      return;
+    }
+    const pt = this.point(e);
+    this.mouse = pt;
+    if (this.pan) {
+      const p = this.screen(e);
+      this.zoom.x = this.pan.ox + (p.x - this.pan.sx);
+      this.zoom.y = this.pan.oy + (p.y - this.pan.sy);
+      this.applyZoom();
+    } else if (this.drag) {
+      const dr = this.drag;
+      if (!dr.moved && Math.hypot(pt.x - dr.sx, pt.y - dr.sy) > 4 / this.zoom.s) dr.moved = true;
+      if (dr.moved) {
+        const d = this.device(dr.id);
+        if (!d) return;
+        d.x = Math.round(pt.x - dr.dx);
+        d.y = Math.round(pt.y - dr.dy);
+        this.render();
+      }
+    } else if ((this.app.tool.kind === 'cable' && this.app.tool.first) || (this.app.tool.kind === 'pdu' && this.app.tool.from)) {
+      this.renderOverlay();
+    }
+  }
+
+  private onUp(e: PointerEvent): void {
+    this.pointers.delete(e.pointerId);
+    if (this.pointers.size < 2) this.pinchDist = 0;
+    if (this.pan) {
+      this.pan = null;
+      this.svg.classList.remove('panning');
+      this.saveZoom();
+      return;
+    }
+    const dr = this.drag;
+    if (!dr) return;
+    this.drag = null;
+    if (dr.moved) this.app.deviceMoved();
+    else this.app.dialog.open(dr.id);
+  }
+
+  private cableClick(id: string, clientX: number, clientY: number): void {
+    const dev = this.device(id);
+    if (!dev) return;
+    const free = freePorts(this.app.topo, dev);
+    if (free.length === 0) {
+      this.app.toast(`${dev.name}: Kein freier Port mehr.`);
+      return;
+    }
+    const choose = (port: number) => {
+      const tool = this.app.tool;
+      if (tool.kind !== 'cable') return;
+      if (!tool.first) {
+        this.app.setTool({ kind: 'cable', first: { device: id, port } });
+      } else {
+        const err = this.app.connectPorts(tool.first, { device: id, port });
+        if (err) this.app.toast(err);
+        this.app.setTool({ kind: 'cable' });
+      }
+    };
+    if (dev.ports.length === 1) choose(free[0]);
+    else this.showPortMenu(dev, free, clientX, clientY, choose);
+  }
+
+  private showPortMenu(dev: DeviceConfig, free: number[], clientX: number, clientY: number, choose: (port: number) => void): void {
+    this.closeMenu();
+    const r = this.wrap.getBoundingClientRect();
+    const menu = h(
+      'div',
+      { class: 'port-menu' },
+      h('div', { class: 'menu-title' }, `${dev.name}: Port wählen`),
+      ...dev.ports.map((p, i) => {
+        const used = !free.includes(i);
+        return h(
+          'button',
+          {
+            disabled: used,
+            onClick: () => {
+              this.closeMenu();
+              choose(i);
+            },
+          },
+          p.name + (used ? ' (belegt)' : ''),
+        );
+      }),
+    );
+    const height = 34 + dev.ports.length * 31;
+    menu.style.left = `${Math.max(4, Math.min(clientX - r.left + 10, r.width - 170))}px`;
+    menu.style.top = `${Math.max(4, Math.min(clientY - r.top + 10, r.height - height - 4))}px`;
+    this.wrap.append(menu);
+    this.menu = menu;
+  }
+
+  closeMenu(): void {
+    this.menu?.remove();
+    this.menu = null;
+  }
+}
+
+const PULSE_MS = 450;
+const DROP_MS = 1200;
+
+/** Umschlag: Anfragen in der Protokollfarbe, Antworten in der Antwortfarbe des Protokolls */
+export function envelope(frame: Frame): string {
+  return `<rect x="-12" y="-8" width="24" height="16" rx="2" fill="${frameColor(frame)}"/>
+    <path d="M-12 -8 L0 1 L12 -8" fill="none" stroke="#fff" stroke-width="1.5"/>`;
+}
+
+/** Beschriftungszeilen unter einem Gerät (IP-Adressen). */
+function ipLines(dev: DeviceConfig): string[] {
+  switch (dev.type) {
+    case 'switch':
+      return [];
+    case 'router':
+      return dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}`);
+    default: {
+      const p = dev.ports[0];
+      if (p?.ip) return [`${p.ip}/${maskBits(p.mask)}${p.ip.startsWith('169.254.') ? ' (APIPA)' : ''}`];
+      return [dev.dhcpClient ? 'DHCP …' : 'keine IP'];
+    }
+  }
+}
+
+function maskBits(mask: string): string {
+  return isValidMask(mask) ? String(prefixLength(mask)) : '?';
+}

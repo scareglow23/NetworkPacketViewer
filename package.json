@@ -1,0 +1,33 @@
+{
+  "name": "packetviewer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Leichtgewichtiger Netzwerk-Simulator für den Unterricht (ähnlich Packet Tracer)",
+  "license": "Unlicense",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/scareglow23/NetworkPacketViewer.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build:mcp": "esbuild mcp/server.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist-mcp/packetviewer-mcp.cjs",
+    "mcp": "node dist-mcp/packetviewer-mcp.cjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.5",
+    "vite-plugin-singlefile": "^2.3.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}

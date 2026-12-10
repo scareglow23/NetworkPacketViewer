@@ -1,0 +1,110 @@
+# NetworkPacketViewer
+
+Leichtgewichtiger Netzwerk-Simulator für den Unterricht, angelehnt an die Topologie- und Simulationsansicht von Packet Tracer.
+Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation und offline.
+
+**Schnellstart:** `npm install && npm run build`, danach `dist/index.html` per Doppelklick öffnen (Details unter „Entwicklung“).
+
+## Funktionen
+
+- **Geräte:** Router, Switch, PC, Notebook, Handy, Server, Internet-Wolke. Es gibt einen Kabeltyp.
+- **Editor:** Geräte platzieren, verschieben und löschen, Kabel mit Portauswahl ziehen. IP-Adressen und Port-Namen lassen sich ein- und ausblenden.
+- **Protokolle:** Ethernet, ARP, IPv4, ICMP, UDP, TCP (vereinfacht), DHCP, DNS (mit Weiterleitung) und HTTP.
+- **Router:** IP-Adresse pro Schnittstelle, Default-Route, statische Routen, NAT/PAT am WAN-Port und DHCP-Server.
+- **Server:** DHCP-, DNS- und Webserver lassen sich einzeln zuschalten.
+- **Endgeräte:** Eingabeaufforderung mit `ipconfig [/renew|/release]`, `ping [-n N]`, `tracert`, `nslookup`, `arp -a|-d` und `cls`, dazu ein Browser.
+- **Einfaches Paket:** Quelle und Ziel anklicken, dann wird ein einzelner Ping gesendet.
+- **Echtzeit- und Simulationsmodus:** Im Simulationsmodus lassen sich die Pakete abspielen, pausieren und in Einzelschritten (Leertaste) verfolgen. Dazu gibt es eine Ereignisliste mit Protokollfiltern und eine Paket-Detailansicht nach Schichten.
+- **Status-Reiter:** zeigt ARP-, MAC-, Routing- und NAT-Tabelle sowie die DHCP-Vergaben.
+- **Speichern und Laden:** als `.json`-Datei. Zusätzlich wird automatisch im Browser zwischengespeichert.
+
+## Aufgaben für den Unterricht
+
+- **Schüler:** öffnen eine Aufgabe (`.pva`) oder eine Beispielaufgabe (Knopf „Aufgabe“ oder Direktlink `index.html#beispiel=1`). Links stehen der Aufgabentext und eine Checkliste, die live prüft (Fortschritt in %, Hinweise bei Fehlern). „Ergebnis abgeben“ erzeugt eine `.pvr`-Datei, „Speichern“ sichert den Arbeitsstand.
+- **Lehrkräfte:**
+  1. „Aufgabe → Neue Aufgabe aus aktuellem Netz“ wählen, das Startnetz festlegen und die Lösung auf der Arbeitsfläche bauen.
+  2. Prüfregeln anlegen: „💡 Vorschläge“ erzeugt nur Regeln, die die Lösung erfüllt; mit „+ Regel“ kommen eigene dazu.
+  3. Optional Sperren setzen (schreibgeschützte Geräte, kein Hinzufügen oder Löschen) und ein Lehrer-Passwort vergeben.
+  4. „Für Schüler exportieren“ erzeugt die `.pva` ohne Lösung. „Speichern“ im Editor sichert den Entwurf *mit* Lösung, diese Datei nicht weitergeben.
+  5. Abgaben (`.pvr`) einfach öffnen: Das Tool prüft die Prüfsumme und bewertet das abgegebene Netz neu.
+- **Prüfregeln:**
+  - Funktionstests: Ping (auch „darf NICHT erreichen“), DHCP, DNS und HTTP. Sie laufen in einer unsichtbaren Kopie des Netzes, deshalb zählt jede funktionierende Lösung.
+  - Konfigurationswerte, Mindestanzahl von Geräten und Kabelverbindungen.
+- **Hinweis:** Aufgaben- und Abgabedateien sind nur verschleiert, nicht verschlüsselt. Für den Unterricht reicht das, sicher vor gezieltem Auslesen sind sie nicht.
+
+## Spanning Tree, DHCP-Relay, APIPA
+
+- **Spanning Tree (802.1D, vereinfacht):** Switches wählen die Root-Bridge (kleinste Priorität/MAC) und blockieren redundante Ports.
+  - LEDs am Kabel: grün = Forwarding, gelb = Learning, orange = Blocking. BPDUs erscheinen als eigenes Protokoll „STP“.
+  - Einstellungen am Switch (Konfiguration): STP an/aus und Priorität. Rollen und Zustände zeigt der Reiter „Status“.
+  - Ohne STP entsteht bei Schleifen ein Broadcast-Sturm, mit Warnung.
+- **DHCP-Relay** (`ip helper-address`): Router → Konfiguration → „DHCP-Relay“ an der Schnittstelle zum Client-Netz einschalten und die Server-IP eintragen. Standardmäßig ist es aus.
+- **APIPA:** Ohne DHCP-Server vergibt sich ein Client 169.254.x.y/16.
+- **DHCP-Konflikte:** Clients prüfen ihre Adresse per ARP-Probe und senden bei einem Konflikt DHCPDECLINE.
+
+## KI-Schnittstelle (MCP)
+
+Mit dem MCP-Server kann eine KI (z. B. Claude) Netze und Aufgaben bauen, sie in der echten Simulation testen und als Datei speichern.
+
+```sh
+npm run build:mcp          # erzeugt dist-mcp/packetviewer-mcp.cjs (eine Datei, braucht nur Node.js)
+```
+
+In Claude Code registrieren (Ausgabeordner für die Dateien per Umgebungsvariable):
+
+```sh
+claude mcp add packetviewer -e PACKETVIEWER_DIR=C:/test/Projekte/PacketViewer/beispiele -- node C:/test/Projekte/PacketViewer/dist-mcp/packetviewer-mcp.cjs
+```
+
+Für Claude Desktop in `claude_desktop_config.json`:
+
+```json
+{ "mcpServers": { "packetviewer": {
+    "command": "node",
+    "args": ["C:/test/Projekte/PacketViewer/dist-mcp/packetviewer-mcp.cjs"],
+    "env": { "PACKETVIEWER_DIR": "C:/test/Projekte/PacketViewer/beispiele" } } } }
+```
+
+| Werkzeug | Zweck |
+|---|---|
+| `packetviewer_format` | beschreibt das vereinfachte Netz-Format und alle Prüfregeln (zuerst aufrufen) |
+| `packetviewer_build_network` | Netz aus dem Format bauen und als `.json` speichern |
+| `packetviewer_simulate` | Befehle ausführen: ping, tracert, nslookup, ipconfig /renew, browse, `status` (ARP/MAC/Routing/NAT/STP) |
+| `packetviewer_create_task` | Aufgabe (`.pva`) mit Startnetz, Lösung, Regeln, Sperren; prüft selbst, dass die Lösung alle Regeln erfüllt |
+| `packetviewer_check` | Aufgabe oder Abgabe bewerten |
+| `packetviewer_read` | vorhandene Datei im vereinfachten Format lesen (zum Weiterbearbeiten) |
+| `packetviewer_examples` | eingebaute Beispielaufgaben als Vorlage |
+
+Beispiel-Auftrag an die KI: *„Erstelle mit PacketViewer eine Aufgabe für die 10. Klasse: zwei Netze, ein Router, der DHCP-Server steht im anderen Netz, die Schüler sollen das DHCP-Relay einschalten. Speichere sie als relay.pva.“*
+
+## Entwicklung
+
+Zum Bauen wird Node.js (LTS) gebraucht. Die Nutzer selbst brauchen es nicht.
+
+```sh
+npm install
+npm run dev        # Entwicklungsserver, http://localhost:5173
+npm test           # Simulations-Tests (Vitest)
+npm run typecheck  # TypeScript prüfen
+npm run build      # erzeugt dist/index.html (eine einzige Datei, läuft offline per Doppelklick)
+```
+
+## Aufbau
+
+```
+src/net/      Adressen und Paketformate
+src/model/    Topologie, Speichern/Laden, Beispielnetz
+src/sim/      Engine (diskrete Ereignisse) und Geräte: switch, host, server, router, internet
+src/ui/       Oberfläche: Arbeitsfläche (SVG), Werkzeugleiste, Simulationsleiste, Gerätedialog, Terminal
+tests/        Szenario-Tests
+```
+
+## Ideen für später
+
+- OSI-Modell-Ansicht: welche Schicht auf welchem Gerät verarbeitet wird (eingehend/ausgehend), wie in Packet Tracer
+- VLANs, WLAN, weitere Routertypen
+
+## Lizenz
+
+Dieses Projekt ist **gemeinfrei** (Public Domain) unter [The Unlicense](LICENSE).
+Du darfst es ohne jede Bedingung nutzen, verändern, weitergeben und verkaufen – auch ohne Namensnennung.

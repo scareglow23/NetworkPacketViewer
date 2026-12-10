@@ -1,0 +1,57 @@
+// Einfaches modales Fenster (für Regel-Editor, Vorschläge, Abgabe-Prüfung).
+import { h } from './dom';
+
+export interface ModalButton {
+  label: string;
+  primary?: boolean;
+  /** Rückgabe false = Fenster bleibt offen */
+  onClick?: () => boolean | void;
+}
+
+export function openModal(title: string, content: HTMLElement | HTMLElement[], buttons: ModalButton[], wide = false): { close: () => void; body: HTMLElement } {
+  const body = h('div', { class: 'dlg-body' });
+  body.append(...(Array.isArray(content) ? content : [content]));
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey, true);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+    }
+  };
+  const foot = h(
+    'div',
+    { class: 'dlg-foot' },
+    ...buttons.map((b) =>
+      h(
+        'button',
+        {
+          class: b.primary ? 'primary' : '',
+          onClick: () => {
+            if (b.onClick?.() !== false) close();
+          },
+        },
+        b.label,
+      ),
+    ),
+  );
+  const overlay = h(
+    'div',
+    { class: 'overlay modal' },
+    h(
+      'div',
+      { class: 'dialog' + (wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'dlg-head' }, h('h2', {}, title), h('button', { class: 'icon-btn', title: 'Schließen', onClick: close }, '✕')),
+      body,
+      foot,
+    ),
+  );
+  overlay.addEventListener('pointerdown', (e) => {
+    if (e.target === overlay) close();
+  });
+  document.addEventListener('keydown', onKey, true);
+  document.body.append(overlay);
+  return { close, body };
+}

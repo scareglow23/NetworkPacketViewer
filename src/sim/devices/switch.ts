@@ -1,0 +1,265 @@
+// Layer-2-Switch: MAC-Lernen, gezieltes Weiterleiten/Fluten und Spanning Tree (IEEE 802.1D, vereinfacht).
+import { SimDevice, type StatusTable } from '../device';
+import { STP_MAC, shortBridge, type BpduPacket, type Frame } from '../../net/packets';
+import { BROADCAST_MAC } from '../../net/addr';
+
+/** Pfadkosten pro Link (FastEthernet = 19 nach 802.1D) */
+export const STP_PORT_COST = 19;
+/** Zeit in Simulationsschritten, die ein Port in "Learning" bleibt, bevor er weiterleitet */
+export const FORWARD_DELAY = 10;
+export const DEFAULT_PRIORITY = 32768;
+
+export type PortRole = 'root' | 'designated' | 'alternate' | 'edge' | 'disabled';
+export type PortState = 'blocking' | 'learning' | 'forwarding';
+
+export const ROLE_LABELS: Record<PortRole, string> = {
+  root: 'Root-Port',
+  designated: 'Designated',
+  alternate: 'Alternate (blockiert)',
+  edge: 'Edge (Endgerät)',
+  disabled: 'nicht verbunden',
+};
+
+export const STATE_LABELS: Record<PortState, string> = {
+  blocking: 'Blocking',
+  learning: 'Learning',
+  forwarding: 'Forwarding',
+};
+
+interface Vector {
+  root: string;
+  cost: number;
+  bridge: string;
+  port: number;
+}
+
+interface PortStp {
+  role: PortRole;
+  state: PortState;
+  received: Vector | null;
+  timer: number | null;
+}
+
+/** Vergleich von BPDU-Vektoren: kleiner = besser (Root-ID, Kosten, Bridge-ID, Port) */
+function cmp(a: Vector, b: Vector): number {
+  if (a.root !== b.root) return a.root < b.root ? -1 : 1;
+  if (a.cost !== b.cost) return a.cost - b.cost;
+  if (a.bridge !== b.bridge) return a.bridge < b.bridge ? -1 : 1;
+  return a.port - b.port;
+}
+
+export class SwitchDevice extends SimDevice {
+  readonly macTable = new Map<string, number>();
+  private stp: PortStp[] = [];
+  rootId = '';
+  rootCost = 0;
+  rootPort: number | null = null;
+
+  get stpEnabled(): boolean {
+    return this.cfg.stp !== false;
+  }
+
+  /** Bridge-ID = Priorität (5-stellig) + "." + MAC – lexikografisch vergleichbar */
+  bridgeId(): string {
+    const prio = this.cfg.stpPriority ?? DEFAULT_PRIORITY;
+    return `${String(prio).padStart(5, '0')}.${this.cfg.ports[0]?.mac ?? ''}`;
+  }
+
+  isRoot(): boolean {
+    return this.stpEnabled && this.rootId === this.bridgeId() && this.stp.some((p) => p.role === 'designated');
+  }
+
+  portState(i: number): PortState {
+    if (!this.stpEnabled) return 'forwarding';
+    return this.stp[i]?.state ?? 'forwarding';
+  }
+
+  portRole(i: number): PortRole {
+    return this.stp[i]?.role ?? 'disabled';
+  }
+
+  private peerType(i: number): string | null {
+    const peer = this.engine.peerOf(this.cfg.id, i);
+    if (!peer) return null;
+    return this.engine.topo.devices.find((d) => d.id === peer.device)?.type ?? null;
+  }
+
+  private isSwitchLink(i: number): boolean {
+    return this.peerType(i) === 'switch';
+  }
+
+  // ---------- STP ----------
+
+  /** Startet STP neu (nach jeder Änderung an Kabeln, Geräten oder STP-Einstellungen). */
+  stpRestart(): void {
+    for (const p of this.stp) if (p.timer !== null) this.engine.clearTimer(p.timer);
+    this.stp = this.cfg.ports.map(() => ({ role: 'disabled' as PortRole, state: 'blocking' as PortState, received: null, timer: null }));
+    this.macTable.clear();
+    this.rootId = '';
+    this.recompute(true);
+  }
+
+  private setRole(i: number, role: PortRole): void {
+    const p = this.stp[i];
+    p.role = role;
+    if (p.timer !== null) {
+      this.engine.clearTimer(p.timer);
+      p.timer = null;
+    }
+    if (role === 'alternate' || role === 'disabled') {
+      p.state = 'blocking';
+    } else if (role === 'edge' || !this.stpEnabled) {
+      p.state = 'forwarding';
+    } else if (p.state !== 'forwarding') {
+      // Root-/Designated-Port: erst nach dem Forward-Delay weiterleiten (Schleifen vermeiden)
+      p.state = 'learning';
+      p.timer = this.engine.setTimer(FORWARD_DELAY, () => {
+        p.timer = null;
+        if (p.role === 'root' || p.role === 'designated') {
+          p.state = 'forwarding';
+          this.engine.changed();
+        }
+      });
+    }
+  }
+
+  private recompute(force = false): void {
+    const myId = this.bridgeId();
+    let best: { v: Vector; port: number } | null = null;
+    for (let i = 0; i < this.stp.length; i++) {
+      const r = this.stp[i].received;
+      if (!r || !this.isSwitchLink(i)) continue;
+      const v: Vector = { ...r, cost: r.cost + STP_PORT_COST };
+      if (!best || cmp(v, best.v) < 0) best = { v, port: i };
+    }
+    const amRoot = !this.stpEnabled || !best || myId < best.v.root;
+    const rootId = amRoot || !best ? myId : best.v.root;
+    const rootCost = amRoot || !best ? 0 : best.v.cost;
+    const rootPort = amRoot || !best ? null : best.port;
+    let changed = force || rootId !== this.rootId || rootCost !== this.rootCost || rootPort !== this.rootPort;
+    this.rootId = rootId;
+    this.rootCost = rootCost;
+    this.rootPort = rootPort;
+
+    const sendOn: number[] = [];
+    for (let i = 0; i < this.stp.length; i++) {
+      const p = this.stp[i];
+      let role: PortRole;
+      if (!this.engine.peerOf(this.cfg.id, i)) role = 'disabled';
+      else if (!this.stpEnabled || !this.isSwitchLink(i)) role = 'edge';
+      else if (i === rootPort) role = 'root';
+      else {
+        const mine: Vector = { root: rootId, cost: rootCost, bridge: myId, port: i };
+        role = !p.received || cmp(mine, p.received) < 0 ? 'designated' : 'alternate';
+      }
+      if (role !== p.role) {
+        changed = true;
+        this.setRole(i, role);
+      }
+      if (role === 'designated' && this.stpEnabled && this.isSwitchLink(i)) sendOn.push(i);
+    }
+    if (changed) {
+      this.macTable.clear(); // Topologie-Änderung: gelernte MACs können falsch sein
+      for (const i of sendOn) this.sendBpdu(i);
+    }
+  }
+
+  private sendBpdu(i: number): void {
+    const p = this.cfg.ports[i];
+    const bpdu: BpduPacket = { kind: 'BPDU', root: this.rootId, cost: this.rootCost, bridge: this.bridgeId(), port: i, portName: p.name };
+    this.send(i, { src: p.mac, dst: STP_MAC, payload: bpdu });
+  }
+
+  private onBpdu(b: BpduPacket, port: number): void {
+    const p = this.stp[port];
+    if (!p) return;
+    const v: Vector = { root: b.root, cost: b.cost, bridge: b.bridge, port: b.port };
+    const changed = !p.received || cmp(v, p.received) !== 0;
+    p.received = v;
+    if (changed) this.recompute();
+    // Ist unser Angebot für dieses Segment besser, antwortet der Designated-Port mit einer eigenen BPDU
+    const mine: Vector = { root: this.rootId, cost: this.rootCost, bridge: this.bridgeId(), port };
+    if (this.stp[port].role === 'designated' && cmp(mine, v) < 0) this.sendBpdu(port);
+  }
+
+  // ---------- Weiterleitung ----------
+
+  receive(frame: Frame, port: number): void {
+    if (this.stp.length !== this.cfg.ports.length) this.stpRestart();
+    if (this.stpEnabled && frame.payload.kind === 'BPDU') {
+      this.onBpdu(frame.payload, port);
+      return;
+    }
+    const state = this.portState(port);
+    if (state === 'blocking') {
+      this.drop(`Port ${this.cfg.ports[port]?.name} ist durch STP blockiert`);
+      return;
+    }
+    this.detectFlapping(frame.src, port);
+    this.macTable.set(frame.src, port);
+    if (state === 'learning') {
+      this.drop(`Port ${this.cfg.ports[port]?.name} ist noch in STP-Learning (lernt nur MAC-Adressen)`);
+      return;
+    }
+    const out = frame.dst === BROADCAST_MAC || frame.dst === STP_MAC ? undefined : this.macTable.get(frame.dst);
+    if (out === undefined) {
+      for (let i = 0; i < this.cfg.ports.length; i++) if (i !== port && this.portState(i) === 'forwarding') this.send(i, frame);
+    } else if (out !== port && this.portState(out) === 'forwarding') {
+      this.send(out, frame);
+    }
+  }
+
+  private flaps = new Map<string, number>();
+  private flapNotedAt = -1000;
+
+  /** Schleifen-Erkennung: Dieselbe Absender-MAC taucht ständig an wechselnden Ports auf (MAC-Flapping). */
+  private detectFlapping(mac: string, port: number): void {
+    const prev = this.macTable.get(mac);
+    if (prev === undefined || prev === port) return;
+    const n = (this.flaps.get(mac) ?? 0) + 1;
+    this.flaps.set(mac, n);
+    if (n >= 4 && this.engine.time - this.flapNotedAt > 50) {
+      this.flapNotedAt = this.engine.time;
+      this.alert(
+        `Schleife erkannt (Broadcast-Sturm): MAC ${mac} wechselt ständig zwischen ${this.cfg.ports[prev]?.name} und ${this.cfg.ports[port]?.name}. ` +
+          (this.stpEnabled ? 'Frames kreisen im Netz.' : 'Spanning Tree ist aus – STP aktivieren!'),
+      );
+    }
+  }
+
+  reset(): void {
+    this.flaps.clear();
+    this.stpRestart();
+  }
+
+  status(): StatusTable[] {
+    const tables: StatusTable[] = [];
+    if (this.stpEnabled) {
+      tables.push({
+        title: 'Spanning Tree (STP)',
+        head: ['Eigenschaft', 'Wert'],
+        rows: [
+          ['Bridge-ID (Priorität/MAC)', shortBridge(this.bridgeId())],
+          ['Root-Bridge', this.rootId === this.bridgeId() ? `${shortBridge(this.rootId)} (dieser Switch)` : shortBridge(this.rootId)],
+          ['Kosten zur Root', String(this.rootCost)],
+          ['Root-Port', this.rootPort !== null ? this.cfg.ports[this.rootPort].name : '–'],
+        ],
+      });
+      tables.push({
+        title: 'STP-Ports',
+        head: ['Port', 'Rolle', 'Zustand'],
+        rows: this.cfg.ports
+          .map((p, i): string[] | null => (this.portRole(i) === 'disabled' ? null : [p.name, ROLE_LABELS[this.portRole(i)], STATE_LABELS[this.portState(i)]]))
+          .filter((r): r is string[] => r !== null),
+      });
+    } else {
+      tables.push({ title: 'Spanning Tree (STP)', head: ['Hinweis'], rows: [['STP ist ausgeschaltet – Schleifen führen zu einem Broadcast-Sturm!']] });
+    }
+    tables.push({
+      title: 'MAC-Adresstabelle',
+      head: ['MAC-Adresse', 'Port'],
+      rows: [...this.macTable].map(([mac, p]) => [mac, this.cfg.ports[p]?.name ?? '?']),
+    });
+    return tables;
+  }
+}

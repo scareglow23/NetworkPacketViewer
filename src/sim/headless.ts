@@ -1,0 +1,112 @@
+// Simulation ohne Oberfläche: Befehle auf Geräten ausführen und Ausgaben sammeln (für MCP und Tests).
+import { Engine } from './engine';
+import { HostDevice } from './devices/host';
+import type { Topology } from '../model/topology';
+
+export interface CommandSpec {
+  device: string;
+  command: string;
+}
+
+export interface CommandResult {
+  device: string;
+  command: string;
+  output: string[];
+}
+
+export interface HeadlessResult {
+  results: CommandResult[];
+  events: string[];
+}
+
+/**
+ * Führt Befehle nacheinander in einer Kopie des Netzes aus.
+ * Unterstützt: ipconfig, ipconfig /renew, ping [-n N] <ziel>, tracert <ziel>, nslookup <name>, arp -a, browse <url>.
+ */
+export function runCommands(topo: Topology, commands: CommandSpec[], opts: { maxEvents?: number } = {}): HeadlessResult {
+  const engine = new Engine(structuredClone(topo));
+  const t = engine.topo;
+  // DHCP-Clients holen sich zuerst ihre Adressen (wie beim Öffnen im Tool)
+  for (const dev of engine.devices.values()) {
+    if (dev instanceof HostDevice && dev.cfg.dhcpClient && !dev.hasIp() && engine.peerOf(dev.cfg.id, 0)) dev.renew(() => {}, () => {});
+  }
+  engine.runUntilIdle();
+  const startLog = engine.log.length;
+
+  const results: CommandResult[] = commands.map(({ device, command }) => {
+    const output: string[] = [];
+    const print = (l: string) => output.push(l);
+    const done = () => {};
+    const cfg = t.devices.find((d) => d.name.toLowerCase() === device.trim().toLowerCase() || d.id === device);
+    const dev = cfg ? engine.device(cfg.id) : undefined;
+    // "status" auf jedem Gerät: Tabellen wie im Reiter „Status“ (ARP, MAC, Routing, NAT, STP …)
+    if (dev && command.trim().toLowerCase() === 'status') {
+      engine.runUntilIdle();
+      for (const tbl of dev.status()) {
+        output.push(`[${tbl.title}]`);
+        output.push(`  ${tbl.head.join(' | ')}`);
+        if (!tbl.rows.length) output.push('  (leer)');
+        for (const r of tbl.rows) output.push(`  ${r.join(' | ')}`);
+      }
+      return { device: cfg?.name ?? device, command, output };
+    }
+    if (!(dev instanceof HostDevice)) {
+      output.push(cfg ? `${cfg.name} ist kein Endgerät – hier gibt es nur „status“. Andere Befehle laufen auf PC, Notebook, Handy, Server.` : `Gerät „${device}“ nicht gefunden.`);
+      return { device, command, output };
+    }
+    const [cmdRaw = '', ...args] = command.trim().split(/\s+/);
+    const cmd = cmdRaw.toLowerCase();
+    switch (cmd) {
+      case 'ipconfig':
+        if ((args[0] ?? '').toLowerCase() === '/renew') dev.renew(print, done);
+        else dev.ipconfigLines().forEach(print);
+        break;
+      case 'ping': {
+        let count = 4;
+        const n = args.findIndex((a) => a.toLowerCase() === '-n');
+        if (n >= 0) {
+          count = Math.max(1, Math.min(20, parseInt(args[n + 1] ?? '', 10) || 4));
+          args.splice(n, 2);
+        }
+        if (args[0]) dev.ping(args[0], print, done, count);
+        else print('Syntax: ping [-n N] <ziel>');
+        break;
+      }
+      case 'tracert':
+      case 'traceroute':
+        if (args[0]) dev.tracert(args[0], print, done);
+        else print('Syntax: tracert <ziel>');
+        break;
+      case 'nslookup':
+        if (args[0]) dev.nslookup(args[0], print, done);
+        else print('Syntax: nslookup <name>');
+        break;
+      case 'arp':
+        engine.runUntilIdle();
+        if (!dev.arp.size) print('Keine ARP-Einträge.');
+        for (const [ip, e] of dev.arp) print(`${ip.padEnd(18)} ${e.mac}`);
+        break;
+      case 'browse':
+      case 'http':
+      case 'browser':
+        dev.browse(args.join(' '), (r) => {
+          if (r.body !== undefined) {
+            print(`HTTP ${r.status} von ${r.ip}`);
+            const text = r.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+            print(text.length > 300 ? text.slice(0, 300) + ' …' : text);
+          } else {
+            print(`Fehler: ${r.error}`);
+          }
+        });
+        break;
+      default:
+        print(`Unbekannter Befehl „${cmdRaw}“. Erlaubt: ipconfig, ipconfig /renew, ping, tracert, nslookup, arp -a, browse <url>.`);
+    }
+    engine.runUntilIdle();
+    return { device: cfg?.name ?? device, command, output };
+  });
+
+  const max = opts.maxEvents ?? 150;
+  const events = engine.log.slice(startLog).map((e) => `${String(e.time).padStart(4)}  ${e.from ? `${e.from} → ${e.at}` : e.at}: ${e.info}`);
+  return { results, events: events.length > max ? [...events.slice(0, max), `… (${events.length - max} weitere Ereignisse)`] : events };
+}

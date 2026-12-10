@@ -1,0 +1,544 @@
+﻿// Endgerät (PC, Notebook, Handy): Ping, Tracert, DHCP-Client, DNS-Resolver, Browser (HTTP über TCP).
+import { L3Device } from '../l3';
+import type { StatusTable } from '../device';
+import type { ArpPacket, DhcpMessage, HttpMessage, IcmpMessage, Ipv4Packet, TcpFlag, TcpSegment, UdpDatagram } from '../../net/packets';
+import { BROADCAST_IP, BROADCAST_MAC, ZERO_MAC, isValidIp } from '../../net/addr';
+
+export type Print = (line: string) => void;
+
+export const PING_TIMEOUT = 40;
+export const DNS_TIMEOUT = 40;
+export const DHCP_TIMEOUT = 60;
+export const HTTP_TIMEOUT = 80;
+export const TRACERT_MAX_HOPS = 15;
+export const APIPA_MASK = '255.255.0.0';
+
+export function isApipa(ip: string): boolean {
+  return ip.startsWith('169.254.');
+}
+
+/** Stabile APIPA-Adresse aus der MAC (169.254.1.1 – 169.254.254.254). */
+export function apipaAddress(mac: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < mac.length; i++) h = Math.imul(h ^ mac.charCodeAt(i), 0x01000193) >>> 0;
+  return `169.254.${1 + (h % 254)}.${1 + ((h >>> 8) % 254)}`;
+}
+
+export interface BrowseResult {
+  ok: boolean;
+  status?: number;
+  body?: string;
+  error?: string;
+  ip?: string;
+}
+
+type EchoResult =
+  | { kind: 'reply' | 'ttl' | 'unreachable'; from: string; ttl: number; time: number }
+  | { kind: 'timeout' }
+  | { kind: 'noroute' };
+
+interface TcpConn {
+  remoteIp: string;
+  remotePort: number;
+  host: string;
+  path: string;
+  state: 'syn-sent' | 'established';
+  timer: number;
+  finish: (r: BrowseResult) => void;
+}
+
+interface DhcpState {
+  xid: number;
+  state: 'discover' | 'request' | 'probe';
+  timer: number;
+  print: Print;
+  done: () => void;
+  attempt: number;
+  /** Bestätigtes Angebot, das gerade per ARP-Probe geprüft wird */
+  offer?: DhcpMessage;
+}
+
+/** Wartezeit auf eine Antwort auf die ARP-Probe (RFC 5227), bevor die Adresse übernommen wird */
+export const ARP_PROBE_WAIT = 12;
+const DHCP_MAX_ATTEMPTS = 4;
+
+export class HostDevice extends L3Device {
+  private icmpWaiters = new Map<string, (pkt: Ipv4Packet, msg: IcmpMessage) => void>();
+  private dnsWaiters = new Map<number, (ip: string | null) => void>();
+  private tcpConns = new Map<number, TcpConn>();
+  private dhcp: DhcpState | null = null;
+  private nextId = 1;
+
+  get ip(): string {
+    return this.cfg.ports[0]?.ip ?? '';
+  }
+
+  hasIp(): boolean {
+    return this.portConfigured(0);
+  }
+
+  get dhcpRunning(): boolean {
+    return this.dhcp !== null;
+  }
+
+  reset(): void {
+    super.reset();
+    this.icmpWaiters.clear();
+    this.dnsWaiters.clear();
+    this.tcpConns.clear();
+    this.dhcp = null;
+  }
+
+  ipconfigLines(): string[] {
+    const p = this.cfg.ports[0];
+    return [
+      `Ethernet-Adapter ${p.name}:`,
+      '',
+      `   Konfiguration . . . . . . : ${this.cfg.dhcpClient ? (isApipa(p.ip) ? 'DHCP (kein Server – APIPA)' : 'DHCP') : 'statisch'}`,
+      `   Physische Adresse . . . . : ${p.mac}`,
+      isApipa(p.ip)
+        ? `   Autokonfiguration IPv4  . : ${p.ip} (APIPA)`
+        : `   IPv4-Adresse  . . . . . . : ${p.ip || '(keine)'}`,
+      `   Subnetzmaske  . . . . . . : ${p.ip ? p.mask : '(keine)'}`,
+      `   Standardgateway . . . . . : ${this.cfg.gateway || '(keines)'}`,
+      `   DNS-Server  . . . . . . . : ${this.cfg.dns || '(keiner)'}`,
+    ];
+  }
+
+  // ---------- ICMP: ping / tracert ----------
+
+  private echo(dst: string, id: number, seq: number, ttl: number, cb: (r: EchoResult) => void): void {
+    const key = `${id}:${seq}`;
+    const t0 = this.engine.time;
+    let finished = false;
+    let timer = 0;
+    const finish = (r: EchoResult) => {
+      if (finished) return;
+      finished = true;
+      this.icmpWaiters.delete(key);
+      this.engine.clearTimer(timer);
+      cb(r);
+    };
+    timer = this.engine.setTimer(PING_TIMEOUT, () => finish({ kind: 'timeout' }));
+    this.icmpWaiters.set(key, (pkt, msg) =>
+      finish({
+        kind: msg.type === 'echo-reply' ? 'reply' : msg.type === 'time-exceeded' ? 'ttl' : 'unreachable',
+        from: pkt.src,
+        ttl: pkt.ttl,
+        time: this.engine.time - t0,
+      }),
+    );
+    const ok = this.sendIp({
+      kind: 'IPv4',
+      src: this.ip,
+      dst,
+      ttl,
+      payload: { kind: 'ICMP', type: 'echo-request', id, seq },
+    });
+    if (!ok) finish({ kind: 'noroute' });
+  }
+
+  ping(target: string, print: Print, done: () => void, count = 4): void {
+    if (!this.hasIp()) {
+      print('Fehler: Keine gültige IP-Adresse konfiguriert.');
+      done();
+      return;
+    }
+    this.resolve(target, (ip) => {
+      if (!ip) {
+        print(`Ping-Anforderung konnte Host "${target}" nicht finden.`);
+        done();
+        return;
+      }
+      print(`Ping wird ausgeführt für ${ip !== target ? `${target} [${ip}]` : ip} mit 32 Bytes Daten:`);
+      const id = this.nextId++;
+      let seq = 0;
+      let received = 0;
+      const next = () => {
+        if (seq < count) {
+          this.engine.setTimer(1, sendOne);
+        } else {
+          const lost = count - received;
+          print('');
+          print(`Ping-Statistik für ${ip}:`);
+          print(`    Pakete: Gesendet = ${count}, Empfangen = ${received}, Verloren = ${lost} (${Math.round((lost / count) * 100)}% Verlust)`);
+          done();
+        }
+      };
+      const sendOne = () => {
+        seq++;
+        this.echo(ip, id, seq, 128, (r) => {
+          if (r.kind === 'reply') {
+            received++;
+            print(`Antwort von ${r.from}: Bytes=32 Zeit=${r.time}ms TTL=${r.ttl}`);
+          } else if (r.kind === 'unreachable') {
+            print(`Antwort von ${r.from}: Zielnetz nicht erreichbar.`);
+          } else if (r.kind === 'ttl') {
+            print(`Antwort von ${r.from}: TTL beim Transport abgelaufen.`);
+          } else if (r.kind === 'noroute') {
+            print('Allgemeiner Fehler: Keine Route zum Ziel (Gateway prüfen).');
+          } else {
+            print('Zeitüberschreitung der Anforderung.');
+          }
+          next();
+        });
+      };
+      sendOne();
+    });
+  }
+
+  tracert(target: string, print: Print, done: () => void): void {
+    if (!this.hasIp()) {
+      print('Fehler: Keine gültige IP-Adresse konfiguriert.');
+      done();
+      return;
+    }
+    this.resolve(target, (ip) => {
+      if (!ip) {
+        print(`Zielsystem "${target}" konnte nicht aufgelöst werden.`);
+        done();
+        return;
+      }
+      print(`Routenverfolgung zu ${ip} über maximal ${TRACERT_MAX_HOPS} Hops:`);
+      print('');
+      const id = this.nextId++;
+      let hop = 0;
+      const step = () => {
+        hop++;
+        this.echo(ip, id, hop, hop, (r) => {
+          const n = String(hop).padStart(3);
+          if (r.kind === 'noroute') {
+            print('Allgemeiner Fehler: Keine Route zum Ziel.');
+            done();
+            return;
+          }
+          if (r.kind === 'timeout') print(`${n}     *      Zeitüberschreitung der Anforderung.`);
+          else print(`${n}  ${String(r.time).padStart(3)} ms   ${r.from}${r.kind === 'unreachable' ? '  (Ziel nicht erreichbar)' : ''}`);
+          if (r.kind === 'reply' || r.kind === 'unreachable' || hop >= TRACERT_MAX_HOPS) {
+            print('');
+            print('Ablaufverfolgung beendet.');
+            done();
+          } else {
+            this.engine.setTimer(1, step);
+          }
+        });
+      };
+      step();
+    });
+  }
+
+  protected onIcmp(pkt: Ipv4Packet, msg: IcmpMessage): void {
+    const key =
+      msg.type === 'echo-reply' ? `${msg.id}:${msg.seq}` : msg.original ? `${msg.original.id}:${msg.original.seq}` : '';
+    this.icmpWaiters.get(key)?.(pkt, msg);
+  }
+
+  // ---------- DNS ----------
+
+  resolve(name: string, cb: (ip: string | null) => void): void {
+    const n = name.trim();
+    if (isValidIp(n)) {
+      cb(n);
+      return;
+    }
+    const dns = this.cfg.dns;
+    if (!isValidIp(dns) || !this.hasIp()) {
+      cb(null);
+      return;
+    }
+    const id = this.nextId++;
+    let finished = false;
+    let timer = 0;
+    const finish = (ip: string | null) => {
+      if (finished) return;
+      finished = true;
+      this.dnsWaiters.delete(id);
+      this.engine.clearTimer(timer);
+      cb(ip);
+    };
+    timer = this.engine.setTimer(DNS_TIMEOUT, () => finish(null));
+    this.dnsWaiters.set(id, finish);
+    const ok = this.sendIp({
+      kind: 'IPv4',
+      src: this.ip,
+      dst: dns,
+      ttl: 128,
+      payload: { kind: 'UDP', srcPort: this.nextEphemeral(), dstPort: 53, payload: { kind: 'DNS', id, name: n, response: false } },
+    });
+    if (!ok) finish(null);
+  }
+
+  nslookup(name: string, print: Print, done: () => void): void {
+    if (!isValidIp(this.cfg.dns)) {
+      print('Kein DNS-Server konfiguriert.');
+      done();
+      return;
+    }
+    print(`Server:  ${this.cfg.dns}`);
+    print('');
+    this.resolve(name, (ip) => {
+      if (ip) {
+        print(`Name:    ${name}`);
+        print(`Address: ${ip}`);
+      } else {
+        print(`*** ${this.cfg.dns} findet ${name} nicht (kein Eintrag oder keine Antwort).`);
+      }
+      done();
+    });
+  }
+
+  // ---------- DHCP-Client ----------
+
+  renew(print: Print, done: () => void): void {
+    if (!this.cfg.dhcpClient) {
+      print('Die Schnittstelle ist statisch konfiguriert. Stelle in der Konfiguration auf "DHCP" um.');
+      done();
+      return;
+    }
+    const port = this.cfg.ports[0];
+    port.ip = '';
+    this.cfg.gateway = '';
+    this.cfg.dns = '';
+    this.configUpdated();
+    this.startDiscover(print, done, 1);
+  }
+
+  private startDiscover(print: Print, done: () => void, attempt: number): void {
+    if (this.dhcp) this.engine.clearTimer(this.dhcp.timer);
+    const port = this.cfg.ports[0];
+    const xid = Math.floor(Math.random() * 0xffffff) + 1;
+    const timer = this.engine.setTimer(DHCP_TIMEOUT, () => {
+      if (this.dhcp?.xid !== xid) return;
+      this.dhcp = null;
+      print('DHCP-Anfrage fehlgeschlagen: Kein DHCP-Server hat geantwortet.');
+      this.useApipa(print);
+      done();
+    });
+    this.dhcp = { xid, state: 'discover', timer, print, done, attempt };
+    print(attempt > 1 ? `Neuer Versuch ${attempt}: DHCP DISCOVER …` : 'DHCP-Anfrage (DISCOVER) wird gesendet …');
+    this.sendDhcp({ kind: 'DHCP', op: 'DISCOVER', xid, clientMac: port.mac });
+    // Wie echte Clients: DISCOVER wiederholen, solange kein Angebot kam (z. B. Switch-Ports noch in STP-Learning)
+    for (const delay of [15, 30, 45]) {
+      this.engine.setTimer(delay, () => {
+        if (this.dhcp?.xid === xid && this.dhcp.state === 'discover') {
+          this.sendDhcp({ kind: 'DHCP', op: 'DISCOVER', xid, clientMac: port.mac });
+        }
+      });
+    }
+    this.engine.changed();
+  }
+
+  /** Wie Windows: Ohne DHCP-Server wird eine APIPA-Adresse (169.254.0.0/16) selbst vergeben. */
+  private useApipa(print: Print): void {
+    const port = this.cfg.ports[0];
+    port.ip = apipaAddress(port.mac);
+    port.mask = APIPA_MASK;
+    this.cfg.gateway = '';
+    this.cfg.dns = '';
+    this.configUpdated();
+    print(`Es wurde eine APIPA-Adresse automatisch konfiguriert: ${port.ip} / ${APIPA_MASK}`);
+    print('Hinweis: Damit sind nur Geräte im selben Netz mit APIPA-Adresse erreichbar – kein Gateway, kein Internet.');
+    this.engine.changed();
+  }
+
+  /** ARP-Probe: "Wer hat <IP>?" mit Absender 0.0.0.0 – prüft, ob die Adresse schon benutzt wird. */
+  private sendArpProbe(ip: string): void {
+    const p = this.cfg.ports[0];
+    this.send(0, {
+      src: p.mac,
+      dst: BROADCAST_MAC,
+      payload: { kind: 'ARP', op: 'request', senderMac: p.mac, senderIp: '0.0.0.0', targetMac: ZERO_MAC, targetIp: ip },
+    });
+  }
+
+  protected handleArp(a: ArpPacket, port: number): void {
+    const d = this.dhcp;
+    const me = this.cfg.ports[0];
+    if (d?.state === 'probe' && d.offer?.yourIp && a.senderIp === d.offer.yourIp && a.senderMac !== me.mac) {
+      // Jemand benutzt die angebotene Adresse schon → DHCPDECLINE und neu versuchen
+      this.engine.clearTimer(d.timer);
+      const ip = d.offer.yourIp;
+      d.print(`Adresskonflikt: ${ip} wird bereits von ${a.senderMac} verwendet → DHCPDECLINE an ${d.offer.serverIp}.`);
+      this.sendDhcp({ kind: 'DHCP', op: 'DECLINE', xid: d.xid, clientMac: me.mac, yourIp: ip, serverIp: d.offer.serverIp });
+      if (d.attempt >= DHCP_MAX_ATTEMPTS) {
+        this.dhcp = null;
+        d.print('Zu viele Adresskonflikte – gib auf.');
+        this.useApipa(d.print);
+        d.done();
+      } else {
+        this.startDiscover(d.print, d.done, d.attempt + 1);
+      }
+      return;
+    }
+    super.handleArp(a, port);
+  }
+
+  release(print: Print): void {
+    if (!this.cfg.dhcpClient) {
+      print('Die Schnittstelle ist statisch konfiguriert – nichts freizugeben.');
+      return;
+    }
+    this.cfg.ports[0].ip = '';
+    this.cfg.gateway = '';
+    this.cfg.dns = '';
+    this.configUpdated();
+    print('Die IP-Adresse wurde freigegeben.');
+  }
+
+  private sendDhcp(msg: DhcpMessage): void {
+    this.sendIp(
+      { kind: 'IPv4', src: '0.0.0.0', dst: BROADCAST_IP, ttl: 128, payload: { kind: 'UDP', srcPort: 68, dstPort: 67, payload: msg } },
+      0,
+    );
+  }
+
+  private onDhcpReply(m: DhcpMessage): void {
+    const d = this.dhcp;
+    const port = this.cfg.ports[0];
+    if (!d || m.xid !== d.xid || m.clientMac !== port.mac) {
+      this.drop(`DHCP ${m.op} ist für ein anderes Gerät (${m.clientMac})`);
+      return;
+    }
+    if (m.op === 'OFFER' && d.state === 'discover') {
+      d.state = 'request';
+      d.print(`Angebot (OFFER) von ${m.serverIp}: ${m.yourIp}`);
+      this.sendDhcp({ kind: 'DHCP', op: 'REQUEST', xid: d.xid, clientMac: port.mac, yourIp: m.yourIp, serverIp: m.serverIp });
+    } else if (m.op === 'ACK' && d.state === 'request' && m.yourIp) {
+      // Vor dem Übernehmen per ARP prüfen, ob die Adresse frei ist (RFC 2131 / 5227)
+      this.engine.clearTimer(d.timer);
+      d.state = 'probe';
+      d.offer = m;
+      d.print(`Bestätigung (ACK) erhalten. ARP-Probe: Ist ${m.yourIp} noch frei?`);
+      this.sendArpProbe(m.yourIp);
+      d.timer = this.engine.setTimer(ARP_PROBE_WAIT, () => {
+        if (this.dhcp !== d) return;
+        this.applyLease(d, m);
+      });
+    } else {
+      this.drop(`DHCP ${m.op} wird nicht mehr erwartet (z. B. zweites Angebot) – ignoriert`);
+    }
+  }
+
+  private applyLease(d: DhcpState, m: DhcpMessage): void {
+    const port = this.cfg.ports[0];
+    this.dhcp = null;
+    port.ip = m.yourIp ?? '';
+    port.mask = m.mask ?? port.mask;
+    this.cfg.gateway = m.gateway ?? '';
+    this.cfg.dns = m.dns ?? '';
+    this.configUpdated();
+    d.print(`Keine Antwort auf die ARP-Probe – Adresse ${port.ip} wird verwendet.`);
+    d.print('');
+    this.ipconfigLines().forEach(d.print);
+    d.done();
+    this.engine.changed();
+  }
+
+  protected onUdp(_pkt: Ipv4Packet, udp: UdpDatagram, _port: number): void {
+    const m = udp.payload;
+    if (m.kind === 'DHCP' && udp.dstPort === 68) {
+      this.onDhcpReply(m);
+    } else if (m.kind === 'DHCP') {
+      this.drop(`DHCP ${m.op}: hier läuft kein DHCP-Server`);
+    } else if (m.kind === 'DNS' && m.response) {
+      const w = this.dnsWaiters.get(m.id);
+      if (w) w(m.answer ?? null);
+      else this.drop('DNS-Antwort ohne passende Anfrage');
+    } else {
+      this.drop('DNS-Anfrage: hier läuft kein DNS-Server');
+    }
+  }
+
+  // ---------- Browser (HTTP über TCP) ----------
+
+  browse(url: string, done: (r: BrowseResult) => void): void {
+    const u = url.trim().replace(/^https?:\/\//i, '');
+    const slash = u.indexOf('/');
+    const host = slash < 0 ? u : u.slice(0, slash);
+    const path = slash < 0 ? '/' : u.slice(slash);
+    if (!host) {
+      done({ ok: false, error: 'Bitte eine Adresse eingeben.' });
+      return;
+    }
+    if (!this.hasIp()) {
+      done({ ok: false, error: 'Keine gültige IP-Adresse konfiguriert.' });
+      return;
+    }
+    this.resolve(host, (ip) => {
+      if (!ip) {
+        done({ ok: false, error: `Der Server "${host}" wurde nicht gefunden (DNS-Auflösung fehlgeschlagen).` });
+        return;
+      }
+      const lport = this.nextEphemeral();
+      const finish = (r: BrowseResult) => {
+        const c = this.tcpConns.get(lport);
+        if (!c) return;
+        this.tcpConns.delete(lport);
+        this.engine.clearTimer(c.timer);
+        done({ ...r, ip });
+      };
+      const timer = this.engine.setTimer(HTTP_TIMEOUT, () =>
+        finish({ ok: false, error: 'Zeitüberschreitung – der Server antwortet nicht.' }),
+      );
+      this.tcpConns.set(lport, { remoteIp: ip, remotePort: 80, host, path, state: 'syn-sent', timer, finish });
+      if (!this.sendTcp(ip, lport, 80, ['SYN'], 0, 0)) finish({ ok: false, error: 'Keine Route zum Server (Gateway prüfen).' });
+    });
+  }
+
+  private sendTcp(dst: string, sport: number, dport: number, flags: TcpFlag[], seq: number, ack: number, http?: HttpMessage): boolean {
+    return this.sendIp({
+      kind: 'IPv4',
+      src: this.ip,
+      dst,
+      ttl: 128,
+      payload: { kind: 'TCP', srcPort: sport, dstPort: dport, flags, seq, ack, http },
+    });
+  }
+
+  protected onTcp(pkt: Ipv4Packet, seg: TcpSegment, port: number): void {
+    const c = this.tcpConns.get(seg.dstPort);
+    if (c && pkt.src === c.remoteIp && seg.srcPort === c.remotePort) {
+      if (seg.flags.includes('RST')) {
+        c.finish({ ok: false, error: 'Verbindung abgelehnt – auf dem Ziel läuft kein Webserver.' });
+      } else if (c.state === 'syn-sent' && seg.flags.includes('SYN') && seg.flags.includes('ACK')) {
+        c.state = 'established';
+        this.sendTcp(c.remoteIp, seg.dstPort, c.remotePort, ['ACK'], 1, seg.seq + 1);
+        this.sendTcp(c.remoteIp, seg.dstPort, c.remotePort, ['PSH', 'ACK'], 1, seg.seq + 1, {
+          kind: 'HTTP',
+          method: 'GET',
+          host: c.host,
+          path: c.path,
+        });
+      } else if (seg.http?.status !== undefined) {
+        const status = seg.http.status;
+        c.finish({ ok: status < 400, status, body: seg.http.body ?? '' });
+      }
+      return;
+    }
+    this.onTcpServer(pkt, seg, port);
+  }
+
+  /** Eingehende Verbindungen ohne passenden Client: Endgeräte lehnen ab (Server überschreibt das). */
+  protected onTcpServer(pkt: Ipv4Packet, seg: TcpSegment, port: number): void {
+    super.onTcp(pkt, seg, port);
+  }
+
+  status(): StatusTable[] {
+    const p = this.cfg.ports[0];
+    return [
+      {
+        title: 'IP-Konfiguration',
+        head: ['Eigenschaft', 'Wert'],
+        rows: [
+          ['Modus', this.cfg.dhcpClient ? (isApipa(p.ip) ? 'DHCP – kein Server erreichbar, APIPA-Adresse' : 'DHCP') : 'statisch'],
+          ['MAC-Adresse', p.mac],
+          ['IP-Adresse', p.ip || '–'],
+          ['Subnetzmaske', p.ip ? p.mask : '–'],
+          ['Standard-Gateway', this.cfg.gateway || '–'],
+          ['DNS-Server', this.cfg.dns || '–'],
+        ],
+      },
+      ...super.status(),
+    ];
+  }
+}

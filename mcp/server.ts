@@ -1,0 +1,309 @@
+// PacketViewer MCP-Server (stdio): Netze und Aufgaben per KI bauen, simulieren und prüfen.
+// Start: node dist-mcp/packetviewer-mcp.cjs   (Ausgabeordner: Umgebungsvariable PACKETVIEWER_DIR oder aktuelles Verzeichnis)
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, extname, isAbsolute, resolve } from 'node:path';
+
+import { specToTopology, topologyToSpec, describeTopology, type NetworkSpec } from '../src/model/spec';
+import { fromJson, toJson } from '../src/model/serialize';
+import { decodeFile, describeCheck, encodeTaskFile, refName, resultHash, type Check } from '../src/model/task';
+import type { Topology } from '../src/model/topology';
+import { evaluate, score } from '../src/task/checker';
+import { buildTask } from '../src/task/build';
+import { runCommands } from '../src/sim/headless';
+import { EXAMPLE_TASKS } from '../src/task/examples';
+
+const BASE_DIR = process.env.PACKETVIEWER_DIR ? resolve(process.env.PACKETVIEWER_DIR) : process.cwd();
+
+function outPath(p: string, allowed: string[]): string {
+  const full = isAbsolute(p) ? p : resolve(BASE_DIR, p);
+  const ext = extname(full).toLowerCase();
+  if (!allowed.includes(ext)) throw new Error(`Dateiendung muss ${allowed.join(' oder ')} sein (ist „${ext || 'keine'}“).`);
+  mkdirSync(dirname(full), { recursive: true });
+  return full;
+}
+
+function inPath(p: string): string {
+  return isAbsolute(p) ? p : resolve(BASE_DIR, p);
+}
+
+const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
+const fail = (e: unknown) => ({ content: [{ type: 'text' as const, text: `Fehler: ${(e as Error).message}` }], isError: true });
+
+/** Lädt ein Netz aus Spezifikation oder Datei (.json Netz, .pva Aufgabe: Arbeitsstand/Lösung bzw. Startnetz). */
+function loadNetwork(spec: unknown, path: string | undefined): { topo: Topology; warnings: string[] } {
+  if (spec) return specToTopology(spec as NetworkSpec);
+  if (!path) throw new Error('Bitte entweder "spec" oder "path" angeben.');
+  const raw = readFileSync(inPath(path), 'utf8');
+  const d = decodeFile(raw);
+  if (d.kind === 'task') return { topo: d.file.work ?? d.file.task.start, warnings: [] };
+  if (d.kind === 'result') return { topo: d.file.work, warnings: [] };
+  return { topo: fromJson(raw), warnings: [] };
+}
+
+const FORMAT_DOC = `# PacketViewer – Netz-Format (für build_network, simulate, create_task)
+
+{
+  "devices": [ { "name": "...", "type": "router|switch|pc|laptop|phone|server|internet", ... } ],
+  "links":   [ ["PC1", "Switch1"], ["Switch1:Fa0/8", "R1:Gi0/0"], ["R1", "Internet"] ]
+}
+
+Gerätetypen und Felder (alle optional außer name/type; x/y optional → automatisches Layout):
+- pc | laptop | phone | server:  "ip", "mask", "gateway", "dns", "dhcp": true (DHCP-Client)
+- server zusätzlich:  "services": { "dhcp": {name,start,count,mask,gateway,dns} | [mehrere Bereiche, je Netz einer] | false,
+                                    "dns": [ {"name":"www.schule.lan","ip":"192.168.1.10"} ] | false,
+                                    "http": "<h1>HTML der Startseite</h1>" | false }
+  (DHCP-Server vergibt nur, wenn der Pool zum Netz des Servers bzw. zur GIADDR eines Relays passt)
+- router (Ports Gi0/0, Gi0/1, WAN):
+    "interfaces": { "Gi0/0": {"ip":"192.168.1.1","mask":"255.255.255.0"},
+                    "Gi0/1": {"ip":"192.168.2.1","relay":"192.168.1.10"},   // relay = DHCP-Relay → Server-IP
+                    "WAN":   {"ip":"203.0.113.2"} },
+    "defaultRoute": "203.0.113.1", "routes": [{"network":"10.0.0.0","mask":"255.0.0.0","nextHop":"192.168.2.2"}],
+    "nat": true (PAT am WAN-Port), "dhcpPool": {start,count,mask,gateway,dns}
+- switch (Ports Fa0/1 … Fa0/8): "stp": true|false (Spanning Tree, Standard an), "stpPriority": 0…61440 (Vielfache von 4096, Standard 32768;
+    kleinste Bridge-ID wird Root). Schleifen zwischen Switches sind mit STP erlaubt (redundanter Port wird blockiert), ohne STP → Broadcast-Sturm.
+- internet (Port Eth0, Standard-IP 203.0.113.1/24): "records": [{"name":"www.example.com","ip":"93.184.216.34"}]
+  Öffentlicher DNS 8.8.8.8 ist immer da. Private Adressen werden im Internet nicht geroutet → Router braucht NAT.
+
+Links: "Gerät" (erster freier Port; Router→Internet nimmt automatisch WAN) oder "Gerät:Port".
+Standardmaske 255.255.255.0.
+
+# Prüfregeln (create_task.checks) – Geräte per Name
+- {"type":"ping","from":"PC1","to":"Server1"|"8.8.8.8"|"www.example.com","expect":true|false,"points":2,"hint":"..."}
+- {"type":"dhcp","device":"Laptop1","network":"192.168.2.0/24"}        // APIPA zählt nicht
+- {"type":"dns","from":"PC1","name":"www.schule.lan","expectIp":"192.168.1.10"}
+- {"type":"http","from":"PC1","url":"www.schule.lan","contains":"Willkommen","expect":true}
+- {"type":"config","device":"R1","field":"ip|mask|gateway|dns|dhcpClient|nat|defaultRoute|dhcpServer|dnsServer|httpServer|dnsRecord|dhcpRelay|stpRoot","port":0,"value":"..."}
+    (Ja/Nein-Felder: "true"/"false"; dnsRecord: "name ip"; dhcpRelay: Server-IP, port = Index der Router-Schnittstelle 0=Gi0/0 1=Gi0/1 2=WAN;
+     stpRoot: "true" = dieser Switch muss STP-Root-Bridge sein)
+- {"type":"devices","deviceType":"pc","min":3}
+- {"type":"link","a":"PC1","b":"Switch1"}
+Funktionstests (ping/dhcp/dns/http) laufen in einer echten Simulation – jede funktionierende Lösung zählt.
+
+# Tipps für gute Aufgaben
+- "start" = Ausgangsnetz der Schüler (unvollständig/fehlerhaft), "solution" = Musterlösung (gleiche Gerätenamen!).
+- create_task prüft automatisch: Startnetz darf nicht schon gelöst sein, Lösung muss alle Regeln erfüllen.
+- Mit "suggest": true werden zusätzlich Regeln aus der Lösung vorgeschlagen (nur erfüllte).
+- Zum Testen vorher simulate verwenden (ping, tracert, nslookup, ipconfig /renew, browse).
+`;
+
+async function main(): Promise<void> {
+  const server = new McpServer({ name: 'packetviewer', version: '0.1.0' });
+
+  server.registerTool(
+    'packetviewer_format',
+    {
+      title: 'Format und Prüfregeln',
+      description: 'Beschreibt das vereinfachte Netz-Format, alle Gerätefelder und Prüfregel-Typen von PacketViewer. Zuerst aufrufen, bevor Netze oder Aufgaben gebaut werden.',
+      inputSchema: {},
+    },
+    async () => text(FORMAT_DOC + `\n# Beispiel\n${JSON.stringify(topologyToSpec(EXAMPLE_TASKS[3].solution()), null, 1)}`),
+  );
+
+  server.registerTool(
+    'packetviewer_build_network',
+    {
+      title: 'Netz bauen',
+      description: 'Baut ein PacketViewer-Netz aus dem vereinfachten Format, prüft es und speichert es optional als .json-Datei (in PacketViewer über „Öffnen“ ladbar).',
+      inputSchema: {
+        spec: z.any().describe('Netzbeschreibung {devices, links} – siehe packetviewer_format'),
+        path: z.string().optional().describe('Zieldatei .json (relativ zum Ausgabeordner oder absolut)'),
+      },
+    },
+    async ({ spec, path }) => {
+      try {
+        const { topo, warnings } = specToTopology(spec as NetworkSpec);
+        let msg = describeTopology(topo);
+        if (warnings.length) msg += `\n\nWarnungen:\n${warnings.map((w) => `- ${w}`).join('\n')}`;
+        if (path) {
+          const file = outPath(path, ['.json']);
+          writeFileSync(file, toJson(topo), 'utf8');
+          msg += `\n\nGespeichert: ${file}`;
+        }
+        return text(msg);
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'packetviewer_simulate',
+    {
+      title: 'Simulieren',
+      description:
+        'Führt Befehle in der echten PacketViewer-Simulation aus und liefert die Ausgaben plus die Paket-Ereignisse. Endgeräte: ping [-n N], tracert, nslookup, ipconfig, ipconfig /renew, arp -a, browse <url>. Jedes Gerät (auch Switch/Router): status (ARP-, MAC-, Routing-, NAT-, STP-Tabellen). Ideal, um ein Netz vor dem Speichern zu testen.',
+      inputSchema: {
+        spec: z.any().optional().describe('Netzbeschreibung (alternativ path)'),
+        path: z.string().optional().describe('Netz- oder Aufgabendatei (.json/.pva/.pvr)'),
+        commands: z.array(z.object({ device: z.string(), command: z.string() })).describe('z. B. [{"device":"PC1","command":"ping 192.168.1.10"}]'),
+        events: z.boolean().optional().describe('Paket-Ereignisse mit ausgeben (Standard: false)'),
+      },
+    },
+    async ({ spec, path, commands, events }) => {
+      try {
+        const { topo, warnings } = loadNetwork(spec, path);
+        const r = runCommands(topo, commands);
+        let msg = r.results.map((c) => `### ${c.device}> ${c.command}\n${c.output.join('\n')}`).join('\n\n');
+        if (warnings.length) msg = `Warnungen:\n${warnings.map((w) => `- ${w}`).join('\n')}\n\n${msg}`;
+        if (events) msg += `\n\n### Ereignisse\n${r.events.join('\n')}`;
+        return text(msg);
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'packetviewer_create_task',
+    {
+      title: 'Aufgabe erstellen',
+      description:
+        'Erstellt eine Schüler-Aufgabe (.pva) mit Startnetz, Aufgabentext, Prüfregeln (Live-Checkliste) und optionalen Sperren. Prüft selbstständig, dass das Startnetz noch nicht gelöst ist und die Musterlösung alle Regeln erfüllt. Optional wird zusätzlich ein Lehrer-Entwurf mit Lösung gespeichert.',
+      inputSchema: {
+        title: z.string(),
+        text: z.string().describe('Aufgabentext für Schüler (Zeilenumbrüche erlaubt)'),
+        start: z.any().describe('Startnetz (Format siehe packetviewer_format)'),
+        solution: z.any().optional().describe('Musterlösung – gleiche Gerätenamen wie im Startnetz'),
+        checks: z.array(z.record(z.string(), z.any())).optional().describe('Prüfregeln, Geräte per Name'),
+        suggest: z.boolean().optional().describe('Zusätzlich Regeln aus der Lösung vorschlagen'),
+        locks: z
+          .object({
+            readonly: z.array(z.string()).optional().describe('Gerätenamen, deren Konfiguration Schüler nicht ändern dürfen'),
+            allowAdd: z.boolean().optional(),
+            allowDelete: z.boolean().optional(),
+            password: z.string().optional().describe('Lehrer-Passwort zum Bearbeiten'),
+          })
+          .optional(),
+        path: z.string().describe('Zieldatei für Schüler (.pva, ohne Lösung)'),
+        draftPath: z.string().optional().describe('Optional: Lehrer-Entwurf mit Lösung (.pva) – nicht an Schüler geben'),
+      },
+    },
+    async (args) => {
+      try {
+        const b = buildTask({
+          title: args.title,
+          text: args.text,
+          start: args.start as NetworkSpec,
+          solution: args.solution as NetworkSpec | undefined,
+          checks: args.checks,
+          suggest: args.suggest,
+          locks: args.locks,
+        });
+        const file = outPath(args.path, ['.pva']);
+        writeFileSync(file, encodeTaskFile({ format: 'packetviewer-task', version: 1, task: b.task }), 'utf8');
+        const lines = [
+          `Aufgabe „${b.task.title}“ gespeichert: ${file}`,
+          '',
+          `Prüfregeln (${b.task.checks.length}):`,
+          ...b.task.checks.map((c) => `- [${c.points} P.] ${describeCheck(c, b.solution ?? b.task.start)}`),
+          '',
+          'Selbstprüfung:',
+          ...b.report,
+        ];
+        if (args.draftPath && b.solution) {
+          const draft = outPath(args.draftPath, ['.pva']);
+          writeFileSync(draft, encodeTaskFile({ format: 'packetviewer-task', version: 1, task: b.task, work: b.solution, draft: true }), 'utf8');
+          lines.push('', `Lehrer-Entwurf mit Lösung: ${draft}`);
+        }
+        if (b.warnings.length) lines.push('', 'Warnungen:', ...b.warnings.map((w) => `- ${w}`));
+        return text(lines.join('\n'));
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'packetviewer_check',
+    {
+      title: 'Aufgabe/Abgabe prüfen',
+      description:
+        'Bewertet eine Aufgabe (.pva) oder Schülerabgabe (.pvr): Live-Checkliste mit Punkten. Optional gegen ein anderes Netz (workPath oder spec), z. B. um eine Lösung zu testen.',
+      inputSchema: {
+        path: z.string().describe('.pva oder .pvr'),
+        workPath: z.string().optional().describe('Optional: Netz (.json/.pva), das bewertet werden soll'),
+        spec: z.any().optional().describe('Optional: Netz im vereinfachten Format, das bewertet werden soll'),
+      },
+    },
+    async ({ path, workPath, spec }) => {
+      try {
+        const d = decodeFile(readFileSync(inPath(path), 'utf8'));
+        if (d.kind === 'other') throw new Error('Keine Aufgaben- oder Abgabedatei.');
+        const task = d.file.task;
+        const lines: string[] = [`Aufgabe: ${task.title}`];
+        let work: Topology = d.kind === 'result' ? d.file.work : (d.file.work ?? task.start);
+        if (d.kind === 'result') {
+          const { hash, ...rest } = d.file;
+          lines.push(`Abgabe von ${d.file.student} (${d.file.date}): angegeben ${d.file.score} / ${d.file.max} – Prüfsumme ${resultHash(rest) === hash ? 'OK' : 'FALSCH (Datei verändert!)'}`);
+        }
+        if (spec || workPath) work = loadNetwork(spec, workPath).topo;
+        const res = evaluate(task.checks, work);
+        const s = score(res);
+        lines.push(`Ergebnis: ${s.points} / ${s.max} Punkte`, '');
+        for (const r of res) lines.push(`${r.ok ? '✔' : '✘'} [${r.check.points} P.] ${r.label} – ${r.detail}`);
+        return text(lines.join('\n'));
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'packetviewer_read',
+    {
+      title: 'Datei lesen',
+      description: 'Liest ein Netz (.json), eine Aufgabe (.pva) oder Abgabe (.pvr) und gibt sie im vereinfachten Format zurück – zum Ansehen oder Weiterbearbeiten mit build_network/create_task.',
+      inputSchema: { path: z.string() },
+    },
+    async ({ path }) => {
+      try {
+        const raw = readFileSync(inPath(path), 'utf8');
+        const d = decodeFile(raw);
+        if (d.kind === 'other') {
+          const topo = fromJson(raw);
+          return text(`${describeTopology(topo)}\n\nFormat:\n${JSON.stringify(topologyToSpec(topo), null, 1)}`);
+        }
+        const task = d.file.task;
+        const work = d.kind === 'result' ? d.file.work : d.file.work;
+        const checks = task.checks.map((c: Check) => ({ ...c, label: describeCheck(c, task.start), refs: refName(task.start, 'from' in c ? c.from : 'device' in c ? c.device : '') }));
+        const out = {
+          title: task.title,
+          text: task.text,
+          locks: { ...task.locks, readonly: task.locks.readonly.map((id) => refName(task.start, id)), passwordHash: task.locks.passwordHash ? '(gesetzt)' : '' },
+          checks,
+          start: topologyToSpec(task.start),
+          ...(work ? { work: topologyToSpec(work) } : {}),
+        };
+        return text(JSON.stringify(out, null, 1));
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'packetviewer_examples',
+    {
+      title: 'Beispielaufgaben',
+      description: 'Listet die eingebauten Beispielaufgaben (Titel, Text, Regeln) als Vorlage für eigene Aufgaben.',
+      inputSchema: {},
+    },
+    async () =>
+      text(
+        EXAMPLE_TASKS.map((ex) => {
+          const t = ex.task;
+          return `## ${t.title}\n${t.text}\n\nRegeln:\n${t.checks.map((c) => `- [${c.points} P.] ${describeCheck(c, t.start)}`).join('\n')}\n\nStartnetz:\n${JSON.stringify(topologyToSpec(t.start))}`;
+        }).join('\n\n---\n\n'),
+      ),
+  );
+
+  await server.connect(new StdioServerTransport());
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -1,0 +1,291 @@
+// Vereinfachtes Netz-Format für KI/MCP: Geräte per Name, Ports und Positionen optional.
+import {
+  DEVICE_TYPES,
+  createDevice,
+  connect,
+  defaultPool,
+  isEndDevice,
+  serverPools,
+  type DeviceConfig,
+  type DeviceType,
+  type DhcpPoolConfig,
+  type DnsRecord,
+  type RouteConfig,
+  type Topology,
+} from './topology';
+import { isValidIp, isValidMask } from '../net/addr';
+
+export interface InterfaceSpec {
+  ip?: string;
+  mask?: string;
+  /** DHCP-Relay: IP des DHCP-Servers (schaltet das Relay ein) */
+  relay?: string;
+}
+
+export interface DeviceSpec {
+  name: string;
+  type: DeviceType;
+  x?: number;
+  y?: number;
+  // Endgeräte, Server, Internet
+  ip?: string;
+  mask?: string;
+  gateway?: string;
+  dns?: string;
+  dhcp?: boolean;
+  // Router
+  interfaces?: Record<string, InterfaceSpec>;
+  defaultRoute?: string;
+  routes?: RouteConfig[];
+  nat?: boolean;
+  dhcpPool?: Partial<DhcpPoolConfig>;
+  // Server
+  services?: {
+    /** ein Bereich oder mehrere (z. B. eigenes Netz + Netz hinter einem Relay) */
+    dhcp?: Partial<DhcpPoolConfig> | Partial<DhcpPoolConfig>[] | false;
+    dns?: DnsRecord[] | false;
+    http?: string | false;
+  };
+  // Internet
+  records?: DnsRecord[];
+  // Switch
+  stp?: boolean;
+  stpPriority?: number;
+}
+
+/** Verbindung: ["PC1", "Switch1"] oder ["PC1:Fa0", "Router1:Gi0/1"] */
+export type LinkSpec = [string, string] | { a: string; b: string };
+
+export interface NetworkSpec {
+  devices: DeviceSpec[];
+  links?: LinkSpec[];
+}
+
+export interface BuildResult {
+  topo: Topology;
+  warnings: string[];
+}
+
+const LAYER_Y: Record<DeviceType, number> = { internet: 80, router: 230, switch: 380, pc: 540, laptop: 540, phone: 540, server: 540 };
+
+function findPort(d: DeviceConfig, name: string): number {
+  const n = name.trim().toLowerCase().replace(/\s+/g, '');
+  const alias = (p: string) => p.toLowerCase().replace(/^gigabitethernet/, 'gi').replace(/^fastethernet/, 'fa').replace(/^ethernet/, 'eth');
+  let i = d.ports.findIndex((p) => p.name.toLowerCase() === n || alias(p.name) === alias(n));
+  if (i < 0 && /^\d+$/.test(n)) i = Number(n) < d.ports.length ? Number(n) : -1;
+  if (i < 0 && /^g(i)?\d\/\d$/.test(n)) i = d.ports.findIndex((p) => p.name.toLowerCase() === n.replace(/^g(i)?/, 'gi'));
+  return i;
+}
+
+/** Baut eine Topologie aus der vereinfachten Beschreibung. Wirft bei groben Fehlern, sammelt sonst Warnungen. */
+export function specToTopology(spec: NetworkSpec): BuildResult {
+  if (!spec || !Array.isArray(spec.devices)) throw new Error('"devices" fehlt oder ist keine Liste.');
+  const topo: Topology = { devices: [], links: [] };
+  const warnings: string[] = [];
+  const byName = new Map<string, DeviceConfig>();
+  const ipCheck = (what: string, v: string | undefined) => {
+    if (v && !isValidIp(v)) warnings.push(`${what}: „${v}“ ist keine gültige IPv4-Adresse.`);
+  };
+  const maskCheck = (what: string, v: string | undefined) => {
+    if (v && !isValidMask(v)) warnings.push(`${what}: „${v}“ ist keine gültige Subnetzmaske.`);
+  };
+
+  // Automatische Positionen: pro Ebene gleichmäßig verteilt
+  const perLayer = new Map<number, DeviceSpec[]>();
+  for (const s of spec.devices) {
+    if (!DEVICE_TYPES.includes(s.type)) throw new Error(`Unbekannter Gerätetyp „${s.type}“ bei „${s.name}“. Erlaubt: ${DEVICE_TYPES.join(', ')}.`);
+    const y = LAYER_Y[s.type];
+    if (s.x === undefined || s.y === undefined) perLayer.set(y, [...(perLayer.get(y) ?? []), s]);
+  }
+  const autoPos = new Map<DeviceSpec, { x: number; y: number }>();
+  for (const [y, list] of perLayer) {
+    const spacing = Math.max(150, Math.min(220, 1000 / list.length));
+    const width = spacing * (list.length - 1);
+    list.forEach((s, i) => autoPos.set(s, { x: Math.round(560 - width / 2 + i * spacing), y }));
+  }
+
+  for (const s of spec.devices) {
+    if (!s.name || typeof s.name !== 'string') throw new Error('Jedes Gerät braucht einen Namen ("name").');
+    if (byName.has(s.name.toLowerCase())) throw new Error(`Gerätename „${s.name}“ ist doppelt.`);
+    const pos = autoPos.get(s) ?? { x: s.x ?? 100, y: s.y ?? 100 };
+    const d = createDevice(s.type, s.x ?? pos.x, s.y ?? pos.y, topo);
+    d.name = s.name;
+    const w = (msg: string) => warnings.push(`${s.name}: ${msg}`);
+
+    if (isEndDevice(s.type) || s.type === 'internet') {
+      if (s.dhcp !== undefined) d.dhcpClient = !!s.dhcp && s.type !== 'internet';
+      if (s.ip !== undefined) d.ports[0].ip = s.ip;
+      if (s.mask !== undefined) d.ports[0].mask = s.mask;
+      if (s.gateway !== undefined) d.gateway = s.gateway;
+      if (s.dns !== undefined) d.dns = s.dns;
+      ipCheck(`${s.name} IP`, s.ip);
+      maskCheck(`${s.name} Maske`, s.mask);
+      ipCheck(`${s.name} Gateway`, s.gateway);
+      ipCheck(`${s.name} DNS`, s.dns);
+      if (d.dhcpClient && s.ip) w('steht auf DHCP – die angegebene IP wird beim Start durch DHCP ersetzt.');
+    }
+    if (s.type === 'router') {
+      for (const [portName, cfg] of Object.entries(s.interfaces ?? {})) {
+        const i = findPort(d, portName);
+        if (i < 0) {
+          w(`Schnittstelle „${portName}“ gibt es nicht (vorhanden: ${d.ports.map((p) => p.name).join(', ')}).`);
+          continue;
+        }
+        const p = d.ports[i];
+        if (cfg.ip !== undefined) p.ip = cfg.ip;
+        if (cfg.mask !== undefined) p.mask = cfg.mask;
+        if (cfg.relay) {
+          p.relay = true;
+          p.helper = cfg.relay;
+        }
+        ipCheck(`${s.name} ${p.name}`, cfg.ip);
+        maskCheck(`${s.name} ${p.name} Maske`, cfg.mask);
+      }
+      if (s.defaultRoute !== undefined) d.gateway = s.defaultRoute;
+      if (s.routes) d.routes = s.routes.map((r) => ({ network: r.network, mask: r.mask, nextHop: r.nextHop }));
+      if (s.nat !== undefined) d.nat = !!s.nat;
+      if (s.dhcpPool) d.dhcpPool = { ...defaultPool(), enabled: true, ...s.dhcpPool };
+    }
+    if (s.type === 'server' && s.services && d.services) {
+      const sv = s.services;
+      if (sv.dhcp === false) d.services.dhcp.enabled = false;
+      else if (Array.isArray(sv.dhcp)) {
+        const pools = sv.dhcp.map((p) => ({ ...defaultPool(), enabled: true, ...p }));
+        if (pools[0]) d.services.dhcp = pools[0];
+        d.services.dhcpExtra = pools.slice(1);
+      } else if (sv.dhcp) d.services.dhcp = { ...defaultPool(), enabled: true, ...sv.dhcp };
+      if (sv.dns === false) d.services.dns.enabled = false;
+      else if (sv.dns) d.services.dns = { enabled: true, records: sv.dns.map((r) => ({ name: r.name, ip: r.ip })) };
+      if (sv.http === false) d.services.http.enabled = false;
+      else if (typeof sv.http === 'string') d.services.http = { enabled: true, page: sv.http };
+    }
+    if (s.type === 'internet' && s.records && d.services) {
+      d.services.dns.records = s.records.map((r) => ({ name: r.name, ip: r.ip }));
+    }
+    if (s.type === 'switch') {
+      if (s.stp !== undefined) d.stp = !!s.stp;
+      if (s.stpPriority !== undefined) {
+        const p = Math.round(Number(s.stpPriority) / 4096) * 4096;
+        if (p !== Number(s.stpPriority)) w(`STP-Priorität muss ein Vielfaches von 4096 sein – auf ${p} gerundet.`);
+        d.stpPriority = Math.max(0, Math.min(61440, p));
+      }
+    }
+    topo.devices.push(d);
+    byName.set(s.name.toLowerCase(), d);
+  }
+
+  const endpoint = (raw: string, other: string): { device: DeviceConfig; port: number | null } => {
+    const [devName, portName] = raw.includes(':') ? [raw.slice(0, raw.indexOf(':')), raw.slice(raw.indexOf(':') + 1)] : [raw, ''];
+    const device = byName.get(devName.trim().toLowerCase());
+    if (!device) throw new Error(`Verbindung „${raw}“: Gerät „${devName}“ gibt es nicht.`);
+    if (!portName) return { device, port: null };
+    const port = findPort(device, portName);
+    if (port < 0) throw new Error(`Verbindung „${raw}“ – „${other}“: Port „${portName}“ gibt es bei ${device.name} nicht (vorhanden: ${device.ports.map((p) => p.name).join(', ')}).`);
+    return { device, port };
+  };
+  const isFree = (d: DeviceConfig, i: number) =>
+    !topo.links.some((l) => (l.a.device === d.id && l.a.port === i) || (l.b.device === d.id && l.b.port === i));
+  const autoPort = (d: DeviceConfig, other: DeviceConfig): number => {
+    let order = d.ports.map((_, i) => i);
+    if (d.type === 'router') order = other.type === 'internet' ? [2, 0, 1] : [0, 1, 2];
+    const free = order.find((i) => isFree(d, i));
+    if (free === undefined) throw new Error(`${d.name} hat keinen freien Port mehr.`);
+    return free;
+  };
+
+  for (const l of spec.links ?? []) {
+    const [ra, rb] = Array.isArray(l) ? l : [l.a, l.b];
+    const a = endpoint(ra, rb);
+    const b = endpoint(rb, ra);
+    const pa = a.port ?? autoPort(a.device, b.device);
+    const pb = b.port ?? autoPort(b.device, a.device);
+    const err = connect(topo, { device: a.device.id, port: pa }, { device: b.device.id, port: pb });
+    if (err) throw new Error(`Verbindung ${ra} – ${rb}: ${err}`);
+    if (a.device.type === 'router' && pa === 2 && b.device.type !== 'internet' && b.device.type !== 'router') {
+      warnings.push(`${a.device.name}: Der WAN-Port ist mit ${b.device.name} verbunden – gewollt?`);
+    }
+  }
+  for (const d of topo.devices) {
+    if (!topo.links.some((l) => l.a.device === d.id || l.b.device === d.id)) warnings.push(`${d.name} ist mit nichts verbunden.`);
+  }
+  return { topo, warnings };
+}
+
+/** Umgekehrte Richtung: Topologie → vereinfachte Beschreibung (z. B. um ein Netz mit KI weiterzubearbeiten). */
+export function topologyToSpec(topo: Topology): NetworkSpec {
+  const name = (id: string) => topo.devices.find((d) => d.id === id)?.name ?? id;
+  const devices: DeviceSpec[] = topo.devices.map((d) => {
+    const s: DeviceSpec = { name: d.name, type: d.type, x: d.x, y: d.y };
+    if (isEndDevice(d.type)) {
+      if (d.dhcpClient) s.dhcp = true;
+      else {
+        s.ip = d.ports[0].ip;
+        s.mask = d.ports[0].mask;
+        if (d.gateway) s.gateway = d.gateway;
+        if (d.dns) s.dns = d.dns;
+      }
+    }
+    if (d.type === 'internet') {
+      s.ip = d.ports[0].ip;
+      s.mask = d.ports[0].mask;
+      s.records = d.services?.dns.records ?? [];
+    }
+    if (d.type === 'router') {
+      s.interfaces = {};
+      for (const p of d.ports) {
+        if (!p.ip && !p.relay) continue;
+        s.interfaces[p.name] = { ip: p.ip, mask: p.mask, ...(p.relay && p.helper ? { relay: p.helper } : {}) };
+      }
+      if (d.gateway) s.defaultRoute = d.gateway;
+      if (d.routes?.length) s.routes = d.routes;
+      if (d.nat) s.nat = true;
+      if (d.dhcpPool?.enabled) s.dhcpPool = d.dhcpPool;
+    }
+    if (d.type === 'switch') {
+      if (d.stp === false) s.stp = false;
+      if (d.stpPriority !== undefined && d.stpPriority !== 32768) s.stpPriority = d.stpPriority;
+    }
+    if (d.type === 'server' && d.services) {
+      const pools = serverPools(d.services).filter((p) => p.enabled);
+      s.services = {
+        dhcp: pools.length > 1 ? pools : pools.length === 1 ? pools[0] : false,
+        dns: d.services.dns.enabled ? d.services.dns.records : false,
+        http: d.services.http.enabled ? d.services.http.page : false,
+      };
+    }
+    return s;
+  });
+  const portName = (id: string, i: number) => topo.devices.find((d) => d.id === id)?.ports[i]?.name ?? String(i);
+  const links: LinkSpec[] = topo.links.map((l) => [`${name(l.a.device)}:${portName(l.a.device, l.a.port)}`, `${name(l.b.device)}:${portName(l.b.device, l.b.port)}`]);
+  return { devices, links };
+}
+
+/** Kurzbeschreibung für Ausgaben (Geräte mit Adressen, Kabel). */
+export function describeTopology(topo: Topology): string {
+  const name = (id: string) => topo.devices.find((d) => d.id === id)?.name ?? '?';
+  const lines = topo.devices.map((d) => {
+    const ips = d.ports
+      .filter((p) => p.ip)
+      .map((p) => `${p.name} ${p.ip}/${p.mask}`)
+      .join(', ');
+    const extra = [
+      d.dhcpClient ? 'DHCP-Client' : '',
+      d.gateway ? (d.type === 'router' ? `Default-Route ${d.gateway}` : `GW ${d.gateway}`) : '',
+      d.dns ? `DNS ${d.dns}` : '',
+      d.nat ? 'NAT' : '',
+      d.dhcpPool?.enabled ? `DHCP-Pool ab ${d.dhcpPool.start}` : '',
+      d.type === 'server' && serverPools(d.services).some((p) => p.enabled)
+        ? `DHCP-Server: ${serverPools(d.services).filter((p) => p.enabled).map((p) => `${p.name ? p.name + ' ' : ''}ab ${p.start}`).join(', ')}`
+        : '',
+      d.type === 'server' && d.services?.dns.enabled ? `DNS-Server (${d.services.dns.records.length} Einträge)` : '',
+      d.ports.some((p) => p.relay) ? `Relay → ${d.ports.filter((p) => p.relay).map((p) => `${p.name}→${p.helper}`).join(', ')}` : '',
+    ].filter(Boolean);
+    return `- ${d.name} (${d.type})${ips ? `: ${ips}` : ''}${extra.length ? ` · ${extra.join(' · ')}` : ''}`;
+  });
+  const links = topo.links.map((l) => {
+    const pa = topo.devices.find((d) => d.id === l.a.device)?.ports[l.a.port]?.name;
+    const pb = topo.devices.find((d) => d.id === l.b.device)?.ports[l.b.port]?.name;
+    return `- ${name(l.a.device)}:${pa} ↔ ${name(l.b.device)}:${pb}`;
+  });
+  return `Geräte:\n${lines.join('\n')}\nKabel:\n${links.join('\n') || '(keine)'}`;
+}

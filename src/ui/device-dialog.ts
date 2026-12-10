@@ -1,0 +1,712 @@
+// Gerätedialog mit Reitern: Konfiguration, Dienste, Eingabeaufforderung, Browser, Status.
+import type { App } from './app';
+import { h } from './dom';
+import { executeCommand } from './terminal';
+import {
+  DEVICE_LABELS,
+  type DeviceConfig,
+  type DhcpPoolConfig,
+  type DnsRecord,
+  type RouteConfig,
+} from '../model/topology';
+import { isValidIp, isValidMask, prefixToMask } from '../net/addr';
+import type { StatusTable } from '../sim/device';
+import { PUBLIC_DNS } from '../sim/devices/internet';
+
+type TabId = 'config' | 'services' | 'cmd' | 'browser' | 'status';
+
+const TAB_LABELS: Record<TabId, string> = {
+  config: 'Konfiguration',
+  services: 'Dienste',
+  cmd: 'Eingabeaufforderung',
+  browser: 'Browser',
+  status: 'Status',
+};
+
+function tabsFor(cfg: DeviceConfig): TabId[] {
+  switch (cfg.type) {
+    case 'server':
+      return ['config', 'services', 'cmd', 'browser', 'status'];
+    case 'pc':
+    case 'laptop':
+    case 'phone':
+      return ['config', 'cmd', 'browser', 'status'];
+    default:
+      return ['config', 'status'];
+  }
+}
+
+// ---------- Formular-Helfer ----------
+
+interface FieldOpts {
+  validate?: (v: string) => boolean;
+  placeholder?: string;
+  disabled?: boolean;
+}
+
+function textField(label: string, value: string, onCommit: (v: string) => void, opts: FieldOpts = {}): HTMLElement {
+  const input = h('input', { type: 'text', value, placeholder: opts.placeholder, disabled: opts.disabled, spellcheck: 'false' });
+  const check = () => {
+    const v = input.value.trim();
+    input.classList.toggle('invalid', !!opts.validate && v !== '' && !opts.validate(v));
+  };
+  input.addEventListener('input', check);
+  input.addEventListener('change', () => {
+    check();
+    onCommit(input.value.trim());
+  });
+  check();
+  return h('label', { class: 'field' }, h('span', {}, label), input);
+}
+
+function inlineInput(value: string, onCommit: (v: string) => void, validate?: (v: string) => boolean, placeholder?: string): HTMLInputElement {
+  const input = h('input', { type: 'text', value, placeholder, spellcheck: 'false' });
+  const check = () => {
+    const v = input.value.trim();
+    input.classList.toggle('invalid', !!validate && v !== '' && !validate(v));
+  };
+  input.addEventListener('input', check);
+  input.addEventListener('change', () => {
+    check();
+    onCommit(input.value.trim());
+  });
+  check();
+  return input;
+}
+
+function select(options: [string, string][], value: string, onChange: (v: string) => void): HTMLSelectElement {
+  const s = h('select', {}, ...options.map(([v, l]) => h('option', { value: v }, l)));
+  s.value = value;
+  s.addEventListener('change', () => onChange(s.value));
+  return s;
+}
+
+function checkField(label: string, checked: boolean, onChange: (v: boolean) => void): HTMLElement {
+  const input = h('input', { type: 'checkbox', checked });
+  input.addEventListener('change', () => onChange(input.checked));
+  return h('label', { class: 'check' }, input, ` ${label}`);
+}
+
+function radio(name: string, label: string, checked: boolean, onSelect: () => void): HTMLElement {
+  const input = h('input', { type: 'radio', name, checked });
+  input.addEventListener('change', () => {
+    if (input.checked) onSelect();
+  });
+  return h('label', { class: 'check' }, input, ` ${label}`);
+}
+
+function textArea(label: string, value: string, rows: number, onCommit: (v: string) => void, placeholder = ''): HTMLElement {
+  const ta = h('textarea', { rows: String(rows), placeholder, spellcheck: 'false' });
+  ta.value = value;
+  ta.addEventListener('change', () => onCommit(ta.value));
+  return h('label', { class: 'field' }, h('span', {}, label), ta);
+}
+
+function parseRoutes(text: string): RouteConfig[] {
+  return text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const t = l.split(/\s+/).filter((x) => x.toLowerCase() !== 'via');
+      let [network = '', mask = '', nextHop = ''] = t;
+      if (network.includes('/')) {
+        const [n, p] = network.split('/');
+        nextHop = mask;
+        mask = prefixToMask(Number(p));
+        network = n;
+      }
+      return { network, mask, nextHop };
+    });
+}
+
+function parseRecords(text: string): DnsRecord[] {
+  return text
+    .split('\n')
+    .map((l) => l.trim().split(/\s+/))
+    .filter((t) => t.length >= 2 && t[0])
+    .map(([name, ip]) => ({ name, ip }));
+}
+
+function renderTable(t: StatusTable): HTMLElement {
+  return h(
+    'section',
+    {},
+    h('h3', {}, t.title),
+    t.rows.length
+      ? h(
+          'table',
+          { class: 'tbl' },
+          h('thead', {}, h('tr', {}, ...t.head.map((c) => h('th', {}, c)))),
+          h('tbody', {}, ...t.rows.map((r) => h('tr', {}, ...r.map((c) => h('td', { class: 'mono' }, c))))),
+        )
+      : h('p', { class: 'muted' }, '(leer)'),
+  );
+}
+
+// ---------- Dialog ----------
+
+export class DeviceDialog {
+  private readonly overlay: HTMLElement;
+  private readonly titleEl: HTMLElement;
+  private readonly tabsEl: HTMLElement;
+  private readonly body: HTMLElement;
+  private id: string | null = null;
+  private tab: TabId = 'config';
+  private snapshot = '';
+  private termOut: HTMLElement | null = null;
+  private histPos = -1;
+  private browserView: HTMLElement | null = null;
+  private browserKey = '';
+  private statusKey = '';
+
+  constructor(
+    private readonly app: App,
+    root: HTMLElement,
+  ) {
+    this.titleEl = h('h2');
+    this.tabsEl = h('nav', { class: 'tabs' });
+    this.body = h('div', { class: 'dlg-body' });
+    const box = h(
+      'div',
+      { class: 'dialog', role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'dlg-head' }, this.titleEl, h('button', { class: 'icon-btn', title: 'Schließen (Esc)', onClick: () => this.close() }, '✕')),
+      this.tabsEl,
+      this.body,
+    );
+    this.overlay = h('div', { class: 'overlay', hidden: true }, box);
+    this.overlay.addEventListener('pointerdown', (e) => {
+      if (e.target === this.overlay) this.close();
+    });
+    root.append(this.overlay);
+  }
+
+  isOpen(): boolean {
+    return this.id !== null;
+  }
+
+  private get cfg(): DeviceConfig | null {
+    return this.app.topo.devices.find((d) => d.id === this.id) ?? null;
+  }
+
+  open(id: string): void {
+    this.id = id;
+    this.tab = 'config';
+    this.overlay.hidden = false;
+    this.renderAll();
+  }
+
+  close(): void {
+    this.id = null;
+    this.overlay.hidden = true;
+    this.body.replaceChildren();
+    this.termOut = null;
+    this.browserView = null;
+  }
+
+  /** Wird bei jeder Änderung in der Simulation aufgerufen; aktualisiert nur dynamische Teile. */
+  refresh(): void {
+    if (!this.id) return;
+    const cfg = this.cfg;
+    if (!cfg) {
+      this.close();
+      return;
+    }
+    this.titleEl.textContent = `${cfg.name} (${DEVICE_LABELS[cfg.type]})`;
+    switch (this.tab) {
+      case 'config':
+      case 'services': {
+        const active = document.activeElement;
+        const editing = !!active && this.body.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
+        if (!editing && JSON.stringify(cfg) !== this.snapshot) this.renderTab();
+        break;
+      }
+      case 'cmd':
+        this.updateTerminal();
+        break;
+      case 'browser':
+        this.updateBrowser();
+        break;
+      case 'status':
+        this.updateStatus();
+        break;
+    }
+  }
+
+  private renderAll(): void {
+    const cfg = this.cfg;
+    if (!cfg) return;
+    const tabs = tabsFor(cfg);
+    if (!tabs.includes(this.tab)) this.tab = tabs[0];
+    this.titleEl.textContent = `${cfg.name} (${DEVICE_LABELS[cfg.type]})`;
+    this.tabsEl.replaceChildren(
+      ...tabs.map((t) =>
+        h(
+          'button',
+          {
+            class: t === this.tab ? 'active' : '',
+            onClick: () => {
+              this.tab = t;
+              this.renderAll();
+            },
+          },
+          TAB_LABELS[t],
+        ),
+      ),
+    );
+    this.renderTab();
+  }
+
+  /** Nach eigenen Formular-Änderungen: speichern, ohne das Formular neu aufzubauen. */
+  private commit(): void {
+    if (!this.id) return;
+    this.app.configChanged(this.id);
+    this.snapshot = JSON.stringify(this.cfg);
+  }
+
+  private renderTab(): void {
+    const cfg = this.cfg;
+    if (!cfg) return;
+    this.snapshot = JSON.stringify(cfg);
+    this.termOut = null;
+    this.browserView = null;
+    let content: (HTMLElement | null)[] = [];
+    switch (this.tab) {
+      case 'config':
+        content = this.configTab(cfg);
+        break;
+      case 'services':
+        content = this.servicesTab(cfg);
+        break;
+      case 'cmd':
+        content = this.terminalTab(cfg);
+        break;
+      case 'browser':
+        content = this.browserTab(cfg);
+        break;
+      case 'status':
+        this.statusKey = '';
+        this.body.replaceChildren();
+        this.updateStatus();
+        return;
+    }
+    let nodes = content.filter((c): c is HTMLElement => c !== null);
+    if ((this.tab === 'config' || this.tab === 'services') && this.app.isReadonly(cfg.id)) {
+      nodes = [
+        h('p', { class: 'hint' }, '🔒 Dieses Gerät ist in der Aufgabe schreibgeschützt. Du kannst seine Konfiguration ansehen, aber nicht ändern.'),
+        h('fieldset', { class: 'locked', disabled: true }, ...nodes),
+      ];
+    }
+    this.body.replaceChildren(...nodes);
+    if (this.tab === 'cmd') this.updateTerminal();
+    if (this.tab === 'browser') this.updateBrowser();
+  }
+
+  private simHint(): HTMLElement | null {
+    return this.app.mode === 'simulation'
+      ? h('p', { class: 'hint' }, 'Simulationsmodus: Pakete bewegen sich erst mit ▶ Abspielen oder ⏭ Schritt (Seitenleiste). Du kannst den Dialog dafür schließen.')
+      : null;
+  }
+
+  // ---------- Konfiguration ----------
+
+  private nameField(cfg: DeviceConfig): HTMLElement {
+    return textField('Gerätename', cfg.name, (v) => {
+      if (v) cfg.name = v;
+      this.commit();
+    });
+  }
+
+  private configTab(cfg: DeviceConfig): (HTMLElement | null)[] {
+    switch (cfg.type) {
+      case 'router':
+        return this.routerConfig(cfg);
+      case 'switch': {
+        const prio = select(
+          Array.from({ length: 16 }, (_, i): [string, string] => [String(i * 4096), String(i * 4096) + (i * 4096 === 32768 ? ' (Standard)' : i === 0 ? ' (wird sicher Root)' : '')]),
+          String(cfg.stpPriority ?? 32768),
+          (v) => {
+            cfg.stpPriority = Number(v);
+            this.commit();
+          },
+        );
+        return [
+          this.nameField(cfg),
+          h('p', { class: 'muted' }, 'Der Switch arbeitet auf Schicht 2 und braucht keine IP-Konfiguration. Er lernt automatisch, an welchem Port welche MAC-Adresse hängt (siehe Reiter „Status“).'),
+          h('p', { class: 'muted' }, `Ports: ${cfg.ports.map((p) => p.name).join(', ')}`),
+          h(
+            'fieldset',
+            {},
+            h('legend', {}, 'Spanning Tree (STP)'),
+            checkField('STP aktiv (verhindert Schleifen zwischen Switches)', cfg.stp !== false, (v) => {
+              cfg.stp = v;
+              this.commit();
+            }),
+            h('label', { class: 'field' }, h('span', {}, 'Bridge-Priorität (kleiner = wird eher Root-Bridge)'), prio),
+            h(
+              'p',
+              { class: 'muted' },
+              'Die Switches wählen den mit der kleinsten Bridge-ID (Priorität, dann MAC) zur Root-Bridge. Redundante Verbindungen werden blockiert ' +
+                '(orange LED) und springen bei einem Ausfall ein. LEDs: grün = Forwarding, gelb = Learning, orange = Blocking. ' +
+                'Ohne STP kreisen Broadcasts endlos (Broadcast-Sturm).',
+            ),
+          ),
+        ];
+      }
+      case 'internet':
+        return this.internetConfig(cfg);
+      default:
+        return this.hostConfig(cfg);
+    }
+  }
+
+  private hostConfig(cfg: DeviceConfig): (HTMLElement | null)[] {
+    const p = cfg.ports[0];
+    const dis = cfg.dhcpClient;
+    return [
+      this.nameField(cfg),
+      h('h3', {}, `Schnittstelle ${p.name}`),
+      h('p', { class: 'muted mono' }, `MAC-Adresse: ${p.mac}`),
+      h(
+        'div',
+        { class: 'radio-row' },
+        radio(`ipmode-${cfg.id}`, 'Statisch', !cfg.dhcpClient, () => {
+          cfg.dhcpClient = false;
+          this.commit();
+          this.renderTab();
+        }),
+        radio(`ipmode-${cfg.id}`, 'DHCP', cfg.dhcpClient, () => {
+          cfg.dhcpClient = true;
+          this.commit();
+          executeCommand(this.app, cfg.id, 'ipconfig /renew');
+          this.renderTab();
+        }),
+        cfg.dhcpClient
+          ? h('button', { onClick: () => executeCommand(this.app, cfg.id, 'ipconfig /renew') }, 'Adresse neu anfordern')
+          : null,
+      ),
+      h(
+        'div',
+        { class: 'grid2' },
+        textField('IP-Adresse', p.ip, (v) => ((p.ip = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: 'z. B. 192.168.1.20' }),
+        textField('Subnetzmaske', p.mask, (v) => ((p.mask = v), this.commit()), { validate: isValidMask, disabled: dis, placeholder: '255.255.255.0' }),
+        textField('Standard-Gateway', cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: 'z. B. 192.168.1.1' }),
+        textField('DNS-Server', cfg.dns, (v) => ((cfg.dns = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: 'z. B. 192.168.1.10' }),
+      ),
+      dis ? h('p', { class: 'muted' }, 'Die Werte werden per DHCP bezogen.') : null,
+    ];
+  }
+
+  private routerConfig(cfg: DeviceConfig): (HTMLElement | null)[] {
+    cfg.routes ??= [];
+    cfg.dhcpPool ??= { enabled: false, start: '', count: 50, mask: '255.255.255.0', gateway: '', dns: '' };
+    const rows = cfg.ports.map((p, i) =>
+      h(
+        'tr',
+        {},
+        h('td', {}, h('b', {}, p.name), i === 2 ? h('div', { class: 'muted' }, 'außen / Internet') : h('div', { class: 'muted' }, 'innen / LAN')),
+        h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, 'IP-Adresse')),
+        h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0')),
+        h('td', { class: 'mono muted small' }, p.mac),
+      ),
+    );
+    return [
+      this.nameField(cfg),
+      h('h3', {}, 'Schnittstellen'),
+      h(
+        'table',
+        { class: 'tbl form' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Port'), h('th', {}, 'IP-Adresse'), h('th', {}, 'Subnetzmaske'), h('th', {}, 'MAC'))),
+        h('tbody', {}, ...rows),
+      ),
+      h('h3', {}, 'Routing'),
+      textField('Default-Route (Next Hop, z. B. Gateway des Providers)', cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), {
+        validate: isValidIp,
+        placeholder: 'z. B. 203.0.113.1',
+      }),
+      textArea(
+        'Statische Routen – eine pro Zeile: Netz Maske NextHop  (oder Netz/Präfix NextHop)',
+        (cfg.routes ?? []).map((r) => `${r.network} ${r.mask} ${r.nextHop}`).join('\n'),
+        3,
+        (v) => {
+          cfg.routes = parseRoutes(v);
+          this.commit();
+        },
+        '192.168.2.0 255.255.255.0 10.0.0.2',
+      ),
+      h('h3', {}, 'NAT'),
+      checkField('NAT (PAT) aktivieren: innere Adressen werden beim Weg ins Internet durch die WAN-Adresse ersetzt', !!cfg.nat, (v) => {
+        cfg.nat = v;
+        this.commit();
+      }),
+      this.poolFields(
+        cfg.dhcpPool,
+        'Der Router vergibt Adressen an der Schnittstelle, in deren Netz die Start-Adresse liegt.',
+      ),
+      this.relayFields(cfg),
+    ];
+  }
+
+  /** DHCP-Relay (ip helper-address) pro Schnittstelle – standardmäßig aus. */
+  private relayFields(cfg: DeviceConfig): HTMLElement {
+    const rows = cfg.ports.map((p) => {
+      const ip = inlineInput(p.helper ?? '', (v) => ((p.helper = v), this.commit()), isValidIp, 'IP des DHCP-Servers');
+      ip.disabled = !p.relay;
+      const on = h('input', { type: 'checkbox', checked: !!p.relay });
+      on.addEventListener('change', () => {
+        p.relay = on.checked;
+        ip.disabled = !on.checked;
+        this.commit();
+      });
+      return h('tr', {}, h('td', {}, h('b', {}, p.name)), h('td', {}, h('label', { class: 'check' }, on, ' aktiv')), h('td', {}, ip));
+    });
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, 'DHCP-Relay (ip helper-address)'),
+      h(
+        'p',
+        { class: 'muted' },
+        'DHCP-Anfragen sind Broadcasts und werden vom Router nicht in andere Netze weitergeleitet. Steht der DHCP-Server in einem anderen Netz, ' +
+          'muss an der Schnittstelle zum Client-Netz das Relay eingeschaltet werden. Der Router schickt die Anfrage dann als Unicast an den Server ' +
+          'und trägt seine eigene Adresse als GIADDR ein – daran erkennt der Server, aus welchem Netz er eine Adresse vergeben muss.',
+      ),
+      h('table', { class: 'tbl form' }, h('thead', {}, h('tr', {}, h('th', {}, 'Schnittstelle'), h('th', {}, 'Relay'), h('th', {}, 'DHCP-Server'))), h('tbody', {}, ...rows)),
+    );
+  }
+
+  private internetConfig(cfg: DeviceConfig): (HTMLElement | null)[] {
+    const p = cfg.ports[0];
+    cfg.services ??= {
+      dhcp: { enabled: false, start: '', count: 0, mask: '', gateway: '', dns: '' },
+      dns: { enabled: true, records: [] },
+      http: { enabled: true, page: '' },
+    };
+    const services = cfg.services;
+    return [
+      this.nameField(cfg),
+      h('p', { class: 'muted' }, 'Die Internet-Wolke spielt den Provider: Sie ist das Gateway für den WAN-Port des Routers und stellt öffentliche Server bereit. Private Adressen (z. B. 192.168.x.x) werden nicht geroutet – dafür braucht der Router NAT.'),
+      h(
+        'div',
+        { class: 'grid2' },
+        textField('IP-Adresse (Provider-Gateway)', p.ip, (v) => ((p.ip = v), this.commit()), { validate: isValidIp }),
+        textField('Subnetzmaske', p.mask, (v) => ((p.mask = v), this.commit()), { validate: isValidMask }),
+      ),
+      h('p', { class: 'muted' }, `Öffentlicher DNS-Server: ${PUBLIC_DNS} (und ${p.ip || 'Gateway-IP'}). Jede Adresse unten beantwortet Ping und liefert eine Webseite.`),
+      textArea(
+        'Öffentliche Server – eine pro Zeile: Name IP-Adresse',
+        services.dns.records.map((r) => `${r.name} ${r.ip}`).join('\n'),
+        5,
+        (v) => {
+          services.dns.records = parseRecords(v);
+          this.commit();
+        },
+        'www.example.com 93.184.216.34',
+      ),
+    ];
+  }
+
+  private poolFields(pool: DhcpPoolConfig, note: string, opts: { legend?: string; named?: boolean; onRemove?: () => void } = {}): HTMLElement {
+    return h(
+      'fieldset',
+      {},
+      h(
+        'legend',
+        {},
+        opts.legend ?? 'DHCP-Server',
+        opts.onRemove ? h('button', { class: 'mini-btn', title: 'Bereich entfernen', onClick: opts.onRemove, style: 'margin-left:8px' }, '✕ entfernen') : null,
+      ),
+      checkField('aktiv', pool.enabled, (v) => {
+        pool.enabled = v;
+        this.commit();
+      }),
+      opts.named
+        ? textField('Name des Bereichs', pool.name ?? '', (v) => ((pool.name = v), this.commit()), { placeholder: 'z. B. Verwaltung, Klassenzimmer' })
+        : null,
+      h(
+        'div',
+        { class: 'grid2' },
+        textField('Start-Adresse', pool.start, (v) => ((pool.start = v), this.commit()), { validate: isValidIp, placeholder: '192.168.1.100' }),
+        textField('Anzahl Adressen', String(pool.count), (v) => {
+          pool.count = Math.max(1, Math.min(1000, parseInt(v, 10) || 1));
+          this.commit();
+        }, { validate: (v) => /^\d+$/.test(v) }),
+        textField('Subnetzmaske', pool.mask, (v) => ((pool.mask = v), this.commit()), { validate: isValidMask }),
+        textField('Standard-Gateway', pool.gateway, (v) => ((pool.gateway = v), this.commit()), { validate: isValidIp }),
+        textField('DNS-Server', pool.dns, (v) => ((pool.dns = v), this.commit()), { validate: isValidIp }),
+      ),
+      h('p', { class: 'muted' }, note),
+    );
+  }
+
+  // ---------- Dienste (Server) ----------
+
+  private servicesTab(cfg: DeviceConfig): (HTMLElement | null)[] {
+    const s = cfg.services;
+    if (!s) return [h('p', {}, 'Keine Dienste verfügbar.')];
+    s.dhcpExtra ??= [];
+    const extra = s.dhcpExtra;
+    const addPool = () => {
+      extra.push({ name: `Bereich ${extra.length + 2}`, enabled: true, start: '', count: 50, mask: '255.255.255.0', gateway: '', dns: this.cfg?.ports[0]?.ip ?? '' });
+      this.commit();
+      this.renderTab();
+    };
+    return [
+      h(
+        'p',
+        { class: 'muted' },
+        'Ein DHCP-Server kann mehrere Bereiche (Pools) haben – je einen pro Netz. Er wählt den Bereich, dessen Start-Adresse im Netz des Clients liegt: ' +
+          'ohne Relay das eigene Netz, bei Anfragen über ein DHCP-Relay das Netz der Relay-Adresse (GIADDR). Achtung: Nicht im selben Netz wie der DHCP-Server des Routers betreiben.',
+      ),
+      this.poolFields(s.dhcp, 'Bereich 1 – meist das Netz, in dem der Server selbst steht.', { legend: 'DHCP-Bereich 1', named: true }),
+      ...extra.map((p, i) =>
+        this.poolFields(p, 'Für ein anderes Netz: Gateway = Router-Adresse in diesem Netz; am Router dort das DHCP-Relay auf diesen Server einschalten.', {
+          legend: `DHCP-Bereich ${i + 2}`,
+          named: true,
+          onRemove: () => {
+            extra.splice(i, 1);
+            this.commit();
+            this.renderTab();
+          },
+        }),
+      ),
+      h('div', { class: 'task-actions' }, h('button', { onClick: addPool }, '+ Weiterer DHCP-Bereich')),
+      h(
+        'fieldset',
+        {},
+        h('legend', {}, 'DNS-Server'),
+        checkField('aktiv', s.dns.enabled, (v) => {
+          s.dns.enabled = v;
+          this.commit();
+        }),
+        textArea(
+          'Einträge (A-Records) – eine pro Zeile: Name IP-Adresse',
+          s.dns.records.map((r) => `${r.name} ${r.ip}`).join('\n'),
+          4,
+          (v) => {
+            s.dns.records = parseRecords(v);
+            this.commit();
+          },
+          'www.schule.lan 192.168.1.10',
+        ),
+        h('p', { class: 'muted' }, 'Unbekannte Namen leitet der Server an den DNS-Server weiter, der in seiner eigenen IP-Konfiguration eingetragen ist (z. B. 8.8.8.8).'),
+      ),
+      h(
+        'fieldset',
+        {},
+        h('legend', {}, 'Webserver (HTTP, Port 80)'),
+        checkField('aktiv', s.http.enabled, (v) => {
+          s.http.enabled = v;
+          this.commit();
+        }),
+        textArea('Inhalt der Startseite (HTML)', s.http.page, 8, (v) => {
+          s.http.page = v;
+          this.commit();
+        }),
+      ),
+    ];
+  }
+
+  // ---------- Eingabeaufforderung ----------
+
+  private terminalTab(cfg: DeviceConfig): (HTMLElement | null)[] {
+    this.termOut = h('pre', { class: 'term-out' });
+    this.histPos = -1;
+    const input = h('input', {
+      class: 'term-in',
+      type: 'text',
+      spellcheck: 'false',
+      autocomplete: 'off',
+      placeholder: 'z. B. ping 192.168.1.1  –  „help“ zeigt alle Befehle',
+    });
+    input.addEventListener('keydown', (e) => {
+      const term = this.app.terminal(cfg.id);
+      if (e.key === 'Enter') {
+        if (term.busy) return;
+        executeCommand(this.app, cfg.id, input.value);
+        input.value = '';
+        this.histPos = -1;
+        this.updateTerminal();
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        const hist = term.history;
+        if (!hist.length) return;
+        e.preventDefault();
+        if (e.key === 'ArrowUp') {
+          this.histPos = this.histPos < 0 ? hist.length - 1 : Math.max(0, this.histPos - 1);
+        } else {
+          if (this.histPos < 0) return;
+          this.histPos++;
+          if (this.histPos >= hist.length) {
+            this.histPos = -1;
+            input.value = '';
+            return;
+          }
+        }
+        input.value = hist[this.histPos];
+      }
+    });
+    requestAnimationFrame(() => input.focus());
+    return [
+      this.simHint(),
+      h('div', { class: 'terminal', onClick: () => input.focus() }, this.termOut, h('div', { class: 'term-line' }, h('span', {}, 'C:\\>'), input)),
+    ];
+  }
+
+  private updateTerminal(): void {
+    if (!this.termOut || !this.id) return;
+    const t = this.app.terminal(this.id);
+    const text = t.lines.join('\n') + (t.busy ? '\n… läuft …' : '');
+    if (this.termOut.textContent !== text) {
+      this.termOut.textContent = text;
+      this.termOut.scrollTop = this.termOut.scrollHeight;
+    }
+  }
+
+  // ---------- Browser ----------
+
+  private browserTab(cfg: DeviceConfig): (HTMLElement | null)[] {
+    const st = this.app.browser(cfg.id);
+    const url = h('input', { type: 'text', class: 'url', value: st.url, placeholder: 'z. B. www.example.com', spellcheck: 'false' });
+    const go = () => this.app.browse(cfg.id, url.value);
+    url.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') go();
+    });
+    this.browserView = h('div', { class: 'browser-view' });
+    this.browserKey = '';
+    return [this.simHint(), h('div', { class: 'url-bar' }, h('span', { class: 'muted' }, 'http://'), url, h('button', { onClick: go }, 'Öffnen')), this.browserView];
+  }
+
+  private updateBrowser(): void {
+    if (!this.browserView || !this.id) return;
+    const st = this.app.browser(this.id);
+    const key = `${st.loading}|${st.error ?? ''}|${st.status ?? ''}|${st.html ?? ''}`;
+    if (key === this.browserKey) return;
+    this.browserKey = key;
+    if (st.loading) {
+      this.browserView.replaceChildren(h('p', { class: 'muted' }, 'Seite wird geladen … (DNS → TCP-Verbindung → HTTP-Anfrage)'));
+    } else if (st.error) {
+      this.browserView.replaceChildren(h('div', { class: 'error' }, st.error));
+    } else if (st.html !== undefined) {
+      const frame = h('iframe', { sandbox: '', title: 'Webseite' });
+      frame.srcdoc = st.html;
+      this.browserView.replaceChildren(h('div', { class: 'muted' }, `HTTP ${st.status ?? ''} von ${st.ip ?? ''}`), frame);
+    } else {
+      this.browserView.replaceChildren(h('p', { class: 'muted' }, 'Gib eine Adresse ein und klicke auf „Öffnen“.'));
+    }
+  }
+
+  // ---------- Status ----------
+
+  private updateStatus(): void {
+    if (!this.id) return;
+    const dev = this.app.engine.device(this.id);
+    const tables = dev?.status() ?? [];
+    const key = JSON.stringify(tables);
+    if (key === this.statusKey) return;
+    this.statusKey = key;
+    this.body.replaceChildren(
+      ...tables.map(renderTable),
+      h('p', { class: 'muted' }, 'Die Tabellen füllen sich, sobald Pakete unterwegs waren. „↺ Zurücksetzen“ in der Seitenleiste leert sie.'),
+    );
+  }
+}

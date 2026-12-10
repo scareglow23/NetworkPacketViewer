@@ -1,0 +1,282 @@
+// Diskrete Ereignis-Simulation: Jede Übertragung über ein Kabel dauert genau einen Zeitschritt.
+// Die Engine kennt keine Oberfläche; die UI animiert die anstehenden Übertragungen.
+import { protoOf, summarize, type Frame, type Proto } from '../net/packets';
+import type { DeviceConfig, Topology } from '../model/topology';
+import type { SimDevice } from './device';
+import { SwitchDevice } from './devices/switch';
+import { HostDevice } from './devices/host';
+import { ServerDevice } from './devices/server';
+import { RouterDevice } from './devices/router';
+import { InternetDevice } from './devices/internet';
+
+export interface Endpoint {
+  device: string;
+  port: number;
+}
+
+export interface Delivery {
+  id: number;
+  sentAt: number;
+  time: number;
+  from: Endpoint;
+  to: Endpoint;
+  linkId: string;
+  frame: Frame;
+  /** Grund, falls der Empfänger den Frame verworfen/ignoriert hat */
+  dropped?: string;
+}
+
+export interface LogEntry {
+  id: number;
+  time: number;
+  /** Gerät, bei dem das Ereignis stattfindet */
+  at: string;
+  /** Absender (bei Paketen) */
+  from?: string;
+  info: string;
+  proto?: Proto;
+  frame?: Frame;
+  /** Nur bei Paketen: Absender/Empfänger mit Port */
+  link?: { from: Endpoint; to: Endpoint };
+  /** Der Empfänger hat den Frame verworfen (Grund) */
+  dropped?: string;
+}
+
+interface Timer {
+  id: number;
+  time: number;
+  fn: () => void;
+}
+
+function createSimDevice(cfg: DeviceConfig, engine: Engine): SimDevice {
+  switch (cfg.type) {
+    case 'switch':
+      return new SwitchDevice(cfg, engine);
+    case 'router':
+      return new RouterDevice(cfg, engine);
+    case 'internet':
+      return new InternetDevice(cfg, engine);
+    case 'server':
+      return new ServerDevice(cfg, engine);
+    default:
+      return new HostDevice(cfg, engine);
+  }
+}
+
+export class Engine {
+  static readonly MAX_LOG = 1000;
+  /** Höchstzahl gleichzeitig übertragener Frames (Schutz vor Broadcast-Stürmen) */
+  static readonly MAX_IN_FLIGHT = 1500;
+  private stormNotedAt = -1;
+  time = 0;
+  log: LogEntry[] = [];
+  readonly devices = new Map<string, SimDevice>();
+  private deliveries: Delivery[] = [];
+  private timers = new Map<number, Timer>();
+  private seq = 0;
+  private listeners = new Set<() => void>();
+
+  constructor(public topo: Topology) {
+    this.sync();
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Benachrichtigt die Oberfläche über Änderungen. */
+  changed(): void {
+    for (const fn of this.listeners) fn();
+  }
+
+  /** Gleicht die Laufzeitgeräte mit der Topologie ab (nach Hinzufügen/Löschen). */
+  sync(): void {
+    const ids = new Set(this.topo.devices.map((d) => d.id));
+    for (const id of [...this.devices.keys()]) if (!ids.has(id)) this.devices.delete(id);
+    for (const cfg of this.topo.devices) {
+      const existing = this.devices.get(cfg.id);
+      if (!existing || existing.cfg !== cfg) this.devices.set(cfg.id, createSimDevice(cfg, this));
+    }
+    const links = new Set(this.topo.links.map((l) => l.id));
+    this.deliveries = this.deliveries.filter((d) => links.has(d.linkId));
+    // Spanning Tree neu berechnen, wenn sich Kabel oder Geräte geändert haben
+    const sig = this.topo.devices.map((d) => d.id).join() + '|' + this.topo.links.map((l) => `${l.a.device}:${l.a.port}-${l.b.device}:${l.b.port}`).join();
+    if (sig !== this.stpSig) {
+      this.stpSig = sig;
+      this.restartStp();
+    }
+    this.changed();
+  }
+
+  private stpSig = '';
+
+  /** Startet Spanning Tree auf allen Switches neu (z. B. nach Änderung von Priorität oder STP an/aus). */
+  restartStp(): void {
+    for (const d of this.devices.values()) if (d instanceof SwitchDevice) d.stpRestart();
+  }
+
+  setTopology(topo: Topology): void {
+    this.topo = topo;
+    this.devices.clear();
+    this.deliveries = [];
+    this.timers.clear();
+    this.log = [];
+    this.time = 0;
+    this.sync();
+  }
+
+  device(id: string): SimDevice | undefined {
+    return this.devices.get(id);
+  }
+
+  name(id: string): string {
+    return this.topo.devices.find((d) => d.id === id)?.name ?? '?';
+  }
+
+  peerOf(device: string, port: number): (Endpoint & { linkId: string }) | null {
+    for (const l of this.topo.links) {
+      if (l.a.device === device && l.a.port === port) return { ...l.b, linkId: l.id };
+      if (l.b.device === device && l.b.port === port) return { ...l.a, linkId: l.id };
+    }
+    return null;
+  }
+
+  /** Legt einen Frame auf das Kabel am angegebenen Port. false, wenn kein Kabel steckt. */
+  transmit(device: string, port: number, frame: Frame): boolean {
+    const peer = this.peerOf(device, port);
+    if (!peer) return false;
+    if (this.deliveries.length >= Engine.MAX_IN_FLIGHT) {
+      // Schutz vor Broadcast-Stürmen (Schleife ohne Spanning Tree)
+      if (this.stormNotedAt !== this.time) {
+        this.stormNotedAt = this.time;
+        this.pushLog({
+          time: this.time,
+          at: this.name(device),
+          info: `Broadcast-Sturm! Über ${Engine.MAX_IN_FLIGHT} Frames gleichzeitig unterwegs – Schleife ohne Spanning Tree? Weitere Frames werden verworfen.`,
+        });
+      }
+      return true;
+    }
+    this.deliveries.push({
+      id: ++this.seq,
+      sentAt: this.time,
+      time: this.time + 1,
+      from: { device, port },
+      to: { device: peer.device, port: peer.port },
+      linkId: peer.linkId,
+      frame: structuredClone(frame),
+    });
+    this.changed();
+    return true;
+  }
+
+  setTimer(delay: number, fn: () => void): number {
+    const id = ++this.seq;
+    this.timers.set(id, { id, time: this.time + Math.max(1, Math.round(delay)), fn });
+    return id;
+  }
+
+  clearTimer(id: number): void {
+    this.timers.delete(id);
+  }
+
+  note(device: string, info: string): void {
+    this.pushLog({ time: this.time, at: this.name(device), info });
+    this.changed();
+  }
+
+  /** Wichtige Warnungen (z. B. Broadcast-Sturm, IP-Konflikt) – bleiben erhalten, auch wenn die Ereignisliste überläuft. */
+  readonly alerts: { seq: number; time: number; device: string; text: string }[] = [];
+  private alertSeq = 0;
+
+  alert(device: string, text: string): void {
+    this.note(device, text);
+    this.alerts.push({ seq: ++this.alertSeq, time: this.time, device: this.name(device), text });
+    if (this.alerts.length > 50) this.alerts.shift();
+  }
+
+  nextTime(): number | null {
+    let t: number | null = null;
+    for (const d of this.deliveries) if (t === null || d.time < t) t = d.time;
+    for (const tm of this.timers.values()) if (t === null || tm.time < t) t = tm.time;
+    return t;
+  }
+
+  /** Übertragungen, die beim nächsten advance() ankommen. */
+  upcoming(): Delivery[] {
+    const t = this.nextTime();
+    if (t === null) return [];
+    return this.deliveries.filter((d) => d.time === t);
+  }
+
+  inFlight(): Delivery[] {
+    return [...this.deliveries];
+  }
+
+  /** Springt zum nächsten Zeitpunkt und verarbeitet alle dort fälligen Ereignisse. */
+  advance(): Delivery[] {
+    const t = this.nextTime();
+    if (t === null) return [];
+    this.time = t;
+    const due = this.deliveries.filter((d) => d.time === t);
+    this.deliveries = this.deliveries.filter((d) => d.time !== t);
+    const dueTimers = [...this.timers.values()].filter((x) => x.time === t).sort((a, b) => a.id - b.id);
+    for (const d of due) {
+      const dev = this.devices.get(d.to.device);
+      if (!dev || !this.topo.links.some((l) => l.id === d.linkId)) continue;
+      const entry = this.pushLog({
+        time: t,
+        at: this.name(d.to.device),
+        from: this.name(d.from.device),
+        info: summarize(d.frame),
+        proto: protoOf(d.frame),
+        frame: d.frame,
+        link: { from: d.from, to: d.to },
+      });
+      this.current = d;
+      dev.receive(d.frame, d.to.port);
+      this.current = null;
+      if (d.dropped) entry.dropped = d.dropped;
+    }
+    for (const tm of dueTimers) {
+      if (this.timers.delete(tm.id)) tm.fn();
+    }
+    this.changed();
+    return due;
+  }
+
+  /** Für Tests: Simulation bis zum Ende laufen lassen. */
+  runUntilIdle(maxSteps = 5000): void {
+    let n = 0;
+    let frames = 0;
+    // Abbruch auch bei sehr vielen Frames (Broadcast-Sturm läuft sonst endlos)
+    while (this.nextTime() !== null && n++ < maxSteps && frames < 40000) frames += this.advance().length;
+  }
+
+  /** Leert Warteschlangen, Ereignisliste und alle Tabellen. */
+  reset(): void {
+    this.deliveries = [];
+    this.timers.clear();
+    this.log = [];
+    this.alerts.length = 0;
+    this.time = 0;
+    for (const d of this.devices.values()) d.reset();
+    this.changed();
+  }
+
+  private pushLog(e: Omit<LogEntry, 'id'>): LogEntry {
+    const entry: LogEntry = { id: ++this.seq, ...e };
+    this.log.push(entry);
+    if (this.log.length > Engine.MAX_LOG) this.log.splice(0, this.log.length - Engine.MAX_LOG);
+    return entry;
+  }
+
+  /** Frame, der gerade beim Empfänger verarbeitet wird */
+  private current: Delivery | null = null;
+
+  /** Vom Empfänger aufgerufen: Der gerade empfangene Frame wird verworfen/ignoriert. */
+  markDropped(reason: string): void {
+    if (this.current && !this.current.dropped) this.current.dropped = reason;
+  }
+}

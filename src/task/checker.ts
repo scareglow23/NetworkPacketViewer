@@ -1,0 +1,291 @@
+// Prüf-Engine: bewertet Regeln in einer unsichtbaren Kopie des Netzes und schlägt Regeln aus einer Lösung vor.
+import { Engine } from '../sim/engine';
+import { HostDevice, isApipa } from '../sim/devices/host';
+import { SwitchDevice } from '../sim/devices/switch';
+import { isEndDevice, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
+import { findRef, newId, describeCheck, type Check, type ConfigCheck } from '../model/task';
+import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask } from '../net/addr';
+
+export interface CheckResult {
+  check: Check;
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** Simuliertes Netz für die Prüfung (Kopie, damit die Arbeitsfläche unberührt bleibt). */
+class Sandbox {
+  readonly topo: Topology;
+  readonly engine: Engine;
+
+  constructor(topo: Topology) {
+    this.topo = structuredClone(topo);
+    this.engine = new Engine(this.topo);
+    // Wie im echten Netz: DHCP-Clients holen sich zuerst ihre Adressen
+    for (const dev of this.engine.devices.values()) {
+      if (dev instanceof HostDevice && dev.cfg.dhcpClient && this.engine.peerOf(dev.cfg.id, 0)) dev.renew(() => {}, () => {});
+    }
+    this.engine.runUntilIdle();
+  }
+
+  host(ref: string): HostDevice | string {
+    const cfg = findRef(this.topo, ref);
+    if (!cfg) return `Gerät „${ref}“ nicht gefunden`;
+    const dev = this.engine.device(cfg.id);
+    if (!(dev instanceof HostDevice)) return `${cfg.name} ist kein Endgerät`;
+    return dev;
+  }
+
+  ping(h: HostDevice, target: string): boolean {
+    let ok = false;
+    h.ping(
+      target,
+      (l) => {
+        if (l.startsWith('Antwort von') && l.includes('Bytes=')) ok = true;
+      },
+      () => {},
+      2,
+    );
+    this.engine.runUntilIdle();
+    return ok;
+  }
+}
+
+function cidrContains(network: string, ip: string): boolean {
+  const [net, p] = network.split('/');
+  const prefix = Number(p ?? 32);
+  if (!isValidIp(net) || !Number.isFinite(prefix)) return false;
+  return sameSubnet(ip, net, prefixToMask(prefix));
+}
+
+const norm = (s: string | undefined) => (s ?? '').trim().toLowerCase();
+
+function configValue(d: DeviceConfig, c: ConfigCheck): string {
+  switch (c.field) {
+    case 'ip':
+      return d.ports[c.port]?.ip ?? '';
+    case 'mask':
+      return d.ports[c.port]?.mask ?? '';
+    case 'gateway':
+      return d.gateway;
+    case 'dns':
+      return d.dns;
+    case 'defaultRoute':
+      return d.type === 'router' ? d.gateway : '';
+    case 'dhcpClient':
+      return String(d.dhcpClient);
+    case 'nat':
+      return String(!!d.nat);
+    case 'dhcpServer':
+      return String(d.type === 'router' ? !!d.dhcpPool?.enabled : serverPools(d.services).some((p) => p.enabled));
+    case 'dnsServer':
+      return String(!!d.services?.dns.enabled);
+    case 'httpServer':
+      return String(!!d.services?.http.enabled);
+    case 'dnsRecord':
+      return '';
+    case 'dhcpRelay': {
+      const p = d.ports[c.port];
+      return p?.relay ? (p.helper ?? '').trim() : '(aus)';
+    }
+    case 'stpRoot':
+      return ''; // wird in der Simulation ermittelt (runCheck)
+  }
+}
+
+function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; detail: string } {
+  switch (c.type) {
+    case 'devices': {
+      const n = topo.devices.filter((d) => d.type === c.deviceType).length;
+      return { ok: n >= c.min, detail: `${n} vorhanden` };
+    }
+    case 'link': {
+      const a = findRef(topo, c.a);
+      const b = findRef(topo, c.b);
+      if (!a || !b) return { ok: false, detail: 'Gerät fehlt' };
+      const ok = topo.links.some(
+        (l) => (l.a.device === a.id && l.b.device === b.id) || (l.a.device === b.id && l.b.device === a.id),
+      );
+      return { ok, detail: ok ? 'verbunden' : 'kein direktes Kabel' };
+    }
+    case 'config': {
+      const d = findRef(topo, c.device);
+      if (!d) return { ok: false, detail: 'Gerät fehlt' };
+      if (c.field === 'stpRoot') {
+        const s = box();
+        const sim = s.engine.device(d.id);
+        if (!(sim instanceof SwitchDevice)) return { ok: false, detail: `${d.name} ist kein Switch` };
+        const isRoot = sim.isRoot();
+        return { ok: String(isRoot) === c.value, detail: isRoot ? 'ist Root-Bridge' : `Root-Bridge ist ${s.topo.devices.find((x) => x.type === 'switch' && (s.engine.device(x.id) as SwitchDevice).isRoot())?.name ?? '–'}` };
+      }
+      if (c.field === 'dnsRecord') {
+        const [name, ip] = c.value.trim().split(/\s+/);
+        const recs = d.services?.dns.records ?? [];
+        const ok = recs.some((r) => norm(r.name) === norm(name) && (!ip || r.ip.trim() === ip));
+        return { ok, detail: ok ? 'Eintrag vorhanden' : 'Eintrag fehlt oder falsch' };
+      }
+      const actual = configValue(d, c);
+      const ok = norm(actual) === norm(c.value);
+      const shown = actual === 'true' ? 'ja' : actual === 'false' ? 'nein' : actual || '(leer)';
+      return { ok, detail: `aktuell: ${shown}` };
+    }
+    case 'ping': {
+      const s = box();
+      const h = s.host(c.from);
+      if (typeof h === 'string') return { ok: false, detail: h };
+      const target = findRef(s.topo, c.to);
+      const ips = target ? target.ports.map((p) => p.ip).filter(isValidIp) : [c.to.trim()];
+      if (target && ips.length === 0) return { ok: c.expect === false, detail: `${target.name} hat keine IP-Adresse` };
+      const reached = ips.some((ip) => s.ping(h, ip));
+      return { ok: reached === c.expect, detail: reached ? 'erreichbar' : 'nicht erreichbar' };
+    }
+    case 'dhcp': {
+      const s = box();
+      const h = s.host(c.device);
+      if (typeof h === 'string') return { ok: false, detail: h };
+      if (!h.cfg.dhcpClient) return { ok: false, detail: 'ist nicht auf DHCP eingestellt' };
+      h.renew(() => {}, () => {});
+      s.engine.runUntilIdle();
+      if (!h.hasIp()) return { ok: false, detail: 'keine Antwort von einem DHCP-Server' };
+      if (isApipa(h.ip)) return { ok: false, detail: `nur APIPA-Adresse ${h.ip} – kein DHCP-Server hat geantwortet` };
+      if (c.network && !cidrContains(c.network, h.ip)) return { ok: false, detail: `erhielt ${h.ip} (falsches Netz)` };
+      return { ok: true, detail: `erhielt ${h.ip}` };
+    }
+    case 'dns': {
+      const s = box();
+      const h = s.host(c.from);
+      if (typeof h === 'string') return { ok: false, detail: h };
+      let answer: string | null = null;
+      h.resolve(c.name, (ip) => {
+        answer = ip;
+      });
+      s.engine.runUntilIdle();
+      const a = answer as string | null;
+      if (!a) return { ok: false, detail: 'Name wurde nicht aufgelöst' };
+      if (c.expectIp && a !== c.expectIp.trim()) return { ok: false, detail: `liefert ${a}` };
+      return { ok: true, detail: `→ ${a}` };
+    }
+    case 'http': {
+      const s = box();
+      const h = s.host(c.from);
+      if (typeof h === 'string') return { ok: false, detail: h };
+      let got = false;
+      let detail = 'keine Antwort';
+      h.browse(c.url, (r) => {
+        if (r.ok && r.body !== undefined) {
+          got = !c.contains || r.body.toLowerCase().includes(c.contains.toLowerCase());
+          detail = got ? `HTTP ${r.status}` : 'Seite ohne den erwarteten Inhalt';
+        } else {
+          detail = r.error ?? `HTTP ${r.status ?? '?'}`;
+        }
+      });
+      s.engine.runUntilIdle();
+      return { ok: got === c.expect, detail };
+    }
+  }
+}
+
+/** Bewertet alle Regeln für das angegebene Netz. */
+export function evaluate(checks: Check[], topo: Topology): CheckResult[] {
+  let sandbox: Sandbox | null = null;
+  const box = () => (sandbox ??= new Sandbox(topo));
+  return checks.map((check) => {
+    let r: { ok: boolean; detail: string };
+    try {
+      r = runCheck(check, topo, box);
+    } catch (e) {
+      r = { ok: false, detail: `Prüfung fehlgeschlagen: ${(e as Error).message}` };
+    }
+    return { check, label: describeCheck(check, topo), ...r };
+  });
+}
+
+export function score(results: CheckResult[]): { points: number; max: number } {
+  let points = 0;
+  let max = 0;
+  for (const r of results) {
+    max += r.check.points;
+    if (r.ok) points += r.check.points;
+  }
+  return { points, max };
+}
+
+// ---------- Vorschläge aus einer Lösung ----------
+
+const MAX_PAIRWISE = 5;
+
+/** Regel ohne id; points optional (Omit verteilt über die Union) */
+type DistOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+type NewCheck = DistOmit<Check, 'id' | 'points'> & { points?: number };
+
+/** Erzeugt sinnvolle Regeln aus dem aktuellen (gelösten) Netz – nur solche, die dort erfüllt sind. */
+export function suggestChecks(topo: Topology): Check[] {
+  const cands: Check[] = [];
+  const add = (c: NewCheck) => cands.push({ id: newId(), points: 1, ...c } as Check);
+  const hosts = topo.devices.filter((d) => isEndDevice(d.type));
+  const clients = hosts.filter((d) => d.type !== 'server');
+  const servers = topo.devices.filter((d) => d.type === 'server');
+  const routers = topo.devices.filter((d) => d.type === 'router');
+  const internet = topo.devices.find((d) => d.type === 'internet');
+  const firstClient = clients[0] ?? hosts[0];
+
+  // Geräte
+  const counts = new Map<DeviceType, number>();
+  for (const d of topo.devices) counts.set(d.type, (counts.get(d.type) ?? 0) + 1);
+  for (const [deviceType, min] of counts) add({ type: 'devices', deviceType, min });
+
+  // Erreichbarkeit
+  if (hosts.length <= MAX_PAIRWISE) {
+    for (const a of hosts) for (const b of hosts) if (a !== b) add({ type: 'ping', from: a.id, to: b.id, expect: true, points: 2 });
+  } else {
+    for (const a of clients) for (const b of [...servers, ...routers]) add({ type: 'ping', from: a.id, to: b.id, expect: true, points: 2 });
+  }
+  for (const a of clients) for (const r of routers) if (hosts.length <= MAX_PAIRWISE) add({ type: 'ping', from: a.id, to: r.id, expect: true });
+
+  // DHCP
+  for (const d of hosts) {
+    if (!d.dhcpClient) continue;
+    const p = d.ports[0];
+    const network = isValidIp(p.ip) && isValidMask(p.mask) ? `${networkAddress(p.ip, p.mask)}/${prefixLength(p.mask)}` : '';
+    add({ type: 'dhcp', device: d.id, network, points: 2 });
+  }
+
+  // Server-Konfiguration, DNS, HTTP
+  for (const s of servers) {
+    if (!s.dhcpClient && s.ports[0].ip) add({ type: 'config', device: s.id, field: 'ip', port: 0, value: s.ports[0].ip });
+    const svc = s.services;
+    if (!svc) continue;
+    if (svc.dns.enabled) {
+      for (const r of svc.dns.records) {
+        add({ type: 'config', device: s.id, field: 'dnsRecord', port: 0, value: `${r.name} ${r.ip}` });
+        if (firstClient) add({ type: 'dns', from: firstClient.id, name: r.name, expectIp: r.ip, points: 2 });
+        if (svc.http.enabled && r.ip === s.ports[0].ip && firstClient) {
+          const h1 = /<h1[^>]*>([^<]{2,60})<\/h1>/i.exec(svc.http.page)?.[1]?.trim() ?? '';
+          add({ type: 'http', from: firstClient.id, url: r.name, contains: h1, expect: true, points: 2 });
+        }
+      }
+    }
+  }
+
+  // Router
+  for (const r of routers) {
+    if (r.nat) add({ type: 'config', device: r.id, field: 'nat', port: 0, value: 'true' });
+    if (r.dhcpPool?.enabled) add({ type: 'config', device: r.id, field: 'dhcpServer', port: 0, value: 'true' });
+  }
+
+  // Internet
+  const rec = internet?.services?.dns.records[0];
+  if (internet && rec && firstClient) {
+    add({ type: 'ping', from: firstClient.id, to: rec.name, expect: true, points: 2 });
+    add({ type: 'http', from: firstClient.id, url: rec.name, contains: '', expect: true, points: 2 });
+  }
+
+  // Nur Regeln vorschlagen, die in der Lösung erfüllt sind
+  const results = evaluate(cands, topo);
+  return results.filter((r) => r.ok).map((r) => r.check);
+}
+
+/** Fürs Abgabeprotokoll: aktueller Stand pro Regel */
+export function summarizeResults(results: CheckResult[]): { label: string; ok: boolean; points: number; max: number }[] {
+  return results.map((r) => ({ label: r.label, ok: r.ok, points: r.ok ? r.check.points : 0, max: r.check.points }));
+}

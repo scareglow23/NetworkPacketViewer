@@ -1,0 +1,230 @@
+// Datenmodell der Topologie (wird als JSON gespeichert).
+import { randomMac } from '../net/addr';
+
+export type DeviceType = 'pc' | 'laptop' | 'phone' | 'server' | 'switch' | 'router' | 'internet';
+
+export const DEVICE_TYPES: DeviceType[] = ['router', 'switch', 'pc', 'laptop', 'phone', 'server', 'internet'];
+
+export const DEVICE_LABELS: Record<DeviceType, string> = {
+  pc: 'PC',
+  laptop: 'Notebook',
+  phone: 'Handy',
+  server: 'Server',
+  switch: 'Switch',
+  router: 'Router',
+  internet: 'Internet',
+};
+
+const NAME_BASE: Record<DeviceType, string> = {
+  pc: 'PC',
+  laptop: 'Notebook',
+  phone: 'Handy',
+  server: 'Server',
+  switch: 'Switch',
+  router: 'Router',
+  internet: 'Internet',
+};
+
+export interface PortConfig {
+  name: string;
+  mac: string;
+  ip: string;
+  mask: string;
+  /** Router: DHCP-Relay (ip helper-address) an dieser Schnittstelle aktiv */
+  relay?: boolean;
+  /** Router: IP-Adresse des DHCP-Servers, an den weitergeleitet wird */
+  helper?: string;
+}
+
+export interface DhcpPoolConfig {
+  /** Bezeichnung des Bereichs (z. B. „Klassenzimmer“) */
+  name?: string;
+  enabled: boolean;
+  start: string;
+  count: number;
+  mask: string;
+  gateway: string;
+  dns: string;
+}
+
+export interface DnsRecord {
+  name: string;
+  ip: string;
+}
+
+export interface ServicesConfig {
+  /** Erster DHCP-Bereich (meist das eigene Netz) */
+  dhcp: DhcpPoolConfig;
+  /** Weitere DHCP-Bereiche, z. B. für Netze hinter einem DHCP-Relay */
+  dhcpExtra?: DhcpPoolConfig[];
+  dns: { enabled: boolean; records: DnsRecord[] };
+  http: { enabled: boolean; page: string };
+}
+
+export interface RouteConfig {
+  network: string;
+  mask: string;
+  nextHop: string;
+}
+
+export interface DeviceConfig {
+  id: string;
+  type: DeviceType;
+  name: string;
+  x: number;
+  y: number;
+  ports: PortConfig[];
+  /** Endgeräte: Standard-Gateway; Router: Default-Route (Next Hop) */
+  gateway: string;
+  dns: string;
+  dhcpClient: boolean;
+  services?: ServicesConfig;
+  routes?: RouteConfig[];
+  nat?: boolean;
+  dhcpPool?: DhcpPoolConfig;
+  /** Switch: Spanning Tree aktiv (Standard: an) */
+  stp?: boolean;
+  /** Switch: STP-Bridge-Priorität (Standard 32768, Vielfache von 4096) */
+  stpPriority?: number;
+}
+
+export interface LinkEnd {
+  device: string;
+  port: number;
+}
+
+export interface LinkConfig {
+  id: string;
+  a: LinkEnd;
+  b: LinkEnd;
+}
+
+export interface Topology {
+  devices: DeviceConfig[];
+  links: LinkConfig[];
+}
+
+export const DEFAULT_PAGE = `<!doctype html>
+<html>
+<body style="font-family: sans-serif">
+  <h1>Willkommen!</h1>
+  <p>Diese Seite wird vom simulierten Webserver ausgeliefert.</p>
+</body>
+</html>`;
+
+export const DEFAULT_INTERNET_RECORDS: DnsRecord[] = [
+  { name: 'www.example.com', ip: '93.184.216.34' },
+  { name: 'www.example.org', ip: '93.184.216.35' },
+  { name: 'www.beispiel.de', ip: '198.51.100.20' },
+];
+
+/** Alle DHCP-Bereiche eines Servers (erster + weitere) */
+export function serverPools(s: ServicesConfig | undefined): DhcpPoolConfig[] {
+  return s ? [s.dhcp, ...(s.dhcpExtra ?? [])] : [];
+}
+
+export function isEndDevice(t: DeviceType): boolean {
+  return t === 'pc' || t === 'laptop' || t === 'phone' || t === 'server';
+}
+
+export function uid(prefix: string): string {
+  return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function port(name: string, ip = '', mask = '255.255.255.0'): PortConfig {
+  return { name, mac: randomMac(), ip, mask };
+}
+
+export function defaultPool(): DhcpPoolConfig {
+  return { enabled: false, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '' };
+}
+
+function uniqueName(topo: Topology, base: string, bare: boolean): string {
+  const names = new Set(topo.devices.map((d) => d.name));
+  if (bare && !names.has(base)) return base;
+  let i = bare ? 1 : 0;
+  while (names.has(`${base}${i}`)) i++;
+  return `${base}${i}`;
+}
+
+export function createDevice(type: DeviceType, x: number, y: number, topo: Topology): DeviceConfig {
+  const d: DeviceConfig = {
+    id: uid(type),
+    type,
+    name: uniqueName(topo, NAME_BASE[type], type === 'internet'),
+    x: Math.round(x),
+    y: Math.round(y),
+    ports: [],
+    gateway: '',
+    dns: '',
+    dhcpClient: false,
+  };
+  switch (type) {
+    case 'pc':
+    case 'laptop':
+      d.ports = [port('Fa0')];
+      break;
+    case 'phone':
+      d.ports = [port('Fa0')];
+      d.dhcpClient = true;
+      break;
+    case 'server':
+      d.ports = [port('Eth0')];
+      d.services = {
+        dhcp: defaultPool(),
+        dns: { enabled: false, records: [] },
+        http: { enabled: true, page: DEFAULT_PAGE },
+      };
+      break;
+    case 'switch':
+      d.ports = Array.from({ length: 8 }, (_, i) => port(`Fa0/${i + 1}`, '', ''));
+      break;
+    case 'router':
+      d.ports = [port('Gi0/0'), port('Gi0/1'), port('WAN')];
+      d.routes = [];
+      d.nat = false;
+      d.dhcpPool = defaultPool();
+      break;
+    case 'internet':
+      d.ports = [port('Eth0', '203.0.113.1')];
+      d.services = {
+        dhcp: defaultPool(),
+        dns: { enabled: true, records: DEFAULT_INTERNET_RECORDS.map((r) => ({ ...r })) },
+        http: { enabled: true, page: '' },
+      };
+      break;
+  }
+  return d;
+}
+
+export function findDevice(topo: Topology, id: string): DeviceConfig | undefined {
+  return topo.devices.find((d) => d.id === id);
+}
+
+export function linkAt(topo: Topology, end: LinkEnd): LinkConfig | undefined {
+  return topo.links.find(
+    (l) =>
+      (l.a.device === end.device && l.a.port === end.port) || (l.b.device === end.device && l.b.port === end.port),
+  );
+}
+
+export function freePorts(topo: Topology, d: DeviceConfig): number[] {
+  return d.ports.map((_, i) => i).filter((i) => !linkAt(topo, { device: d.id, port: i }));
+}
+
+/** Verbindet zwei Ports. Gibt eine Fehlermeldung zurück oder null bei Erfolg. */
+export function connect(topo: Topology, a: LinkEnd, b: LinkEnd): string | null {
+  if (a.device === b.device) return 'Ein Gerät kann nicht mit sich selbst verbunden werden.';
+  if (linkAt(topo, a) || linkAt(topo, b)) return 'Der Port ist bereits belegt.';
+  topo.links.push({ id: uid('link'), a: { ...a }, b: { ...b } });
+  return null;
+}
+
+export function removeDevice(topo: Topology, id: string): void {
+  topo.devices = topo.devices.filter((d) => d.id !== id);
+  topo.links = topo.links.filter((l) => l.a.device !== id && l.b.device !== id);
+}
+
+export function removeLink(topo: Topology, id: string): void {
+  topo.links = topo.links.filter((l) => l.id !== id);
+}
