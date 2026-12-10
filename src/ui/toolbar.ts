@@ -120,7 +120,7 @@ export class Toolbar {
     const app = this.app;
     this.openMenu(anchor, [
       h('div', { class: 'menu-title' }, 'Beispielnetze'),
-      this.item('Kleines Netz – Switch und 3 Geräte', () => app.loadExample('klein'), 'Gut zum Einstieg: ein Netz, feste IP-Adressen'),
+      this.item('Kleines Netz – Switch, 2 PCs, Notebook', () => app.loadExample('klein'), 'Gut zum Einstieg: ein Netz, feste IP-Adressen'),
       this.item('Schulnetz – Router, Server, DHCP, DNS, Internet', () => app.loadExample('schule')),
     ]);
   }

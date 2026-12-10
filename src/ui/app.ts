@@ -118,7 +118,9 @@ export class App {
   private uiPending = false;
 
   constructor(private readonly root: HTMLElement) {
-    this.topo = this.loadAutosave() ?? createStarter();
+    const saved = this.loadAutosave();
+    const firstVisit = !saved;
+    this.topo = saved ?? createStarter();
     this.loadView();
     this.loadTaskState();
     this.engine = new Engine(this.topo);
@@ -151,6 +153,8 @@ export class App {
     const ex = m ? EXAMPLE_TASKS[Number(m[1]) - 1] : undefined;
     if (ex) this.loadTask(structuredClone(ex.task), 'student');
     else this.startDhcpClients();
+    // Beim ersten Besuch das Startnetz mittig zeigen
+    if (firstVisit && !ex) requestAnimationFrame(() => this.canvas.fit(1));
     requestAnimationFrame(this.loop);
   }
 
@@ -978,6 +982,8 @@ export class App {
       return;
     }
     this.replaceTopology(kind === 'klein' ? createStarter() : createExample());
+    // Beispiel mittig zeigen (nie größer als 100 %)
+    requestAnimationFrame(() => this.canvas.fit(1));
   }
 
   /** Öffnet Netzwerk (.json), Aufgabe (.pva) oder Abgabe (.pvr) – der Typ wird am Inhalt erkannt. */
