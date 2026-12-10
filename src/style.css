@@ -458,8 +458,10 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-bott
 .encap-seg.kept { opacity: 0.75; border-style: dotted; }
 .encap-label.pending { opacity: 0.35; }
 .encap-label.sealed { opacity: 0.5; }
-.encap-empty { border: 1px dashed #dde3ea; border-radius: 3px; min-height: 30px; }
+.encap-empty { border: 1px dashed #dde3ea; border-radius: 3px; min-height: 30px; display: flex; align-items: center; padding: 0 8px; font-size: 11px; font-style: italic; color: #9aa5b1; }
 .encap-progress { margin-left: auto; align-self: center; font-size: 12px; }
+.flow-head { margin: 12px 0 6px; font-size: 14px; }
+.flow-head .muted { font-weight: 400; }
 @keyframes encap-in {
   from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: none; }
