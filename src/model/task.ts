@@ -33,7 +33,7 @@ export const CONFIG_FIELD_LABELS: Record<ConfigField, string> = {
   dnsRecord: 'DNS-Eintrag vorhanden („Name IP“)',
   dhcpRelay: 'DHCP-Relay aktiv → Server-IP (Router)',
   stpRoot: 'ist STP-Root-Bridge (Switch)',
-  stp: 'Spanning Tree im Netz eingeschaltet',
+  stp: 'Spanning Tree aktiv (Switch)',
   portVlan: 'Switch-Port: VLAN-Nummer oder „trunk“',
   ip6: 'IPv6-Adresse (z. B. 2001:db8:1::1/64)',
 };
@@ -289,7 +289,7 @@ export function describeCheck(c: Check, topo: Topology): string {
         case 'stpRoot':
           return `${dn} ${yes ? 'ist' : 'ist NICHT'} die Root-Bridge (STP)`;
         case 'stp':
-          return `Spanning Tree ist im Netz ${yes ? 'eingeschaltet' : 'ausgeschaltet'}`;
+          return `${dn}: Spanning Tree ${yes ? 'aktiv' : 'aus'}`;
         case 'ip6':
           return `${dn} ${dev?.ports[c.port]?.name ?? ''}: IPv6-Adresse = ${c.value}`;
         case 'portVlan': {

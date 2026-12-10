@@ -70,7 +70,7 @@ describe('Broadcast-Sturm-Beispiel', () => {
 
   it('mit STP an allen Switches: kein Sturm, Ping klappt', () => {
     const topo = createStormDemo();
-    topo.stp = true;
+    for (const d of topo.devices) if (d.type === 'switch') d.stp = true;
     const engine = new Engine(topo);
     engine.runUntilIdle(); // STP konvergieren lassen
     const pc0 = topo.devices.find((d) => d.name === 'PC0')!;

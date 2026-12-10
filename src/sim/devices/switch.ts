@@ -60,7 +60,7 @@ export class SwitchDevice extends SimDevice {
   rootPort: number | null = null;
 
   get stpEnabled(): boolean {
-    return this.engine.topo.stp !== false;
+    return this.cfg.stp !== false;
   }
 
   /** Bridge-ID = Priorität (5-stellig) + "." + MAC – lexikografisch vergleichbar */
@@ -190,8 +190,11 @@ export class SwitchDevice extends SimDevice {
 
   receive(frame: Frame, port: number): void {
     if (this.stp.length !== this.cfg.ports.length) this.stpRestart();
-    if (this.stpEnabled && frame.payload.kind === 'BPDU') {
-      this.onBpdu(frame.payload, port);
+    if (frame.payload.kind === 'BPDU') {
+      // Ohne STP nimmt der Switch nicht teil und reicht BPDUs auch nicht weiter →
+      // die anderen Switches erkennen die Schleife nicht mehr (ein Switch reicht, um STP auszuhebeln)
+      if (this.stpEnabled) this.onBpdu(frame.payload, port);
+      else this.drop('Spanning Tree ist an diesem Switch aus – BPDU wird verworfen');
       return;
     }
     const state = this.portState(port);

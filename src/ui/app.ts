@@ -363,17 +363,6 @@ export class App {
     this.toast(on ? 'IPv6 eingeschaltet: Router mit RA verteilen Präfixe, Endgeräte bilden ihre Adressen per SLAAC.' : 'IPv6 ausgeschaltet.');
   }
 
-  /** Spanning Tree für das ganze Netz ein-/ausschalten */
-  setStp(on: boolean): void {
-    if (on) delete this.topo.stp;
-    else this.topo.stp = false;
-    this.engine.restartStp();
-    this.structureChanged();
-    this.toolbar.render();
-    this.renderAll();
-    this.toast(on ? 'Spanning Tree eingeschaltet: Redundante Verbindungen zwischen Switches werden blockiert.' : 'Spanning Tree ausgeschaltet: Schleifen zwischen Switches führen zum Broadcast-Sturm.');
-  }
-
   /** SLAAC anstoßen (Router Solicitation), z. B. nach Kabel anstecken oder Umschalten auf "automatisch" */
   requestSlaac(id: string): void {
     const dev = this.engine.device(id);
@@ -455,8 +444,12 @@ export class App {
 
   // ---------- Mehrfachauswahl, Kopieren, Einfügen ----------
 
-  setSelection(ids: Iterable<string>): void {
+  /** Auswahl hervorheben? (Einzelklick wählt nur still aus – Rahmen nur bei Rahmen- bzw. Mehrfachauswahl) */
+  selectionVisible = true;
+
+  setSelection(ids: Iterable<string>, visible = true): void {
     this.selection = new Set([...ids].filter((id) => this.topo.devices.some((d) => d.id === id)));
+    this.selectionVisible = visible;
     this.canvas.render();
   }
 

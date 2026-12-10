@@ -210,7 +210,7 @@ export class DeviceDialog {
     const next = list[(i + dir + list.length) % list.length];
     const tab = this.tab;
     this.open(next.id);
-    this.app.setSelection([next.id]);
+    this.app.setSelection([next.id], false);
     if (tabsFor(next).includes(tab) && tab !== 'config') {
       this.tab = tab;
       this.renderAll();
@@ -354,7 +354,11 @@ export class DeviceDialog {
       case 'switch':
         return [
           this.nameField(cfg),
-          h('p', { class: 'muted' }, 'Der Switch arbeitet auf Schicht 2 und braucht keine IP-Konfiguration. Er lernt automatisch, an welchem Port welche MAC-Adresse hängt (siehe Reiter „Status“). Spanning Tree wird für das ganze Netz in der Werkzeugleiste ein- und ausgeschaltet (Knopf „STP“).'),
+          h('p', { class: 'muted' }, 'Der Switch arbeitet auf Schicht 2 und braucht keine IP-Konfiguration. Er lernt automatisch, an welchem Port welche MAC-Adresse hängt (siehe Reiter „Status“).'),
+          checkField('Spanning Tree (STP) aktiv – verhindert Schleifen zwischen Switches', cfg.stp !== false, (v) => {
+            cfg.stp = v;
+            this.commit();
+          }),
           this.vlanFields(cfg),
         ];
       case 'internet':

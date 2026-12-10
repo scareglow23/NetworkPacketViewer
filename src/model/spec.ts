@@ -125,8 +125,6 @@ export type LinkSpec = [string, string] | { a: string; b: string };
 export interface NetworkSpec {
   /** IPv6 im Netz einschalten (Standard: aus) */
   ipv6?: boolean;
-  /** Spanning Tree im ganzen Netz (Standard: an) */
-  stp?: boolean;
   devices: DeviceSpec[];
   links?: LinkSpec[];
 }
@@ -151,13 +149,7 @@ function findPort(d: DeviceConfig, name: string): number {
 export function specToTopology(spec: NetworkSpec): BuildResult {
   if (!spec || !Array.isArray(spec.devices)) throw new Error('"devices" fehlt oder ist keine Liste.');
   const usesV6 = spec.devices.some((d) => d.ip6 || d.routes6 || Object.values(d.interfaces ?? {}).some((i) => i.ip6 || i.ra));
-  const topo: Topology = {
-    devices: [],
-    links: [],
-    ...(spec.ipv6 ? { ipv6: true } : {}),
-    // STP gilt fürs ganze Netz; "stp": false an einem Switch (älteres Format) schaltet es ebenfalls aus
-    ...(spec.stp === false || spec.devices.some((d) => d.type === 'switch' && d.stp === false) ? { stp: false } : {}),
-  };
+  const topo: Topology = { devices: [], links: [], ...(spec.ipv6 ? { ipv6: true } : {}) };
   const warnings: string[] = [];
   const byName = new Map<string, DeviceConfig>();
   const ipCheck = (what: string, v: string | undefined) => {
@@ -332,6 +324,7 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
         if (pc.vlan !== undefined && !isValidVlan(Number(pc.vlan))) w(`${p.name}: VLAN ${pc.vlan} ist ungültig (1–4094).`);
       }
 
+      if (s.stp !== undefined) d.stp = !!s.stp;
       if (s.stpPriority !== undefined) {
         const p = Math.round(Number(s.stpPriority) / 4096) * 4096;
         if (p !== Number(s.stpPriority)) w(`STP-Priorität muss ein Vielfaches von 4096 sein – auf ${p} gerundet.`);
@@ -444,6 +437,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
       }
       if (Object.keys(ports).length) s.ports = ports;
 
+      if (d.stp === false) s.stp = false;
       if (d.stpPriority !== undefined && d.stpPriority !== 32768) s.stpPriority = d.stpPriority;
     }
     if (d.type === 'server' && d.services) {
@@ -459,7 +453,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
   });
   const portName = (id: string, i: number) => topo.devices.find((d) => d.id === id)?.ports[i]?.name ?? String(i);
   const links: LinkSpec[] = topo.links.map((l) => [`${name(l.a.device)}:${portName(l.a.device, l.a.port)}`, `${name(l.b.device)}:${portName(l.b.device, l.b.port)}`]);
-  return { ...(topo.ipv6 ? { ipv6: true } : {}), ...(topo.stp === false ? { stp: false } : {}), devices, links };
+  return { ...(topo.ipv6 ? { ipv6: true } : {}), devices, links };
 }
 
 /** Kurzbeschreibung für Ausgaben (Geräte mit Adressen, Kabel). */

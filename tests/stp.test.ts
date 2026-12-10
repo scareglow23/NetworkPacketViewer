@@ -87,7 +87,7 @@ describe('Spanning Tree', () => {
 
   it('ohne STP: Broadcast-Sturm wird erkannt und begrenzt', () => {
     const { topo } = specToTopology(triangle);
-    topo.stp = false;
+    for (const d of topo.devices) if (d.type === 'switch') d.stp = false;
     const engine = new Engine(topo);
     const pc1 = engine.device(topo.devices.find((d) => d.name === 'PC1')!.id) as HostDevice;
     pc1.ping('10.0.0.2', () => {}, () => {}, 1);
@@ -124,5 +124,19 @@ describe('Spanning Tree', () => {
     l.renew(() => {}, () => {});
     engine.runUntilIdle();
     expect(l.ip).toMatch(/^192\.168\.1\.1\d\d$/);
+  });
+});
+
+describe('STP an einem einzelnen Switch aus', () => {
+  it('reicht für einen Broadcast-Sturm (der Switch verwirft BPDUs)', () => {
+    const { topo } = specToTopology(triangle);
+    const sw = topo.devices.filter((d) => d.type === 'switch');
+    sw[2].stp = false;
+    const engine = new Engine(topo);
+    engine.runUntilIdle();
+    const pc1 = engine.device(topo.devices.find((d) => d.name === 'PC1')!.id) as HostDevice;
+    pc1.ping('10.0.0.2', () => {}, () => {}, 1);
+    engine.runUntilIdle();
+    expect(engine.alerts.some((a) => a.text.includes('Broadcast-Sturm'))).toBe(true);
   });
 });

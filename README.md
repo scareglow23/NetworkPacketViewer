@@ -41,7 +41,7 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 
 - **Spanning Tree (802.1D, vereinfacht):** Switches wählen die Root-Bridge (kleinste Priorität/MAC) und blockieren redundante Ports.
   - LEDs am Kabel: grün = Forwarding, gelb = Learning, orange = Blocking. BPDUs erscheinen als eigenes Protokoll „STP“.
-  - Einstellungen am Switch (Konfiguration): STP an/aus und Priorität. Rollen und Zustände zeigt der Reiter „Status“.
+  - Einstellung am Switch (Konfiguration): STP an/aus. Schon ein Switch ohne STP hebelt den Schutz aus (er verwirft die BPDUs), dann gibt es einen Broadcast-Sturm. Rollen und Zustände zeigt der Reiter „Status“.
   - Ohne STP entsteht bei Schleifen ein Broadcast-Sturm, mit Warnung.
 - **DHCP-Relay** (`ip helper-address`): Router → Konfiguration → „DHCP-Relay“ an der Schnittstelle zum Client-Netz einschalten und die Server-IP eintragen. Standardmäßig ist es aus.
 - **APIPA:** Ohne DHCP-Server vergibt sich ein Client 169.254.x.y/16.

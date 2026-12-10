@@ -123,7 +123,8 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
       const d = findRef(topo, c.device);
       if (!d) return { ok: false, detail: 'Gerät fehlt' };
       if (c.field === 'stp') {
-        const on = topo.stp !== false;
+        if (d.type !== 'switch') return { ok: false, detail: `${d.name} ist kein Switch` };
+        const on = d.stp !== false;
         return { ok: String(on) === c.value.trim().toLowerCase(), detail: on ? 'STP ist an' : 'STP ist aus' };
       }
       if (c.field === 'stpRoot') {

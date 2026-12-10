@@ -268,7 +268,7 @@ export class Canvas {
       const title = [dev.name, ...dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}/${p.mask}`)].join('\n');
       const source = tool.kind === 'pdu' && tool.from === dev.id;
       const first = tool.kind === 'cable' && tool.first?.device === dev.id;
-      const selected = this.app.selection.has(dev.id);
+      const selected = this.app.selectionVisible && this.app.selection.has(dev.id);
       d += `<g class="dev${source || first ? ' active' : ''}${selected ? ' selected' : ''}" data-id="${esc(dev.id)}" transform="translate(${dev.x},${dev.y})">
         <title>${esc(title)}</title>
         <rect class="halo" x="-38" y="-32" width="76" height="${76 + lines.length * 13}" rx="8"/>
@@ -589,7 +589,7 @@ export class Canvas {
     if (dr.moved) this.app.deviceMoved();
     else {
       // Klick auf ein Gerät: auswählen (Entf löscht es) und Konfiguration öffnen
-      this.app.setSelection([dr.id]);
+      this.app.setSelection([dr.id], false);
       this.app.dialog.open(dr.id);
     }
   }
@@ -690,7 +690,7 @@ export class Canvas {
       if (!multi) entries.push(btn('⚙ Konfigurieren', () => app.dialog.open(devId)));
       entries.push(
         btn('⧉ Kopieren (Strg+C)', () => {
-          if (!multi) app.setSelection([devId]);
+          if (!multi) app.setSelection([devId], false);
           app.copySelection();
         }),
       );
