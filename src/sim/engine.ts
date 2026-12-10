@@ -242,7 +242,8 @@ export class Engine {
         link: { from: d.from, to: d.to },
       });
       this.current = d;
-      dev.receive(d.frame, d.to.port);
+      // Kopie übergeben: Router ändern TTL/NAT direkt am Paket – der protokollierte Frame soll so bleiben, wie er ankam
+      dev.receive(structuredClone(d.frame), d.to.port);
       this.current = null;
       if (d.dropped) entry.dropped = d.dropped;
     }

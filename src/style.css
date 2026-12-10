@@ -401,6 +401,85 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-bott
 .osi-steps { margin: 4px 0; padding-left: 20px; font-size: 13px; }
 .osi-steps li { margin: 4px 0; }
 
+/* Schichtfarben (OSI) */
+.l7, .l6, .l5 { --lc: #7c3aed; --lb: #f1ebfe; }
+.l4 { --lc: #0284c7; --lb: #e3f3fc; }
+.l3 { --lc: #16a34a; --lb: #e3f7ea; }
+.l2 { --lc: #ea580c; --lb: #fff0e5; }
+.l1 { --lc: #64748b; --lb: #eef1f5; }
+.layer-badge {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--lc);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Kapselung: Treppe aus Header-Blöcken */
+.encap-controls { display: flex; gap: 6px; margin: 6px 0 10px; flex-wrap: wrap; }
+.encap-grid { display: grid; gap: 4px 2px; align-items: stretch; overflow-x: auto; padding-bottom: 4px; }
+.encap-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-left: 4px solid var(--lc);
+  background: var(--lb);
+  border-radius: 3px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.encap-label b { color: var(--lc); }
+.encap-pdu { margin-left: auto; color: #6b7785; font-size: 11px; }
+.encap-seg {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 64px;
+  padding: 3px 6px;
+  background: var(--lb);
+  border: 1px solid var(--lc);
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 1.25;
+}
+.encap-seg.new { box-shadow: 0 0 0 2px var(--lc) inset; }
+.encap-seg-label { font-weight: 700; color: var(--lc); white-space: nowrap; }
+.encap-seg-detail { font-family: ui-monospace, Consolas, monospace; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.encap-seg.bits { font-family: ui-monospace, Consolas, monospace; color: #475569; letter-spacing: 1px; white-space: nowrap; overflow: hidden; }
+.encap-note {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-left: 4px solid var(--lc);
+  background: var(--lb);
+  border-radius: 3px;
+  font-size: 13px;
+}
+
+/* Entkapselung beim Empfänger */
+.tbl.osi.decap td { vertical-align: top; font-size: 13px; }
+.tbl.osi.decap td.osi-layer { white-space: nowrap; border-left: 4px solid var(--lc); }
+.tbl.osi.decap td.osi-layer b { color: var(--lc); }
+.tbl.osi.decap tr.off td.osi-layer { border-left-color: #d5dbe2; }
+.tbl.osi.decap tr.off td.osi-layer b { color: #a9b3bf; }
+.tbl.osi.decap tr.stop td { font-weight: 600; }
+.tbl.osi.decap tr.stop.drop td { background: #fdecec; }
+.tbl.osi.decap tr.stop.forward td { background: #fff7e0; }
+.tbl.osi.decap tr.stop.deliver td { background: #e8f7ee; }
+.verdict { margin-top: 8px; padding: 6px 10px; border-radius: 4px; font-weight: 700; font-size: 13px; }
+.verdict.drop { background: #fbe1e1; color: #a61b1b; }
+.verdict.forward { background: #fff1cc; color: #8a5a00; }
+.verdict.deliver, .verdict.up { background: #dcf3e4; color: #17663a; }
+
+/* Vergleich mit dem vorigen Hop */
+.tbl.hop-diff td { font-size: 13px; }
+.tbl.hop-diff tr.changed td { background: #fff4d6; font-weight: 600; }
+.tbl.hop-diff tr.why td { font-size: 12px; color: #6b5200; background: #fffaeb; padding-top: 0; }
+
 /* ---------- Aufgaben ---------- */
 .task-panel {
   flex: 0 0 340px;

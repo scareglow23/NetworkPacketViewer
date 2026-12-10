@@ -4,10 +4,8 @@ import { h } from './dom';
 import type { Endpoint } from '../sim/engine';
 import type { Frame, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
 import { isNdp, shortBridge, summarize } from '../net/packets';
-import { BROADCAST_IP, BROADCAST_MAC } from '../net/addr';
-import { L3Device } from '../sim/l3';
-import { isMulticast6 } from '../net/ipv6';
-import { SwitchDevice } from '../sim/devices/switch';
+import type { LogEntry } from '../sim/engine';
+import { encapsulation, hopChanges, inbound, LAYER_NAMES, previousHop, segmentsAfter, type SenderRole, type Verdict } from './osi';
 import { DEVICE_LABELS } from '../model/topology';
 
 interface Cell {
@@ -267,193 +265,24 @@ function tcpHeader(t: TcpSegment): Header {
 
 // ---------- OSI-Sicht ----------
 
-interface OsiRow {
-  layer: number;
-  name: string;
-  pdu: string;
-  text: string;
-}
-
-function osiRows(f: Frame, fromPort: string, toPort: string): OsiRow[] {
-  const p = f.payload;
-  const rows: OsiRow[] = [];
-  let app = '';
-  let l4 = '';
-  let l3 = '';
-  if (p.kind === 'IPv4' || p.kind === 'IPv6') {
-    const x = p.payload;
-    l3 =
-      p.kind === 'IPv6'
-        ? `IPv6 ${p.src} → ${p.dst}, Hop Limit ${p.hopLimit}${x.kind === 'ICMPv6' ? ` · ${summarize({ ...f, vlan: undefined })}` : ''}`
-        : `IPv4 ${p.src} → ${p.dst}, TTL ${p.ttl}${x.kind === 'ICMP' ? ' · ICMP' : ''}`;
-    if (x.kind === 'UDP') {
-      l4 = `UDP Port ${x.srcPort} → ${x.dstPort}`;
-      const m = x.payload;
-      app =
-        m.kind === 'DHCP'
-          ? `DHCP ${m.op}`
-          : m.kind === 'DHCPv6'
-            ? `DHCPv6 ${m.op}`
-            : `DNS ${m.response ? 'Antwort' : 'Anfrage'} (${m.qtype ?? 'A'}) „${m.name}“`;
-    } else if (x.kind === 'TCP') {
-      l4 = `TCP Port ${x.srcPort} → ${x.dstPort} [${x.flags.join(', ')}]`;
-      if (x.http) app = x.http.method ? `HTTP GET ${x.http.path ?? '/'}` : `HTTP ${x.http.status}`;
-    }
-  }
-  rows.push({ layer: 7, name: 'Anwendung', pdu: 'Daten', text: app || '–' });
-  rows.push({ layer: 6, name: 'Darstellung', pdu: 'Daten', text: '–' });
-  rows.push({ layer: 5, name: 'Sitzung', pdu: 'Daten', text: '–' });
-  rows.push({ layer: 4, name: 'Transport', pdu: 'Segment', text: l4 || '–' });
-  rows.push({ layer: 3, name: 'Vermittlung', pdu: 'Paket', text: l3 || (p.kind === 'ARP' ? '(ARP verbindet Schicht 2 und 3)' : '–') });
-  rows.push({
-    layer: 2,
-    name: 'Sicherung',
-    pdu: 'Frame',
-    text: `${p.kind === 'BPDU' ? '802.3/LLC' : 'Ethernet II'} ${f.src} → ${f.dst}${p.kind === 'ARP' ? ` · ARP ${p.op === 'request' ? 'Anfrage' : 'Antwort'}` : ''}${p.kind === 'BPDU' ? ` · STP-BPDU (Root ${shortBridge(p.root)}, Kosten ${p.cost})` : ''}`,
-  });
-  rows.push({ layer: 1, name: 'Bitübertragung', pdu: 'Bits', text: `Kabel: ${fromPort} → ${toPort}` });
-  return rows;
-}
-
-/** Was macht der Empfänger mit dem Frame? (eingehende Verarbeitung, von Schicht 1 nach oben) */
-function inbound(app: App, f: Frame, to: Endpoint): string[] {
-  const cfg = app.topo.devices.find((d) => d.id === to.device);
-  const dev = app.engine.device(to.device);
-  if (!cfg) return ['Das Gerät existiert nicht mehr.'];
-  const port = cfg.ports[to.port];
-  const steps: string[] = [`Schicht 1: Das Signal kommt an Port ${port?.name ?? '?'} an.`];
-  if (f.payload.kind === 'BPDU') {
-    if (cfg.type !== 'switch') {
-      steps.push('Schicht 2: STP-BPDUs sind nur für Switches bestimmt → wird ignoriert.');
-      return steps;
-    }
-    const b = f.payload;
-    steps.push(
-      `STP: Der Switch vergleicht die BPDU (Root ${shortBridge(b.root)}, Kosten ${b.cost}) mit seinem bisher besten Wissen.`,
-      'STP: Ist die Root-ID kleiner, wird sie übernommen. Der Port mit dem günstigsten Weg zur Root wird Root-Port; ' +
-        'in jedem Segment wird der Port mit der besten BPDU Designated-Port, alle anderen Switch-Ports werden blockiert.',
-      'BPDUs werden nicht weitergeleitet – jeder Switch erzeugt eigene BPDUs mit seinen Werten.',
-    );
-    return steps;
-  }
-  if (cfg.type === 'switch') {
-    const sw = dev instanceof SwitchDevice ? dev : null;
-    if (sw && port) {
-      const v = sw.isTrunk(to.port) ? (f.vlan ?? sw.nativeVlan(to.port)) : sw.accessVlan(to.port);
-      steps.push(
-        sw.isTrunk(to.port)
-          ? `VLAN: ${port.name} ist ein Trunk → der Frame gehört zu VLAN ${v}${f.vlan === undefined ? ' (ungetaggt = Native VLAN)' : ' (802.1Q-Tag)'}.`
-          : `VLAN: ${port.name} ist Access-Port in VLAN ${v} → der Frame gehört zu VLAN ${v}. Er wird nur an Ports dieses VLANs (und passende Trunks) weitergegeben.`,
-      );
-    }
-    steps.push(`Schicht 2: Die Quell-MAC ${f.src} wird mit Port ${port?.name} in die MAC-Adresstabelle eingetragen.`);
-    if (f.dst === BROADCAST_MAC) steps.push('Schicht 2: Die Ziel-MAC ist ein Broadcast → der Frame wird an alle anderen Ports geflutet.');
-    else steps.push(`Schicht 2: Die Ziel-MAC ${f.dst} wird in der MAC-Tabelle gesucht → gezielt weiterleiten, falls bekannt, sonst an alle anderen Ports fluten.`);
-    steps.push('Ein Switch schaut nicht in die höheren Schichten.');
-    return steps;
-  }
-  if (!port) return steps;
-  if (f.dst !== port.mac && f.dst !== BROADCAST_MAC) {
-    steps.push(`Schicht 2: Die Ziel-MAC ${f.dst} ist nicht meine (${port.mac}) → der Frame wird verworfen.`);
-    return steps;
-  }
-  steps.push(`Schicht 2: Die Ziel-MAC ${f.dst === BROADCAST_MAC ? 'ist ein Broadcast' : 'passt'} → der Inhalt wird an die nächste Schicht übergeben.`);
-  const p = f.payload;
-  if (p.kind === 'ARP') {
-    if (p.senderIp === '0.0.0.0') {
-      steps.push(
-        port.ip && p.targetIp === port.ip
-          ? `ARP-Probe: Jemand prüft, ob ${p.targetIp} frei ist – das ist meine Adresse → ich antworte, der Prüfende erkennt den Konflikt.`
-          : `ARP-Probe: Jemand prüft (z. B. nach DHCP), ob ${p.targetIp} frei ist – nicht meine Adresse → ignorieren.`,
-      );
-      return steps;
-    }
-    if (port.ip && p.targetIp === port.ip && p.senderIp !== p.targetIp) {
-      steps.push(`ARP: Die Anfrage gilt meiner IP ${port.ip} → ${p.senderIp} = ${p.senderMac} wird in die ARP-Tabelle eingetragen.`);
-      if (p.op === 'request') steps.push(`ARP: Eine Antwort mit meiner MAC ${port.mac} wird direkt an ${p.senderMac} gesendet.`);
-    } else if (p.senderIp === p.targetIp) {
-      steps.push(`ARP: Gratuitous ARP – ${p.senderIp} gibt seine Adresse bekannt. Ein vorhandener Eintrag wird aktualisiert.`);
-    } else {
-      steps.push(`ARP: Gesucht wird ${p.targetIp}, nicht meine Adresse → die Anfrage wird ignoriert.`);
-    }
-    return steps;
-  }
-  if (p.kind === 'IPv6') {
-    const m = p.payload;
-    const mine = dev instanceof L3Device && dev.isLocalIp6(p.dst);
-    if (!mine) {
-      if (cfg.type === 'router' && !isMulticast6(p.dst)) {
-        steps.push(`Schicht 3: Die Ziel-IP ${p.dst} gehört nicht dem Router → IPv6-Routingtabelle, Hop Limit um 1 verringern, weiterleiten.`);
-      } else {
-        steps.push(`Schicht 3: Die Ziel-IP ${p.dst} ist nicht meine (bzw. Multicast-Gruppe nicht abonniert) → verwerfen.`);
-      }
-      return steps;
-    }
-    steps.push(
-      `Schicht 3: Die Ziel-IP ${p.dst} ${isMulticast6(p.dst) ? 'ist eine Multicast-Gruppe, in der ich bin' : 'gehört mir'} → weiter an ${m.kind === 'ICMPv6' ? 'ICMPv6' : m.kind}.`,
-    );
-    if (m.kind !== 'ICMPv6') {
-      steps.push(`Schicht 4: ${m.kind} Zielport ${m.dstPort} → zuständige Anwendung bzw. zuständiger Dienst.`);
-      steps.push(`Schicht 7: ${summarize(f)}`);
-      return steps;
-    }
-    switch (m.type) {
-      case 'ns':
-        steps.push(`NDP: Gesucht wird ${m.target}. Ist das meine Adresse, antworte ich mit einem Neighbor Advertisement (meine MAC) – das ersetzt ARP.`);
-        break;
-      case 'na':
-        steps.push(`NDP: ${m.target} = ${m.mac} wird in den Neighbor Cache eingetragen; wartende Pakete können jetzt raus.`);
-        break;
-      case 'rs':
-        steps.push(cfg.type === 'router' ? 'NDP: Ein Gerät sucht einen Router → ich antworte mit einem Router Advertisement (Präfix für SLAAC).' : 'NDP: Router Solicitation – nur Router antworten darauf.');
-        break;
-      case 'ra':
-        steps.push(`NDP: Router Advertisement mit Präfix ${m.prefix}/${m.prefixLen} → bei SLAAC bildet das Gerät daraus seine Adresse (Präfix + EUI-64 aus der MAC); der Router wird Standard-Gateway.`);
-        break;
-      case 'echo-request':
-        steps.push('ICMPv6: Echo-Anfrage → eine Echo-Antwort wird an den Absender gesendet.');
-        break;
-      default:
-        steps.push(`ICMPv6: ${summarize(f)} → das Ergebnis wird an ping/tracert gemeldet.`);
-    }
-    return steps;
-  }
-  const local = p.dst === BROADCAST_IP || (dev instanceof L3Device && dev.isLocalIp(p.dst));
-  if (!local) {
-    if (cfg.type === 'router') {
-      steps.push(`Schicht 3: Die Ziel-IP ${p.dst} gehört nicht dem Router → in der Routingtabelle nachsehen, TTL um 1 verringern und weiterleiten.`);
-      if (cfg.nat && to.port !== 2) steps.push('NAT: Geht das Paket über den WAN-Port hinaus, wird die private Quelladresse durch die WAN-Adresse ersetzt.');
-    } else if (cfg.type === 'internet') {
-      steps.push(`Schicht 3: Für die Ziel-IP ${p.dst} gibt es im Internet keinen Server → das Paket wird verworfen.`);
-    } else {
-      steps.push(`Schicht 3: Die Ziel-IP ${p.dst} ist nicht meine → das Paket wird verworfen (Endgeräte leiten nicht weiter).`);
-    }
-    return steps;
-  }
-  if (cfg.type === 'router' && cfg.nat && to.port === 2 && p.dst === port.ip && p.payload.kind !== 'ICMP') {
-    steps.push('NAT: Die Antwort an die WAN-Adresse wird über die NAT-Tabelle der inneren Adresse zugeordnet und weitergeleitet.');
-  }
-  steps.push(`Schicht 3: Die Ziel-IP ${p.dst} ${p.dst === BROADCAST_IP ? 'ist ein Broadcast' : 'gehört mir'} → weiter an ${p.payload.kind}.`);
-  const x = p.payload;
-  if (x.kind === 'ICMP') {
-    if (x.type === 'echo-request') steps.push('ICMP: Echo-Anfrage → eine Echo-Antwort wird an den Absender gesendet.');
-    else steps.push(`ICMP: ${summarize(f)} → das Ergebnis wird an ping/tracert gemeldet.`);
-  } else {
-    steps.push(`Schicht 4: ${x.kind} Zielport ${x.dstPort} → zuständige Anwendung bzw. zuständiger Dienst.`);
-    steps.push(`Schicht 7: ${summarize(f)}`);
-  }
-  return steps;
-}
-
 // ---------- Fenster ----------
 
 export interface PduInfo {
   frame: Frame;
   title: string;
   link?: { from: Endpoint; to: Endpoint };
+  /** Zeitpunkt, zu dem der Frame losgeschickt wurde (für den Vergleich mit dem vorigen Hop) */
+  sentAt?: number;
 }
 
-type PduTab = 'osi' | 'headers';
+type PduTab = 'headers' | 'encap' | 'decap' | 'hop';
+
+const VERDICT_TEXT: Record<Verdict, string> = {
+  up: 'weiter nach oben',
+  deliver: 'angekommen und verarbeitet',
+  forward: 'weitergeleitet',
+  drop: 'verworfen',
+};
 
 /** Schwebendes, verschiebbares Popup (nicht modal) – die Simulation bleibt bedienbar. */
 export class PduWindow {
@@ -463,6 +292,8 @@ export class PduWindow {
   private readonly body: HTMLElement;
   private info: PduInfo | null = null;
   private tab: PduTab = 'headers';
+  /** Kapselung: Wie viele Schritte sind aufgedeckt? (-1 = alle) */
+  private encapShown = -1;
   private dragOffset: { x: number; y: number } | null = null;
 
   constructor(
@@ -506,6 +337,7 @@ export class PduWindow {
   /** Öffnet das Popup; mit `at` neben dieser Bildschirmposition (z. B. dem angeklickten Paket). */
   open(info: PduInfo, at?: { x: number; y: number }): void {
     const wasOpen = this.isOpen();
+    if (this.info?.frame !== info.frame) this.encapShown = -1;
     this.info = info;
     this.pop.hidden = false;
     this.render();
@@ -528,14 +360,27 @@ export class PduWindow {
     this.pop.style.top = `${ny}px`;
   }
 
+  private deviceName(id: string): string {
+    return this.app.topo.devices.find((d) => d.id === id)?.name ?? '?';
+  }
+
+  private prevHop(info: PduInfo): LogEntry | null {
+    if (!info.link || info.sentAt === undefined) return null;
+    return previousHop(this.app.engine.log, info.frame, info.link, info.sentAt);
+  }
+
   private render(): void {
     const info = this.info;
     if (!info) return;
     this.titleEl.textContent = `PDU – ${info.title}`;
+    const prev = this.prevHop(info);
     const tabs: [PduTab, string][] = [
       ['headers', 'Header & Inhalt'],
-      ['osi', 'OSI-Modell'],
+      ['encap', 'Kapselung'],
+      ...(info.link ? ([['decap', 'Beim Empfänger']] as [PduTab, string][]) : []),
+      ...(prev ? ([['hop', 'Änderung am Hop']] as [PduTab, string][]) : []),
     ];
+    if (!tabs.some(([id]) => id === this.tab)) this.tab = 'headers';
     this.tabsEl.replaceChildren(
       ...tabs.map(([id, label]) =>
         h(
@@ -551,7 +396,15 @@ export class PduWindow {
         ),
       ),
     );
-    this.body.replaceChildren(...(this.tab === 'headers' ? this.renderHeaders(info.frame) : this.renderOsi(info)));
+    const content =
+      this.tab === 'headers'
+        ? this.renderHeaders(info.frame)
+        : this.tab === 'encap'
+          ? this.renderEncap(info, prev)
+          : this.tab === 'decap'
+            ? this.renderDecap(info)
+            : this.renderHop(info, prev);
+    this.body.replaceChildren(...content);
   }
 
   private renderHeaders(f: Frame): HTMLElement[] {
@@ -589,41 +442,185 @@ export class PduWindow {
     ];
   }
 
-  private renderOsi(info: PduInfo): HTMLElement[] {
+  // ---------- Kapselung (Absender) ----------
+
+  private renderEncap(info: PduInfo, prev: LogEntry | null): HTMLElement[] {
+    const fromId = info.link?.from.device;
+    const fromCfg = this.app.topo.devices.find((d) => d.id === fromId);
+    const role: SenderRole = fromCfg?.type === 'switch' ? 'switch' : prev ? 'router' : 'origin';
+    const steps = encapsulation(info.frame, role);
+    const last = steps.length - 1;
+    const shown = this.encapShown < 0 ? last : Math.min(this.encapShown, last);
+    const order = segmentsAfter(steps, last);
+    const who = fromCfg ? fromCfg.name : 'Der Absender';
+    const intro =
+      role === 'switch'
+        ? `${who} ist ein Switch: Er leitet den Frame nur weiter und packt nichts neu ein.`
+        : role === 'router'
+          ? `${who} hat das Paket empfangen und leitet es weiter: Schicht 4–7 bleiben unberührt, ab Schicht 3 wird neu verpackt.`
+          : `${who} erzeugt das Paket. Jede Schicht fügt von oben nach unten ihre Steuerinformationen hinzu (Kapselung).`;
+
+    const grid = h('div', { class: 'encap-grid', style: `grid-template-columns: 150px repeat(${Math.max(1, order.length)}, auto)` });
+    steps.slice(0, shown + 1).forEach((st, i) => {
+      const row = i + 1;
+      grid.append(
+        h(
+          'div',
+          { class: `encap-label l${st.layer}`, style: `grid-row: ${row}; grid-column: 1`, title: st.note },
+          h('b', {}, String(st.layer)),
+          ` ${LAYER_NAMES[st.layer]}`,
+          h('span', { class: 'encap-pdu' }, st.pdu),
+        ),
+      );
+      if (st.layer === 1) {
+        grid.append(
+          h('div', { class: 'encap-seg l1 bits', style: `grid-row: ${row}; grid-column: 2 / span ${order.length}` }, '10101010 … 10101011 | 0110 1001 0011 1100 0101 …'),
+        );
+        return;
+      }
+      const segs = segmentsAfter(steps, i);
+      for (const sg of segs) {
+        const col = order.indexOf(sg) + 2;
+        const isNew = st.add.includes(sg);
+        grid.append(
+          h(
+            'div',
+            { class: `encap-seg l${sg.layer}${isNew ? ' new' : ''}`, style: `grid-row: ${row}; grid-column: ${col}`, title: sg.detail },
+            h('span', { class: 'encap-seg-label' }, sg.label),
+            h('span', { class: 'encap-seg-detail' }, sg.detail),
+          ),
+        );
+      }
+    });
+
+    const stepping = this.encapShown >= 0;
+    const controls = h(
+      'div',
+      { class: 'encap-controls' },
+      h(
+        'button',
+        {
+          onClick: () => {
+            this.encapShown = 0;
+            this.render();
+          },
+          title: 'Schicht für Schicht aufbauen',
+        },
+        stepping ? '⏮ Von vorne' : '▶ Schritt für Schritt',
+      ),
+      h(
+        'button',
+        {
+          disabled: stepping ? shown >= last : true,
+          onClick: () => {
+            this.encapShown = shown + 1;
+            this.render();
+          },
+        },
+        'Nächste Schicht ▾',
+      ),
+      h(
+        'button',
+        {
+          disabled: !stepping,
+          onClick: () => {
+            this.encapShown = -1;
+            this.render();
+          },
+        },
+        'Alle zeigen',
+      ),
+    );
+
+    const notes = stepping
+      ? [h('div', { class: `encap-note l${steps[shown].layer}` }, h('b', {}, `Schicht ${steps[shown].layer} – ${steps[shown].pdu}: `), steps[shown].note)]
+      : [
+          h(
+            'ol',
+            { class: 'osi-steps' },
+            ...steps.map((st) => h('li', {}, h('span', { class: `layer-badge l${st.layer}` }, String(st.layer)), ` ${st.note}`)),
+          ),
+        ];
+    return [h('p', {}, intro), controls, grid, ...notes];
+  }
+
+  // ---------- Entkapselung (Empfänger) ----------
+
+  private renderDecap(info: PduInfo): HTMLElement[] {
+    const link = info.link;
+    if (!link) return [];
     const app = this.app;
-    const portName = (e?: Endpoint) => {
-      if (!e) return '?';
-      const d = app.topo.devices.find((x) => x.id === e.device);
-      return d ? `${d.name} ${d.ports[e.port]?.name ?? ''}` : '?';
-    };
-    const rows = osiRows(info.frame, portName(info.link?.from), portName(info.link?.to));
-    const out: HTMLElement[] = [
+    const to = app.topo.devices.find((d) => d.id === link.to.device);
+    const steps = inbound(app.topo, app.engine, info.frame, link.to);
+    const final = steps[steps.length - 1];
+    const top = Math.max(...steps.map((s) => s.layer));
+    const verdict = final.verdict ?? 'deliver';
+    const rows = [7, 6, 5, 4, 3, 2, 1].map((layer) => {
+      const texts = steps.filter((s) => s.layer === layer);
+      const reached = layer <= top;
+      let cell: (HTMLElement | string)[];
+      if (texts.length) cell = texts.map((s) => h('div', {}, s.text));
+      else if ((layer === 5 || layer === 6) && top === 7) cell = ['bei TCP/IP in der Anwendung enthalten'];
+      else if (reached) cell = ['–'];
+      else cell = [h('span', { class: 'muted' }, 'bleibt eingepackt')];
+      const isStop = layer === final.layer;
+      return h(
+        'tr',
+        { class: `${reached ? '' : 'off'}${isStop ? ` stop ${verdict}` : ''}` },
+        h('td', { class: `osi-layer l${layer}` }, h('b', {}, String(layer)), ` ${LAYER_NAMES[layer]}`),
+        h('td', {}, ...cell),
+      );
+    });
+    const badge =
+      verdict === 'drop'
+        ? `Verworfen auf Schicht ${final.layer}`
+        : verdict === 'forward'
+          ? `Weitergeleitet – ausgepackt bis Schicht ${final.layer}`
+          : `${VERDICT_TEXT.deliver} (Schicht ${final.layer})`;
+    return [
+      h('p', {}, `${to ? `${to.name} (${DEVICE_LABELS[to.type]})` : 'Der Empfänger'} packt den Frame von unten nach oben aus (Entkapselung). Jede Schicht prüft ihren Header und entscheidet.`),
+      h('table', { class: 'tbl osi decap' }, h('tbody', {}, ...rows)),
+      h('div', { class: `verdict ${verdict}` }, badge),
+    ];
+  }
+
+  // ---------- Vergleich mit dem vorigen Hop ----------
+
+  private renderHop(info: PduInfo, prev: LogEntry | null): HTMLElement[] {
+    if (!prev?.frame || !prev.link || !info.link) return [];
+    const sender = this.app.topo.devices.find((d) => d.id === info.link?.from.device);
+    const changes = hopChanges(prev.frame, info.frame, sender?.type ?? '');
+    const any = changes.some((c) => c.changed);
+    const before = `${this.deviceName(prev.link.from.device)} → ${this.deviceName(prev.link.to.device)}`;
+    const now = `${this.deviceName(info.link.from.device)} → ${this.deviceName(info.link.to.device)}`;
+    const summary =
+      sender?.type === 'switch'
+        ? any
+          ? 'Der Switch gibt den Frame weiter – nur das VLAN-Tag ändert sich.'
+          : 'Der Switch hat den Frame völlig unverändert weitergegeben.'
+        : 'Merke: Die MAC-Adressen gelten nur für eine Teilstrecke und werden an jedem Router neu gesetzt. Die IP-Adressen bleiben von Ende zu Ende gleich – außer bei NAT.';
+    return [
+      h('p', {}, `Vergleich: Was hat ${sender?.name ?? 'das Zwischengerät'} am Paket geändert?`),
       h(
         'table',
-        { class: 'tbl osi' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Schicht'), h('th', {}, 'PDU'), h('th', {}, 'Inhalt dieses Pakets'))),
+        { class: 'tbl hop-diff' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Feld'), h('th', {}, `vorher (${before})`), h('th', {}, `jetzt (${now})`))),
         h(
           'tbody',
           {},
-          ...rows.map((r) =>
+          ...changes.flatMap((c) => [
             h(
               'tr',
-              { class: r.text === '–' ? 'off' : '' },
-              h('td', {}, h('b', {}, `${r.layer}`), ` ${r.name}`),
-              h('td', {}, r.pdu),
-              h('td', { class: 'mono' }, r.text),
+              { class: c.changed ? 'changed' : '' },
+              h('td', {}, h('span', { class: `layer-badge l${c.layer}` }, String(c.layer)), ` ${c.field}`),
+              h('td', { class: 'mono' }, c.before),
+              h('td', { class: 'mono' }, c.after),
             ),
-          ),
+            ...(c.why ? [h('tr', { class: 'why' }, h('td', { colspan: '3' }, `↳ ${c.why}`))] : []),
+          ]),
         ),
       ),
+      h('p', { class: 'muted' }, summary),
     ];
-    if (info.link) {
-      const to = app.topo.devices.find((d) => d.id === info.link?.to.device);
-      out.push(
-        h('h3', {}, `Eingehend bei ${to ? `${to.name} (${DEVICE_LABELS[to.type]})` : '?'}`),
-        h('ol', { class: 'osi-steps' }, ...inbound(app, info.frame, info.link.to).map((s) => h('li', {}, s))),
-      );
-    }
-    return out;
   }
 }
