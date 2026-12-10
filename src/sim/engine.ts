@@ -72,6 +72,11 @@ export class Engine {
   static readonly MAX_LOG = 1000;
   /** Höchstzahl gleichzeitig übertragener Frames (Schutz vor Broadcast-Stürmen) */
   static readonly MAX_IN_FLIGHT = 1500;
+  /** Ab so vielen Frames gilt jede Leitung als ausgelastet: höchstens LINK_CAPACITY Frames pro Schritt und Richtung */
+  static readonly BUSY_THRESHOLD = 300;
+  static readonly LINK_CAPACITY = 16;
+  private linkLoad = new Map<string, number>();
+  private linkLoadTime = -1;
   private stormNotedAt = -1;
   time = 0;
   log: LogEntry[] = [];
@@ -159,6 +164,18 @@ export class Engine {
   transmit(device: string, port: number, frame: Frame): boolean {
     const peer = this.peerOf(device, port);
     if (!peer) return false;
+    // Im Sturm: Jede Leitung transportiert pro Schritt und Richtung nur begrenzt viele Frames –
+    // so sind alle Leitungen gleich ausgelastet, statt dass wahllos einzelne Sendungen wegfallen
+    if (this.deliveries.length >= Engine.BUSY_THRESHOLD) {
+      if (this.linkLoadTime !== this.time) {
+        this.linkLoad.clear();
+        this.linkLoadTime = this.time;
+      }
+      const key = `${peer.linkId}|${device}`;
+      const load = this.linkLoad.get(key) ?? 0;
+      if (load >= Engine.LINK_CAPACITY) return true; // Leitung voll: Frame geht verloren
+      this.linkLoad.set(key, load + 1);
+    }
     if (this.deliveries.length >= Engine.MAX_IN_FLIGHT) {
       // Schutz vor Broadcast-Stürmen (Schleife ohne Spanning Tree)
       if (this.stormNotedAt !== this.time) {

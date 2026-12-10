@@ -264,7 +264,6 @@ export class Canvas {
     for (const dev of topo.devices) {
       const lines = view.showIps ? ipLines(dev, !!topo.ipv6) : [];
       const sim = this.app.engine.device(dev.id);
-      if (sim instanceof SwitchDevice && sim.isRoot()) lines.unshift('★ Root-Bridge');
       const title = [dev.name, ...dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}/${p.mask}`)].join('\n');
       const source = tool.kind === 'pdu' && tool.from === dev.id;
       const first = tool.kind === 'cable' && tool.first?.device === dev.id;
