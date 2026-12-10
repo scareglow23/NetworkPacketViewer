@@ -1,11 +1,12 @@
-// PDU-Informationen (ähnlich Packet Tracer): Header als Felddiagramme, Inhalte und OSI-Sicht beim Empfänger.
+// PDU-Informationen (ähnlich Packet Tracer): Header als Felddiagramme, OSI-Ablauf (Kapselung/Entkapselung), Änderung am Hop.
 import type { App } from './app';
 import { h } from './dom';
 import type { Endpoint } from '../sim/engine';
 import type { Frame, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
 import { isNdp, shortBridge, summarize } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
-import { encapsulation, hopChanges, inbound, LAYER_NAMES, previousHop, segmentsAfter, type SenderRole, type Verdict } from './osi';
+import { encapsulation, hopChanges, inbound, LAYER_NAMES, previousHop, segmentsAfter, type SenderRole } from './osi';
+import { L3Device } from '../sim/l3';
 import { DEVICE_LABELS } from '../model/topology';
 
 interface Cell {
@@ -273,16 +274,24 @@ export interface PduInfo {
   link?: { from: Endpoint; to: Endpoint };
   /** Zeitpunkt, zu dem der Frame losgeschickt wurde (für den Vergleich mit dem vorigen Hop) */
   sentAt?: number;
+  /** unterwegs (Kapselung beim Absender) oder angekommen (Entkapselung beim Empfänger) */
+  phase?: 'sending' | 'arrived';
+  /** Absender, falls kein Link bekannt ist (z. B. Paket wartet auf ARP) */
+  sender?: string;
 }
 
-type PduTab = 'headers' | 'encap' | 'decap' | 'hop';
+type PduTab = 'headers' | 'osi' | 'hop';
 
-const VERDICT_TEXT: Record<Verdict, string> = {
-  up: 'weiter nach oben',
-  deliver: 'angekommen und verarbeitet',
-  forward: 'weitergeleitet',
-  drop: 'verworfen',
+/** Markierung der Teile, um die es im aktuellen Schritt geht */
+type SegMark = 'new' | 'strip' | 'inspect' | 'use' | '';
+const MARK_TEXT: Record<Exclude<SegMark, '' | 'new'>, string> = {
+  strip: '↑ wird entfernt',
+  inspect: 'wird geprüft',
+  use: 'wird verarbeitet',
 };
+
+/** Pause zwischen zwei Schritten der Ablauf-Animation */
+const STEP_MS = 1300;
 
 /** Schwebendes, verschiebbares Popup (nicht modal) – die Simulation bleibt bedienbar. */
 export class PduWindow {
@@ -291,9 +300,10 @@ export class PduWindow {
   private readonly tabsEl: HTMLElement;
   private readonly body: HTMLElement;
   private info: PduInfo | null = null;
-  private tab: PduTab = 'headers';
-  /** Kapselung: Wie viele Schritte sind aufgedeckt? (-1 = alle) */
-  private encapShown = -1;
+  private tab: PduTab = 'osi';
+  /** OSI-Ablauf: Anzahl der aufgedeckten Schritte */
+  private shown = 0;
+  private timer = 0;
   private dragOffset: { x: number; y: number } | null = null;
 
   constructor(
@@ -337,15 +347,32 @@ export class PduWindow {
   /** Öffnet das Popup; mit `at` neben dieser Bildschirmposition (z. B. dem angeklickten Paket). */
   open(info: PduInfo, at?: { x: number; y: number }): void {
     const wasOpen = this.isOpen();
-    if (this.info?.frame !== info.frame) this.encapShown = -1;
+    const fresh = this.info?.frame !== info.frame || this.info?.phase !== info.phase;
     this.info = info;
     this.pop.hidden = false;
-    this.render();
+    if (fresh) this.restart();
+    else this.render();
     if (at) this.place(at.x + 18, at.y - 40);
     else if (!wasOpen) this.place(window.innerWidth / 2 - this.pop.offsetWidth / 2, 80);
   }
 
+  /** Von der Simulation aufgerufen: Ist das angezeigte Paket gerade angekommen? → Entkapselung zeigen */
+  delivered(due: { frame: Frame; from: Endpoint; to: Endpoint; sentAt: number }[]): void {
+    const info = this.info;
+    if (!info || info.phase === 'arrived') return;
+    const d = due.find((x) => x.frame === info.frame);
+    if (!d) return;
+    this.open({
+      frame: d.frame,
+      title: `${this.deviceName(d.from.device)} → ${this.deviceName(d.to.device)} (angekommen)`,
+      link: { from: d.from, to: d.to },
+      sentAt: d.sentAt,
+      phase: 'arrived',
+    });
+  }
+
   close(): void {
+    this.stopTimer();
     this.info = null;
     this.pop.hidden = true;
   }
@@ -369,18 +396,57 @@ export class PduWindow {
     return previousHop(this.app.engine.log, info.frame, info.link, info.sentAt);
   }
 
+  // ---------- Ablauf-Animation ----------
+
+  private stopTimer(): void {
+    if (this.timer) window.clearInterval(this.timer);
+    this.timer = 0;
+  }
+
+  /** Ablauf von vorne: leer beginnen und automatisch Schritt für Schritt aufbauen */
+  private restart(): void {
+    this.stopTimer();
+    this.shown = 0;
+    this.render();
+    if (this.tab === 'osi') this.play();
+  }
+
+  private play(): void {
+    this.stopTimer();
+    if (this.shown >= this.totalSteps()) this.shown = 0;
+    this.timer = window.setInterval(() => {
+      if (!this.info || this.tab !== 'osi' || this.shown >= this.totalSteps()) {
+        this.stopTimer();
+        this.render();
+        return;
+      }
+      this.shown++;
+      if (this.shown >= this.totalSteps()) this.stopTimer();
+      this.render();
+    }, STEP_MS);
+    this.render();
+  }
+
+  private totalSteps(): number {
+    const info = this.info;
+    if (!info) return 0;
+    return info.phase === 'arrived' ? this.decapStages(info).stages.length : this.encapSteps(info).length;
+  }
+
+  // ---------- Darstellung ----------
+
   private render(): void {
     const info = this.info;
     if (!info) return;
     this.titleEl.textContent = `PDU – ${info.title}`;
     const prev = this.prevHop(info);
+    const arrived = info.phase === 'arrived';
     const tabs: [PduTab, string][] = [
+      ['osi', arrived ? 'OSI: Entkapselung' : 'OSI: Kapselung'],
       ['headers', 'Header & Inhalt'],
-      ['encap', 'Kapselung'],
-      ...(info.link ? ([['decap', 'Beim Empfänger']] as [PduTab, string][]) : []),
       ...(prev ? ([['hop', 'Änderung am Hop']] as [PduTab, string][]) : []),
     ];
-    if (!tabs.some(([id]) => id === this.tab)) this.tab = 'headers';
+    if (!tabs.some(([id]) => id === this.tab)) this.tab = 'osi';
     this.tabsEl.replaceChildren(
       ...tabs.map(([id, label]) =>
         h(
@@ -388,8 +454,13 @@ export class PduWindow {
           {
             class: id === this.tab ? 'active' : '',
             onClick: () => {
+              if (this.tab === id) return;
               this.tab = id;
-              this.render();
+              if (id === 'osi') this.restart();
+              else {
+                this.stopTimer();
+                this.render();
+              }
             },
           },
           label,
@@ -397,14 +468,8 @@ export class PduWindow {
       ),
     );
     const content =
-      this.tab === 'headers'
-        ? this.renderHeaders(info.frame)
-        : this.tab === 'encap'
-          ? this.renderEncap(info, prev)
-          : this.tab === 'decap'
-            ? this.renderDecap(info)
-            : this.renderHop(info, prev);
-    this.body.replaceChildren(...content);
+      this.tab === 'headers' ? this.renderHeaders(info.frame) : this.tab === 'osi' ? (arrived ? this.renderDecap(info) : this.renderEncap(info, prev)) : this.renderHop(info, prev);
+    this.body.replaceChildren(...content.filter((x): x is HTMLElement => x !== null));
   }
 
   private renderHeaders(f: Frame): HTMLElement[] {
@@ -442,145 +507,207 @@ export class PduWindow {
     ];
   }
 
-  // ---------- Kapselung (Absender) ----------
+  /** Steuerung: Neu starten, Abspielen/Pause, Schritt, Alles */
+  private controls(total: number): HTMLElement {
+    const running = this.timer !== 0;
+    return h(
+      'div',
+      { class: 'encap-controls' },
+      h('button', { title: 'Von vorne abspielen', onClick: () => this.restart() }, '⏮ Neu'),
+      h(
+        'button',
+        {
+          onClick: () => {
+            if (running) {
+              this.stopTimer();
+              this.render();
+            } else this.play();
+          },
+        },
+        running ? '⏸ Pause' : '▶ Abspielen',
+      ),
+      h(
+        'button',
+        {
+          disabled: this.shown >= total,
+          onClick: () => {
+            this.stopTimer();
+            this.shown++;
+            this.render();
+          },
+        },
+        '⏭ Schritt',
+      ),
+      h(
+        'button',
+        {
+          disabled: this.shown >= total,
+          onClick: () => {
+            this.stopTimer();
+            this.shown = total;
+            this.render();
+          },
+        },
+        'Alles',
+      ),
+      h('span', { class: 'muted encap-progress' }, `Schritt ${this.shown} von ${total}`),
+    );
+  }
 
-  private renderEncap(info: PduInfo, prev: LogEntry | null): HTMLElement[] {
-    const fromId = info.link?.from.device;
-    const fromCfg = this.app.topo.devices.find((d) => d.id === fromId);
-    const role: SenderRole = fromCfg?.type === 'switch' ? 'switch' : prev ? 'router' : 'origin';
-    const steps = encapsulation(info.frame, role);
+  /** Gemeinsames Raster: eine Zeile je Schicht (oben 7, unten 1), Spalten = Teile auf dem Kabel */
+  private staircase(
+    steps: ReturnType<typeof encapsulation>,
+    visible: (i: number) => boolean,
+    mark: (i: number) => SegMark,
+    rowClass: (i: number) => string = () => '',
+  ): HTMLElement {
     const last = steps.length - 1;
-    const shown = this.encapShown < 0 ? last : Math.min(this.encapShown, last);
     const order = segmentsAfter(steps, last);
-    const who = fromCfg ? fromCfg.name : 'Der Absender';
-    const intro =
-      role === 'switch'
-        ? `${who} ist ein Switch: Er leitet den Frame nur weiter und packt nichts neu ein.`
-        : role === 'router'
-          ? `${who} hat das Paket empfangen und leitet es weiter: Schicht 4–7 bleiben unberührt, ab Schicht 3 wird neu verpackt.`
-          : `${who} erzeugt das Paket. Jede Schicht fügt von oben nach unten ihre Steuerinformationen hinzu (Kapselung).`;
-
     const grid = h('div', { class: 'encap-grid', style: `grid-template-columns: 150px repeat(${Math.max(1, order.length)}, auto)` });
-    steps.slice(0, shown + 1).forEach((st, i) => {
+    steps.forEach((st, i) => {
       const row = i + 1;
+      const vis = visible(i);
       grid.append(
         h(
           'div',
-          { class: `encap-label l${st.layer}`, style: `grid-row: ${row}; grid-column: 1`, title: st.note },
+          { class: `encap-label l${st.layer}${vis ? '' : ' pending'} ${rowClass(i)}`, style: `grid-row: ${row}; grid-column: 1` },
           h('b', {}, String(st.layer)),
           ` ${LAYER_NAMES[st.layer]}`,
-          h('span', { class: 'encap-pdu' }, st.pdu),
+          h('span', { class: 'encap-pdu' }, vis ? st.pdu : ''),
         ),
       );
-      if (st.layer === 1) {
-        grid.append(
-          h('div', { class: 'encap-seg l1 bits', style: `grid-row: ${row}; grid-column: 2 / span ${order.length}` }, '10101010 … 10101011 | 0110 1001 0011 1100 0101 …'),
-        );
+      if (!vis) {
+        grid.append(h('div', { class: 'encap-empty', style: `grid-row: ${row}; grid-column: 2 / span ${order.length}` }));
         return;
       }
-      const segs = segmentsAfter(steps, i);
-      for (const sg of segs) {
-        const col = order.indexOf(sg) + 2;
-        const isNew = st.add.includes(sg);
+      if (st.layer === 1) {
+        grid.append(h('div', { class: 'encap-seg l1 bits', style: `grid-row: ${row}; grid-column: 2 / span ${order.length}` }, '10101010 … 10101011 | 0110 1001 0011 1100 0101 …'));
+        return;
+      }
+      const m = mark(i);
+      for (const sg of segmentsAfter(steps, i)) {
+        const own = st.add.includes(sg) && !sg.kept;
         grid.append(
           h(
             'div',
-            { class: `encap-seg l${sg.layer}${isNew ? ' new' : ''}`, style: `grid-row: ${row}; grid-column: ${col}`, title: sg.detail },
+            { class: `encap-seg l${sg.layer}${own && m ? ` ${m}` : ''}${sg.kept ? ' kept' : ''}`, style: `grid-row: ${row}; grid-column: ${order.indexOf(sg) + 2}`, title: sg.detail },
             h('span', { class: 'encap-seg-label' }, sg.label),
             h('span', { class: 'encap-seg-detail' }, sg.detail),
+            own && m && m !== 'new' ? h('span', { class: 'encap-seg-action' }, MARK_TEXT[m]) : null,
           ),
         );
       }
     });
-
-    const stepping = this.encapShown >= 0;
-    const controls = h(
-      'div',
-      { class: 'encap-controls' },
-      h(
-        'button',
-        {
-          onClick: () => {
-            this.encapShown = 0;
-            this.render();
-          },
-          title: 'Schicht für Schicht aufbauen',
-        },
-        stepping ? '⏮ Von vorne' : '▶ Schritt für Schritt',
-      ),
-      h(
-        'button',
-        {
-          disabled: stepping ? shown >= last : true,
-          onClick: () => {
-            this.encapShown = shown + 1;
-            this.render();
-          },
-        },
-        'Nächste Schicht ▾',
-      ),
-      h(
-        'button',
-        {
-          disabled: !stepping,
-          onClick: () => {
-            this.encapShown = -1;
-            this.render();
-          },
-        },
-        'Alle zeigen',
-      ),
-    );
-
-    const notes = stepping
-      ? [h('div', { class: `encap-note l${steps[shown].layer}` }, h('b', {}, `Schicht ${steps[shown].layer} – ${steps[shown].pdu}: `), steps[shown].note)]
-      : [
-          h(
-            'ol',
-            { class: 'osi-steps' },
-            ...steps.map((st) => h('li', {}, h('span', { class: `layer-badge l${st.layer}` }, String(st.layer)), ` ${st.note}`)),
-          ),
-        ];
-    return [h('p', {}, intro), controls, grid, ...notes];
+    return grid;
   }
 
-  // ---------- Entkapselung (Empfänger) ----------
+  private senderRole(info: PduInfo, prev: LogEntry | null): SenderRole {
+    const id = info.link?.from.device ?? info.sender;
+    const cfg = this.app.topo.devices.find((d) => d.id === id);
+    if (cfg?.type === 'switch') return 'switch';
+    if (prev) return 'router';
+    // Paket wartet am Router (ARP) oder Vorgänger nicht mehr im Protokoll: fremde Quell-IP = weitergeleitet
+    const p = info.frame.payload;
+    const dev = id ? this.app.engine.device(id) : undefined;
+    if ((cfg?.type === 'router' || cfg?.type === 'internet') && dev instanceof L3Device && (p.kind === 'IPv4' || p.kind === 'IPv6')) {
+      const own = p.kind === 'IPv4' ? dev.isLocalIp(p.src) : dev.isLocalIp6(p.src);
+      if (!own) return 'router';
+    }
+    return 'origin';
+  }
 
-  private renderDecap(info: PduInfo): HTMLElement[] {
+  private encapSteps(info: PduInfo): ReturnType<typeof encapsulation> {
+    return encapsulation(info.frame, this.senderRole(info, this.prevHop(info)));
+  }
+
+  // ---------- Kapselung beim Absender (oben → unten) ----------
+
+  private renderEncap(info: PduInfo, prev: LogEntry | null): (HTMLElement | null)[] {
+    const role = this.senderRole(info, prev);
+    const steps = encapsulation(info.frame, role);
+    const total = steps.length;
+    const shown = Math.min(this.shown, total);
+    const who = this.deviceName(info.link?.from.device ?? info.sender ?? '');
+    const intro =
+      role === 'switch'
+        ? `${who} ist ein Switch: Er gibt den Frame nur weiter.`
+        : role === 'router'
+          ? `${who} leitet das Paket weiter: Der Inhalt bleibt, ab Schicht 3 wird neu verpackt.`
+          : `${who} erzeugt das Paket – Kapselung von oben nach unten.`;
+    const current = shown > 0 ? steps[shown - 1] : null;
+    return [
+      h('p', {}, intro),
+      this.controls(total),
+      this.staircase(
+        steps,
+        (i) => i < shown,
+        (i) => (i === shown - 1 ? 'new' : ''),
+      ),
+      current
+        ? h('div', { class: `encap-note l${current.layer}` }, h('b', {}, `Schicht ${current.layer} – ${current.pdu}: `), current.note)
+        : h('div', { class: 'encap-note l1' }, 'Noch ist nichts da. Gleich beginnt die oberste beteiligte Schicht …'),
+      shown >= total ? h('div', { class: 'verdict up' }, 'Fertig verpackt – der Frame geht als Bits auf das Kabel.') : null,
+    ];
+  }
+
+  // ---------- Entkapselung beim Empfänger (unten → oben) ----------
+
+  private decapStages(info: PduInfo) {
+    const steps = encapsulation(info.frame, 'origin');
     const link = info.link;
-    if (!link) return [];
-    const app = this.app;
-    const to = app.topo.devices.find((d) => d.id === link.to.device);
-    const steps = inbound(app.topo, app.engine, info.frame, link.to);
-    const final = steps[steps.length - 1];
-    const top = Math.max(...steps.map((s) => s.layer));
-    const verdict = final.verdict ?? 'deliver';
-    const rows = [7, 6, 5, 4, 3, 2, 1].map((layer) => {
-      const texts = steps.filter((s) => s.layer === layer);
-      const reached = layer <= top;
-      let cell: (HTMLElement | string)[];
-      if (texts.length) cell = texts.map((s) => h('div', {}, s.text));
-      else if ((layer === 5 || layer === 6) && top === 7) cell = ['bei TCP/IP in der Anwendung enthalten'];
-      else if (reached) cell = ['–'];
-      else cell = [h('span', { class: 'muted' }, 'bleibt eingepackt')];
-      const isStop = layer === final.layer;
-      return h(
-        'tr',
-        { class: `${reached ? '' : 'off'}${isStop ? ` stop ${verdict}` : ''}` },
-        h('td', { class: `osi-layer l${layer}` }, h('b', {}, String(layer)), ` ${LAYER_NAMES[layer]}`),
-        h('td', {}, ...cell),
-      );
-    });
+    const ins = link ? inbound(this.app.topo, this.app.engine, info.frame, link.to) : [];
+    const final = ins[ins.length - 1];
+    const stop = final?.layer ?? 1;
+    // Stufen von unten nach oben: Index in steps, nur bis zur Schicht, auf der entschieden wird
+    const stages = steps
+      .map((s, i) => ({ layer: s.layer, i }))
+      .filter((s) => s.layer <= stop)
+      .sort((a, b) => a.layer - b.layer);
+    // Texte je Stufe: Schichten ohne eigene Zeile wandern zur nächstniedrigeren Stufe
+    const texts = new Map<number, typeof ins>();
+    for (const st of ins) {
+      const target = [...stages].reverse().find((s) => s.layer <= st.layer) ?? stages[0];
+      if (!target) continue;
+      texts.set(target.i, [...(texts.get(target.i) ?? []), st]);
+    }
+    return { steps, stages, texts, final, stop };
+  }
+
+  private renderDecap(info: PduInfo): (HTMLElement | null)[] {
+    if (!info.link) return [h('p', {}, 'Der Empfänger ist nicht bekannt.')];
+    const { steps, stages, texts, final, stop } = this.decapStages(info);
+    const total = stages.length;
+    const shown = Math.min(this.shown, total);
+    const visibleIdx = new Set(stages.slice(0, shown).map((s) => s.i));
+    const currentIdx = shown > 0 ? stages[shown - 1].i : -1;
+    const done = shown >= total;
+    const verdict = final?.verdict ?? 'deliver';
+    const to = this.app.topo.devices.find((d) => d.id === info.link?.to.device);
+    const curTexts = currentIdx >= 0 ? (texts.get(currentIdx) ?? []) : [];
     const badge =
       verdict === 'drop'
-        ? `Verworfen auf Schicht ${final.layer}`
+        ? `Verworfen auf Schicht ${stop}`
         : verdict === 'forward'
-          ? `Weitergeleitet – ausgepackt bis Schicht ${final.layer}`
-          : `${VERDICT_TEXT.deliver} (Schicht ${final.layer})`;
+          ? `Weitergeleitet – ausgepackt bis Schicht ${stop}, darüber bleibt alles eingepackt`
+          : `Angekommen und verarbeitet (Schicht ${stop})`;
     return [
-      h('p', {}, `${to ? `${to.name} (${DEVICE_LABELS[to.type]})` : 'Der Empfänger'} packt den Frame von unten nach oben aus (Entkapselung). Jede Schicht prüft ihren Header und entscheidet.`),
-      h('table', { class: 'tbl osi decap' }, h('tbody', {}, ...rows)),
-      h('div', { class: `verdict ${verdict}` }, badge),
+      h('p', {}, `${to ? `${to.name} (${DEVICE_LABELS[to.type]})` : 'Der Empfänger'} packt aus – Entkapselung von unten nach oben.`),
+      this.controls(total),
+      this.staircase(
+        steps,
+        (i) => visibleIdx.has(i),
+        (i) => (i !== currentIdx ? '' : steps[i].layer < stop ? 'strip' : verdict === 'deliver' ? 'use' : 'inspect'),
+        (i) => (done && steps[i].layer > stop ? 'sealed' : ''),
+      ),
+      currentIdx >= 0
+        ? h(
+            'div',
+            { class: `encap-note l${steps[currentIdx].layer}` },
+            h('b', {}, `Schicht ${steps[currentIdx].layer} – ${LAYER_NAMES[steps[currentIdx].layer]}: `),
+            ...curTexts.map((t) => h('div', {}, t.text)),
+          )
+        : h('div', { class: 'encap-note l1' }, 'Die Bits kommen gleich am Port an …'),
+      done ? h('div', { class: `verdict ${verdict}` }, badge) : null,
     ];
   }
 

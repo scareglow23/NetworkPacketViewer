@@ -447,7 +447,23 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-bott
   font-size: 11px;
   line-height: 1.25;
 }
-.encap-seg.new { box-shadow: 0 0 0 2px var(--lc) inset; }
+.encap-seg.new { box-shadow: 0 0 0 2px var(--lc) inset; animation: encap-in 0.45s ease-out; }
+.encap-seg.strip { border-style: dashed; border-width: 2px; animation: encap-up 0.45s ease-out; }
+.encap-seg.inspect, .encap-seg.use { box-shadow: 0 0 0 2px var(--lc) inset; animation: encap-up 0.45s ease-out; }
+.encap-seg-action { font-size: 10px; font-style: italic; color: #475569; }
+@keyframes encap-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.encap-seg.kept { opacity: 0.75; border-style: dotted; }
+.encap-label.pending { opacity: 0.35; }
+.encap-label.sealed { opacity: 0.5; }
+.encap-empty { border: 1px dashed #dde3ea; border-radius: 3px; min-height: 30px; }
+.encap-progress { margin-left: auto; align-self: center; font-size: 12px; }
+@keyframes encap-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
 .encap-seg-label { font-weight: 700; color: var(--lc); white-space: nowrap; }
 .encap-seg-detail { font-family: ui-monospace, Consolas, monospace; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .encap-seg.bits { font-family: ui-monospace, Consolas, monospace; color: #475569; letter-spacing: 1px; white-space: nowrap; overflow: hidden; }

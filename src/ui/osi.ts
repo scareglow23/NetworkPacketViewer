@@ -31,57 +31,20 @@ export interface Segment {
   detail: string;
   /** Anhang am Ende (FCS) statt Header vorne */
   trailer?: boolean;
+  /** von einem Zwischengerät unverändert übernommen (nicht neu erzeugt) */
+  kept?: boolean;
 }
 
+/** Ein Schritt = genau eine Schicht */
 export interface EncapStep {
   layer: number;
   pdu: string;
-  /** neu hinzugefügte Teile in diesem Schritt */
+  /** in diesem Schritt hinzugefügte Teile (Header vorne, Anhänge hinten) */
   add: Segment[];
   note: string;
 }
 
 export type SenderRole = 'origin' | 'router' | 'switch';
-
-/** Was die Anwendung bzw. das Hilfsprotokoll in die PDU legt (innerster Teil) */
-function core(f: Frame): { step: EncapStep } | null {
-  const p = f.payload;
-  if (p.kind === 'ARP') {
-    return {
-      step: {
-        layer: 3,
-        pdu: 'ARP-Nachricht',
-        add: [{ layer: 3, label: `ARP ${p.op === 'request' ? 'Anfrage' : 'Antwort'}`, detail: `${p.senderIp} sucht ${p.targetIp}` }],
-        note: 'ARP verbindet Schicht 3 und 2: Es fragt, welche MAC-Adresse zu einer IP-Adresse gehört. Es gibt keinen IP-Header – die ARP-Nachricht kommt direkt in den Ethernet-Rahmen.',
-      },
-    };
-  }
-  if (p.kind === 'BPDU') {
-    return {
-      step: {
-        layer: 2,
-        pdu: 'BPDU',
-        add: [{ layer: 2, label: 'STP-BPDU', detail: `Root ${shortBridge(p.root)}, Kosten ${p.cost}` }],
-        note: 'Spanning Tree ist ein reines Schicht-2-Protokoll der Switches – ohne IP-Adressen.',
-      },
-    };
-  }
-  const x = p.payload;
-  if (x.kind === 'ICMP' || x.kind === 'ICMPv6') {
-    const ndp = x.kind === 'ICMPv6' && isNdp(x);
-    return {
-      step: {
-        layer: 3,
-        pdu: ndp ? 'NDP-Nachricht' : `${x.kind}-Nachricht`,
-        add: [{ layer: 3, label: ndp ? 'NDP' : x.kind, detail: summarize({ ...f, vlan: undefined }).split(':')[0] }],
-        note: ndp
-          ? 'NDP (Neighbor Discovery) ist Teil von ICMPv6 und ersetzt bei IPv6 ARP. Es liegt direkt im IPv6-Paket – ohne TCP/UDP.'
-          : `${x.kind} ist ein Hilfsprotokoll der Vermittlungsschicht (ping, tracert, Fehlermeldungen). Es liegt direkt im IP-Paket – ohne TCP/UDP und ohne Ports.`,
-      },
-    };
-  }
-  return null;
-}
 
 function appData(f: Frame): { label: string; detail: string } | null {
   const p = f.payload;
@@ -97,6 +60,9 @@ function appData(f: Frame): { label: string; detail: string } | null {
     if (x.http) return { label: 'HTTP', detail: x.http.method ? `GET ${x.http.path ?? '/'}` : `${x.http.status} + Seite` };
     return null; // reines TCP-Steuersegment (SYN, ACK …) ohne Nutzdaten
   }
+  if ((x.kind === 'ICMP' || x.kind === 'ICMPv6') && (x.type === 'echo-request' || x.type === 'echo-reply')) {
+    return { label: 'ping-Daten', detail: '32 Byte Testdaten' };
+  }
   return null;
 }
 
@@ -104,103 +70,108 @@ function appData(f: Frame): { label: string; detail: string } | null {
 function passthrough(f: Frame, role: SenderRole): Segment | null {
   const p = f.payload;
   if (role === 'switch') {
-    if (p.kind === 'IPv4' || p.kind === 'IPv6') return { layer: 3, label: `${p.kind}-Paket`, detail: 'unverändert' };
-    if (p.kind === 'ARP') return { layer: 3, label: 'ARP-Nachricht', detail: 'unverändert' };
+    if (p.kind === 'IPv4' || p.kind === 'IPv6') return { layer: 3, label: `${p.kind}-Paket`, detail: 'unverändert', kept: true };
+    if (p.kind === 'ARP') return { layer: 3, label: 'ARP-Nachricht', detail: 'unverändert', kept: true };
     return null;
   }
   if (p.kind !== 'IPv4' && p.kind !== 'IPv6') return null;
   const x = p.payload;
   if (x.kind === 'TCP' || x.kind === 'UDP') {
     const app = appData(f);
-    return { layer: 4, label: app ? `${x.kind} + ${app.label}` : `${x.kind}-Segment`, detail: 'unverändert (außer bei NAT)' };
+    return { layer: 4, label: app ? `${x.kind} + ${app.label}` : `${x.kind}-Segment`, detail: 'unverändert (außer bei NAT)', kept: true };
   }
-  return { layer: 3, label: x.kind, detail: 'unverändert' };
+  const app = appData(f);
+  return { layer: 3, label: app ? `${x.kind} + Daten` : x.kind, detail: 'unverändert (außer bei NAT)', kept: true };
 }
 
 /**
- * Schritte der Kapselung, von oben nach unten.
+ * Schritte der Kapselung, von oben nach unten – jede Schicht genau einmal.
  * origin = das Gerät erzeugt das Paket selbst; router = packt nur bis Schicht 3 aus und neu ein; switch = nur Schicht 2.
  */
 export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[] {
   const p = f.payload;
   const steps: EncapStep[] = [];
   const ip = p.kind === 'IPv4' || p.kind === 'IPv6' ? p : null;
-  if (role === 'origin') {
-    const c = core(f);
-    if (c) steps.push(c.step);
-    else if (ip) {
-      const x = ip.payload;
-      if (x.kind === 'UDP' || x.kind === 'TCP') {
-        const app = appData(f);
-        if (app) {
-          steps.push({
-            layer: 7,
-            pdu: 'Daten',
-            add: [{ layer: 7, label: app.label, detail: app.detail }],
-            note: `Die Anwendung erzeugt die Nutzdaten (${app.label}). Darstellung (6) und Sitzung (5) sind bei TCP/IP in der Anwendung enthalten.`,
-          });
-        }
-        steps.push({
-          layer: 4,
-          pdu: 'Segment',
-          add: [
-            {
-              layer: 4,
-              label: `${x.kind}-Header`,
-              detail: `Port ${x.srcPort} → ${x.dstPort}${x.kind === 'TCP' ? ` [${x.flags.join(',')}]` : ''}`,
-            },
-          ],
-          note:
-            x.kind === 'TCP'
-              ? 'Schicht 4 fügt Ports hinzu (welches Programm?) und bei TCP Sequenznummern und Flags für eine zuverlässige Verbindung.'
-              : 'Schicht 4 fügt Ports hinzu, damit der Empfänger weiß, welches Programm gemeint ist. UDP ist schnell, aber ohne Bestätigung.',
-        });
-      }
-    }
-  }
-  if (role !== 'origin') {
-    // Weiterleitung: Der innere Teil wird unverändert übernommen
-    const inner = passthrough(f, role);
-    if (inner) steps.push({ layer: inner.layer, pdu: 'unverändert', add: [inner], note: role === 'switch' ? `Der Inhalt (${inner.label}) wird nicht angefasst – ein Switch schaut nicht hinein.` : `Der Inhalt (${inner.label}) wird übernommen – der Router wertet ihn nicht aus. Nur NAT ändert dabei die Ports.` });
-  }
-  if (ip && role !== 'switch') {
+  const app = appData(f);
+  const inner = role === 'origin' ? null : passthrough(f, role);
+
+  // Schicht 7: Daten
+  if (role === 'origin' && app) {
+    const isPing = app.label === 'ping-Daten';
     steps.push({
-      layer: 3,
-      pdu: 'Paket',
-      add: [
-        {
-          layer: 3,
-          label: `${ip.kind}-Header`,
-          detail: `${ip.src} → ${ip.dst}, ${ip.kind === 'IPv4' ? `TTL ${ip.ttl}` : `Hop Limit ${ip.hopLimit}`}`,
-        },
-      ],
-      note:
-        role === 'router'
-          ? `Der Router hat das Paket bis Schicht 3 ausgepackt, das Ziel in der Routingtabelle nachgeschlagen und ${ip.kind === 'IPv4' ? 'die TTL' : 'das Hop Limit'} um 1 verringert. Die IP-Adressen bleiben (ohne NAT) gleich.`
-          : 'Schicht 3 fügt Quell- und Ziel-IP-Adresse hinzu – sie gelten von Ende zu Ende über alle Router hinweg.',
+      layer: 7,
+      pdu: 'Daten',
+      add: [{ layer: 7, label: app.label, detail: app.detail }],
+      note: isPing
+        ? 'Das Programm ping erzeugt die Nutzdaten (32 Byte Testdaten). Darstellung (6) und Sitzung (5) spielen hier keine Rolle.'
+        : `Die Anwendung erzeugt die Nutzdaten (${app.label}). Darstellung (6) und Sitzung (5) sind bei TCP/IP in der Anwendung enthalten.`,
     });
   }
+
+  // Schicht 4: Segment
+  if (ip && role === 'origin') {
+    const x = ip.payload;
+    if (x.kind === 'UDP' || x.kind === 'TCP') {
+      steps.push({
+        layer: 4,
+        pdu: 'Segment',
+        add: [{ layer: 4, label: `${x.kind}-Header`, detail: `Port ${x.srcPort} → ${x.dstPort}${x.kind === 'TCP' ? ` [${x.flags.join(',')}]` : ''}` }],
+        note:
+          x.kind === 'TCP'
+            ? 'Schicht 4 fügt Ports hinzu (welches Programm?) und bei TCP Sequenznummern und Flags für eine zuverlässige Verbindung.'
+            : 'Schicht 4 fügt Ports hinzu, damit der Empfänger weiß, welches Programm gemeint ist. UDP ist schnell, aber ohne Bestätigung.',
+      });
+    }
+  }
+
+  // Schicht 3: Paket (bzw. ARP-Nachricht)
+  if (p.kind === 'ARP' && role === 'origin') {
+    steps.push({
+      layer: 3,
+      pdu: 'ARP-Nachricht',
+      add: [{ layer: 3, label: `ARP ${p.op === 'request' ? 'Anfrage' : 'Antwort'}`, detail: `${p.senderIp} sucht ${p.targetIp}` }],
+      note: 'ARP verbindet Schicht 3 und 2: Es fragt, welche MAC-Adresse zu einer IP-Adresse gehört. Es gibt keinen IP-Header – die ARP-Nachricht kommt direkt in den Ethernet-Rahmen.',
+    });
+  } else if (ip && role !== 'switch') {
+    const x = ip.payload;
+    const add: Segment[] = [{ layer: 3, label: `${ip.kind}-Header`, detail: `${ip.src} → ${ip.dst}, ${ip.kind === 'IPv4' ? `TTL ${ip.ttl}` : `Hop Limit ${ip.hopLimit}`}` }];
+    let note =
+      role === 'router'
+        ? `Der Router hat das Paket bis Schicht 3 ausgepackt, das Ziel in der Routingtabelle nachgeschlagen und ${ip.kind === 'IPv4' ? 'die TTL' : 'das Hop Limit'} um 1 verringert. Der Inhalt wird übernommen; die IP-Adressen bleiben (ohne NAT) gleich.`
+        : 'Schicht 3 fügt Quell- und Ziel-IP-Adresse hinzu – sie gelten von Ende zu Ende über alle Router hinweg.';
+    if (role === 'origin' && (x.kind === 'ICMP' || x.kind === 'ICMPv6')) {
+      const ndp = x.kind === 'ICMPv6' && isNdp(x);
+      add.push({ layer: 3, label: ndp ? 'NDP' : `${x.kind}-Header`, detail: summarize({ ...f, vlan: undefined }).split(':')[0] });
+      note = ndp
+        ? 'NDP (Neighbor Discovery, Teil von ICMPv6) ersetzt bei IPv6 ARP. Die Nachricht kommt mit dem IPv6-Header direkt ins Paket – ohne Schicht 4.'
+        : `${x.kind} gehört zur Vermittlungsschicht: Die ${x.kind}-Nachricht kommt zusammen mit dem IP-Header (Quell- und Ziel-IP) direkt ins Paket – ohne TCP/UDP und ohne Ports.`;
+    }
+    if (inner) add.push(inner);
+    steps.push({ layer: 3, pdu: 'Paket', add, note });
+  }
+
+  // Schicht 2: Frame
   const tag = f.vlan !== undefined ? `, 802.1Q VLAN ${f.vlan}` : '';
+  const l2: Segment[] = [{ layer: 2, label: p.kind === 'BPDU' ? '802.3-Header' : 'Ethernet-Header', detail: `${f.src} → ${f.dst}${tag}` }];
+  if (p.kind === 'BPDU') l2.push({ layer: 2, label: 'STP-BPDU', detail: `Root ${shortBridge(p.root)}, Kosten ${p.cost}` });
+  if (role === 'switch' && inner) l2.push(inner);
+  l2.push({ layer: 2, label: 'FCS', detail: 'Prüfsumme', trailer: true });
   steps.push({
     layer: 2,
     pdu: 'Frame',
-    add: [
-      { layer: 2, label: p.kind === 'BPDU' ? '802.3-Header' : 'Ethernet-Header', detail: `${f.src} → ${f.dst}${tag}` },
-      { layer: 2, label: 'FCS', detail: 'Prüfsumme', trailer: true },
-    ],
+    add: l2,
     note:
       role === 'switch'
         ? 'Ein Switch packt nur bis Schicht 2 aus: Er liest die Ziel-MAC und gibt den Frame unverändert weiter (höchstens das VLAN-Tag ändert sich).'
         : role === 'router'
           ? 'Der Router baut einen NEUEN Ethernet-Rahmen: Quell-MAC = sein Ausgangsport, Ziel-MAC = nächster Hop. MAC-Adressen gelten nur für eine Teilstrecke.'
-          : 'Schicht 2 fügt die MAC-Adressen für die nächste Teilstrecke hinzu und hängt eine Prüfsumme (FCS) an.',
+          : p.kind === 'BPDU'
+            ? 'Spanning Tree ist ein reines Schicht-2-Protokoll der Switches: Die BPDU kommt direkt in den Rahmen – ohne IP-Adressen.'
+            : 'Schicht 2 fügt die MAC-Adressen für die nächste Teilstrecke hinzu und hängt eine Prüfsumme (FCS) an.',
   });
-  steps.push({
-    layer: 1,
-    pdu: 'Bits',
-    add: [],
-    note: 'Schicht 1 überträgt den Frame als Folge von Bits (mit Präambel zur Synchronisation) über das Kabel.',
-  });
+
+  // Schicht 1: Bits
+  steps.push({ layer: 1, pdu: 'Bits', add: [], note: 'Schicht 1 überträgt den Frame als Folge von Bits (mit Präambel zur Synchronisation) über das Kabel.' });
   return steps;
 }
 

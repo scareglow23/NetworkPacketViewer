@@ -57,14 +57,27 @@ describe('Kapselung', () => {
     expect(steps.map((s) => s.layer)).toEqual([7, 4, 3, 2, 1]);
     expect(steps.map((s) => s.pdu)).toEqual(['Daten', 'Segment', 'Paket', 'Frame', 'Bits']);
     expect(segmentsAfter(steps, steps.length - 1).map((s) => s.label)).toEqual(['Ethernet-Header', 'IPv4-Header', 'TCP-Header', 'HTTP', 'FCS']);
-    expect(encapsulation(f, 'router').map((s) => s.layer)).toEqual([4, 3, 2, 1]);
-    expect(encapsulation(f, 'switch').map((s) => s.layer)).toEqual([3, 2, 1]);
+    expect(encapsulation(f, 'router').map((s) => s.layer)).toEqual([3, 2, 1]);
+    expect(encapsulation(f, 'switch').map((s) => s.layer)).toEqual([2, 1]);
   });
 
-  it('ICMP liegt direkt im IP-Paket (ohne Schicht 4)', () => {
+  it('ping: Daten (7), dann ICMP + IP zusammen auf Schicht 3 – ohne Schicht 4', () => {
     const { find } = run('192.168.2.10');
     const steps = encapsulation(find('A', 'SW1').frame!);
-    expect(steps.map((s) => s.layer)).toEqual([3, 3, 2, 1]);
+    expect(steps.map((s) => s.layer)).toEqual([7, 3, 2, 1]);
+    expect(segmentsAfter(steps, steps.length - 1).map((s) => s.label)).toEqual(['Ethernet-Header', 'IPv4-Header', 'ICMP-Header', 'ping-Daten', 'FCS']);
+  });
+
+  it('jede Schicht kommt höchstens einmal vor (alle Frames eines Ablaufs, alle Rollen)', () => {
+    const { engine } = run('203.0.113.1');
+    for (const e of engine.log) {
+      if (!e.frame) continue;
+      for (const role of ['origin', 'router', 'switch'] as const) {
+        const layers = encapsulation(e.frame, role).map((s) => s.layer);
+        expect(new Set(layers).size, e.info + " (" + role + ")").toBe(layers.length);
+        expect([...layers].sort((a, b) => b - a)).toEqual(layers);
+      }
+    }
   });
 });
 

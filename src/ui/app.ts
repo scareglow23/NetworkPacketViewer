@@ -103,7 +103,7 @@ export class App {
   speed = 1;
   anim: { items: Delivery[]; start: number; dur: number } | null = null;
   readonly filters = new Set<Proto>(PROTOS);
-  selected: { title: string; frame: Frame; logId?: number; link?: { from: Endpoint; to: Endpoint }; sentAt?: number } | null = null;
+  selected: { title: string; frame: Frame; logId?: number; link?: { from: Endpoint; to: Endpoint }; sentAt?: number; phase?: 'sending' | 'arrived'; sender?: string } | null = null;
   view: ViewOptions = { showIps: true, showPorts: true, toolbar: true, sidebar: true, logOpen: true, detailOpen: true, taskPanel: true };
   task: Task | null = null;
   taskMode: TaskMode | null = null;
@@ -763,10 +763,10 @@ export class App {
     if (!d) return;
     const title = `${this.engine.name(d.from.device)} → ${this.engine.name(d.to.device)}`;
     const link = { from: d.from, to: d.to };
-    this.selected = { title: `Unterwegs: ${title}`, frame: d.frame, link, sentAt: d.sentAt };
+    this.selected = { title: `Unterwegs: ${title}`, frame: d.frame, link, sentAt: d.sentAt, phase: 'sending' };
     this.playing = false;
     this.renderAll();
-    this.pdu.open({ frame: d.frame, title, link, sentAt: d.sentAt }, at);
+    this.pdu.open({ frame: d.frame, title, link, sentAt: d.sentAt, phase: 'sending' }, at);
   }
 
   /** Ist der Empfänger das Ziel des Pakets (statt nur Zwischenstation)? */
@@ -783,25 +783,29 @@ export class App {
   /** Klick auf ein durchgestrichenes (verworfenes) Paket */
   showDropped(info: { device: string; frame: Frame; reason: string }, at?: { x: number; y: number }): void {
     const title = `${this.engine.name(info.device)} – verworfen: ${info.reason}`;
-    this.selected = { title, frame: info.frame };
+    // Den zugehörigen Empfang im Protokoll suchen: Damit zeigt die OSI-Ansicht die Entkapselung bis zum Verwerfen
+    const entry = this.engine.log.find((e) => e.frame === info.frame);
+    const link = entry?.link;
+    const sentAt = entry ? entry.time - 1 : undefined;
+    this.selected = { title, frame: info.frame, link, sentAt, phase: 'arrived' };
     this.playing = false;
     this.renderAll();
-    this.pdu.open({ frame: info.frame, title }, at);
+    this.pdu.open({ frame: info.frame, title, link, sentAt, phase: 'arrived' }, at);
   }
 
   /** Klick auf ein Ereignis in der Liste: Details nur in der Seitenleiste. */
   selectFrame(title: string, frame: Frame, logId?: number, link?: { from: Endpoint; to: Endpoint }): void {
     const entry = logId !== undefined ? this.engine.log.find((e) => e.id === logId) : undefined;
     const sentAt = entry ? entry.time - 1 : undefined;
-    this.selected = { title, frame, logId, link, sentAt };
+    this.selected = { title, frame, logId, link, sentAt, phase: 'arrived' };
     this.sim.render();
-    if (this.pdu.isOpen()) this.pdu.open({ frame, title, link, sentAt }); // offenes Popup mitführen
+    if (this.pdu.isOpen()) this.pdu.open({ frame, title, link, sentAt, phase: 'arrived' }); // offenes Popup mitführen
   }
 
   /** Die aktuelle Auswahl als PDU-Popup öffnen. */
   openSelectedPdu(): void {
     const s = this.selected;
-    if (s) this.pdu.open({ frame: s.frame, title: s.title, link: s.link, sentAt: s.sentAt });
+    if (s) this.pdu.open({ frame: s.frame, title: s.title, link: s.link, sentAt: s.sentAt, phase: s.phase, sender: s.sender });
   }
 
   private loop = (now: number): void => {
@@ -834,7 +838,9 @@ export class App {
         this.stepRequested = false;
         const sticky = this.mode === 'simulation';
         if (sticky) this.canvas.clearDrops(); // Markierungen des vorigen Schritts entfernen
-        for (const d of e.advance()) {
+        const due = e.advance();
+        this.pdu.delivered(due); // offenes Popup: angekommenes Paket → Entkapselung zeigen
+        for (const d of due) {
           if (!this.visible(d)) continue;
           if (d.dropped) {
             // Empfänger hat das Paket verworfen → durchgestrichen am Gerät
@@ -875,10 +881,10 @@ export class App {
     const w = this.waitingPackets().find((x) => x.key === key);
     if (!w) return;
     const title = `${this.engine.name(w.device)} – wartet auf ARP für ${w.nextHop}`;
-    this.selected = { title, frame: w.frame };
+    this.selected = { title, frame: w.frame, phase: 'sending', sender: w.device };
     this.playing = false;
     this.renderAll();
-    this.pdu.open({ frame: w.frame, title }, at);
+    this.pdu.open({ frame: w.frame, title, phase: 'sending', sender: w.device }, at);
   }
 
   // ---------- Endgeräte: Terminal, Browser, DHCP ----------
