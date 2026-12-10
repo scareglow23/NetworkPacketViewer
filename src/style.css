@@ -141,11 +141,6 @@ svg.net.panning { cursor: grabbing; }
 .pkt.waiting rect { stroke: #333; stroke-dasharray: 3 2; }
 .pkt .wait-icon { font-size: 9px; }
 .pulse { fill: none; stroke-width: 3; pointer-events: none; }
-.chip.pair { display: inline-flex; width: auto; height: auto; background: none; gap: 1px; }
-.chip.pair i { display: inline-block; width: 7px; height: 10px; }
-.chip.pair i:first-child { border-radius: 2px 0 0 2px; }
-.chip.pair i:last-child { border-radius: 0 2px 2px 0; }
-.chip.pair i:only-child { width: 10px; border-radius: 2px; }
 .pkt .wait-badge { fill: #fff; stroke: #333; stroke-width: 1; }
 
 .port-menu {

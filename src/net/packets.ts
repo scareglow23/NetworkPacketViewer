@@ -124,21 +124,9 @@ export function shortBridge(id: string): string {
   return `${Number(prio)}/${mac ?? ''}`;
 }
 
-/** Farben für Antworten (Echo-Antwort, ARP-Antwort, DHCP OFFER/ACK, …) – damit Hin- und Rückpaket unterscheidbar sind */
-export const PROTO_REPLY_COLORS: Record<Proto, string> = {
-  STP: '#3d5afe',
-  ARP: '#8c6a00',
-  ICMP: '#7e3bd1',
-  DHCP: '#b5470b',
-  DNS: '#1f5fbf',
-  TCP: '#343a40',
-  HTTP: '#0b5d3b',
-};
-
-/** Farbe eines Frames: Protokollfarbe, bei Antworten die Antwortfarbe */
+/** Farbe eines Frames (Protokollfarbe – Anfrage und Antwort gleich) */
 export function frameColor(f: Frame): string {
-  const p = protoOf(f);
-  return isReply(f) ? PROTO_REPLY_COLORS[p] : PROTO_COLORS[p];
+  return PROTO_COLORS[protoOf(f)];
 }
 
 /** Ist der Frame eine Antwort (Echo-Antwort, ARP-Antwort, DHCP OFFER/ACK, DNS-/HTTP-Antwort, TCP SYN/ACK)? */

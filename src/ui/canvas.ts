@@ -557,7 +557,7 @@ export class Canvas {
 const PULSE_MS = 450;
 const DROP_MS = 1200;
 
-/** Umschlag: Anfragen in der Protokollfarbe, Antworten in der Antwortfarbe des Protokolls */
+/** Umschlag in der Protokollfarbe */
 export function envelope(frame: Frame): string {
   return `<rect x="-12" y="-8" width="24" height="16" rx="2" fill="${frameColor(frame)}"/>
     <path d="M-12 -8 L0 1 L12 -8" fill="none" stroke="#fff" stroke-width="1.5"/>`;

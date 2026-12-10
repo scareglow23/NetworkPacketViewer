@@ -1,7 +1,7 @@
 // Seitenleiste: Echtzeit-/Simulationsmodus, Steuerung, Ereignisliste mit Filtern, Paket-Details nach Schichten.
 import type { App } from './app';
 import { h } from './dom';
-import { frameColor, layers, PROTO_COLORS, PROTO_REPLY_COLORS, PROTOS, type Proto } from '../net/packets';
+import { frameColor, layers, PROTO_COLORS, PROTOS, type Proto } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
 
 export class SimPanel {
@@ -60,14 +60,7 @@ export class SimPanel {
         const input = h('input', { type: 'checkbox', checked: app.filters.has(p) });
         input.addEventListener('change', () => app.setFilter(p, input.checked));
         this.filterInputs.set(p, input);
-        const twoColors = PROTO_REPLY_COLORS[p] !== PROTO_COLORS[p];
-        return h(
-          'label',
-          { title: twoColors ? `${p}: linke Farbe = Anfrage, rechte Farbe = Antwort` : p },
-          input,
-          h('span', { class: 'chip pair' }, h('i', { style: `background:${PROTO_COLORS[p]}` }), twoColors ? h('i', { style: `background:${PROTO_REPLY_COLORS[p]}` }) : null),
-          p,
-        );
+        return h('label', {}, input, h('span', { class: 'chip', style: `background:${PROTO_COLORS[p]}` }), p);
       }),
       h(
         'span',
