@@ -34,7 +34,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* ---------- Werkzeugleiste ---------- */
 .toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
   align-items: center;
   gap: 2px;
   padding: 3px 8px;
@@ -658,3 +659,10 @@ button.primary:hover:not(:disabled) { background: #1a5fcc; }
 /* Mehrfachauswahl */
 .dev.selected .halo { fill: rgba(31, 111, 235, .12); stroke: var(--accent); stroke-width: 2; }
 .select-box { fill: rgba(31, 111, 235, .08); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
+
+/* Werkzeugleiste immer einzeilig: kompakt (nur Symbole), Überlauf ins Menü "⋯" */
+.toolbar > * { flex-shrink: 0; }
+.toolbar.compact .tool-btn > span { display: none; }
+.toolbar.compact .tool-btn { padding-left: 3px; padding-right: 3px; }
+.toolbar .tb-overflow { display: none !important; }
+.toolbar .more-btn { margin-left: auto; font-size: 20px; font-weight: 700; min-width: 36px; }

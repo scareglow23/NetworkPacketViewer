@@ -20,6 +20,61 @@ export class Toolbar {
     private readonly el: HTMLElement,
   ) {
     this.render();
+    // Leiste bleibt immer einzeilig: bei jeder Größenänderung neu einpassen
+    new ResizeObserver(() => this.fit()).observe(this.el);
+  }
+
+  /** Knopf "⋯ Mehr" mit den Knöpfen, die nicht mehr in die Leiste passen */
+  private moreBtn: HTMLButtonElement | null = null;
+
+  /**
+   * Einpassen in eine Zeile: 1. Beschriftungen ausblenden (nur Symbole), 2. Knöpfe von rechts ins Menü "⋯" verschieben.
+   */
+  private fit(): void {
+    const el = this.el;
+    const items = [...el.children].filter((c) => c !== this.moreBtn) as HTMLElement[];
+    for (const c of items) c.classList.remove('tb-overflow');
+    this.moreBtn?.remove();
+    this.moreBtn = null;
+    el.classList.remove('compact');
+    const overflows = () => el.scrollWidth > el.clientWidth + 1;
+    if (!overflows()) return;
+    el.classList.add('compact');
+    if (!overflows()) return;
+    const more = h('button', { class: 'tool-btn more-btn', title: 'Weitere Funktionen' }, '⋯') as HTMLButtonElement;
+    more.addEventListener('click', () => this.openMenu(more, this.overflowEntries()));
+    el.append(more);
+    this.moreBtn = more;
+    // Von rechts nach links ausblenden; Geräte-Knöpfe (links) bleiben möglichst sichtbar
+    for (let i = items.length - 1; i > 0 && overflows(); i--) items[i].classList.add('tb-overflow');
+    // Trennstriche am Ende der sichtbaren Knöpfe ebenfalls ausblenden
+    for (let i = items.length - 1; i > 0; i--) {
+      if (items[i].classList.contains('tb-overflow')) continue;
+      if (items[i].classList.contains('tb-divider')) items[i].classList.add('tb-overflow');
+      else break;
+    }
+  }
+
+  /** Menüeinträge für die ausgeblendeten Knöpfe (lösen denselben Klick aus) */
+  private overflowEntries(): HTMLElement[] {
+    const hidden = [...this.el.querySelectorAll<HTMLButtonElement>('.tool-btn.tb-overflow')];
+    return hidden.map((b) => {
+      const label = b.querySelector('span')?.textContent ?? b.title;
+      const on = b.classList.contains('active');
+      return h(
+        'button',
+        {
+          title: b.title,
+          disabled: b.disabled,
+          onClick: () => {
+            this.closeMenu();
+            // Untermenüs (Beispiel, Aufgabe) öffnen sich dann am Knopf "⋯"
+            b.click();
+          },
+        },
+        `${on ? '✓ ' : ''}${label}`,
+      );
+    });
   }
 
   render(): void {
@@ -64,6 +119,7 @@ export class Toolbar {
     ];
 
     exampleBtnRef.el = file[3];
+    this.moreBtn = null;
     this.el.replaceChildren(
       h('div', { class: 'brand', title: 'PacketViewer' }, 'PV'),
       ...devices,
@@ -76,6 +132,7 @@ export class Toolbar {
       divider(),
       ...file,
     );
+    this.fit();
   }
 
   private menu: HTMLElement | null = null;
@@ -107,7 +164,8 @@ export class Toolbar {
     const wasSame = this.anchor === anchor && this.menu;
     this.closeMenu();
     if (wasSame) return;
-    const r = anchor.getBoundingClientRect();
+    // Knopf ist ins Menü "⋯" gewandert (unsichtbar) → Menü dort öffnen
+    const r = (anchor.offsetParent === null && this.moreBtn ? this.moreBtn : anchor).getBoundingClientRect();
     const menu = h('div', { class: 'dropdown' }, ...entries);
     menu.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - 300))}px`;
     menu.style.top = `${r.bottom + 4}px`;
