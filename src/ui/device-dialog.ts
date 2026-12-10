@@ -1,7 +1,7 @@
 // Gerätedialog mit Reitern: Konfiguration, Dienste, Eingabeaufforderung, Browser, Status.
 import type { App } from './app';
 import { h, makeDraggable, placeInView } from './dom';
-import { executeCommand } from './terminal';
+import { abortCommand, executeCommand } from './terminal';
 import {
   DEVICE_LABELS,
   type DeviceConfig,
@@ -641,20 +641,44 @@ export class DeviceDialog {
         input.value = hist[this.histPos];
       }
     });
+    // Wie in einer echten Konsole: Prompt direkt unter der Ausgabe, während eines Befehls keine Eingabezeile
+    this.termLine = h('div', { class: 'term-line' }, h('span', { class: 'term-prompt' }, 'C:\\>'), input);
+    this.termIn = input;
+    this.termBox = h('div', { class: 'terminal', tabindex: '0' }, this.termOut, this.termLine);
+    this.termBox.addEventListener('click', () => {
+      if (window.getSelection()?.toString()) return; // Text markieren/kopieren erlauben
+      if (!this.app.terminal(cfg.id).busy) input.focus();
+      else this.termBox?.focus();
+    });
+    // Strg+C bricht einen laufenden Befehl ab (auch wenn die Eingabezeile gerade versteckt ist)
+    this.termBox.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.key.toLowerCase() === 'c' && this.app.terminal(cfg.id).busy) {
+        e.preventDefault();
+        abortCommand(this.app, cfg.id);
+        this.updateTerminal();
+      }
+    });
     requestAnimationFrame(() => input.focus());
-    return [
-      h('div', { class: 'terminal', onClick: () => input.focus() }, this.termOut, h('div', { class: 'term-line' }, h('span', {}, 'C:\\>'), input)),
-    ];
+    return [this.termBox];
   }
+
+  private termBox: HTMLElement | null = null;
+  private termLine: HTMLElement | null = null;
+  private termIn: HTMLInputElement | null = null;
+  private termWasBusy = false;
 
   private updateTerminal(): void {
     if (!this.termOut || !this.id) return;
     const t = this.app.terminal(this.id);
-    const text = t.lines.join('\n') + (t.busy ? '\n… läuft …' : '');
-    if (this.termOut.textContent !== text) {
-      this.termOut.textContent = text;
-      this.termOut.scrollTop = this.termOut.scrollHeight;
-    }
+    const text = t.lines.join('\n');
+    const changed = this.termOut.textContent !== text;
+    if (changed) this.termOut.textContent = text;
+    if (this.termLine) this.termLine.hidden = t.busy;
+    // Befehl läuft: Fokus auf die Konsole (für Strg+C); fertig: Eingabezeile wieder fokussieren
+    if (t.busy && !this.termWasBusy) this.termBox?.focus();
+    if (!t.busy && this.termWasBusy) this.termIn?.focus();
+    this.termWasBusy = t.busy;
+    if (changed && this.termBox) this.termBox.scrollTop = this.termBox.scrollHeight;
   }
 
   // ---------- Browser ----------

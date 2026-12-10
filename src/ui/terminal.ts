@@ -19,16 +19,31 @@ const HELP = [
  * Führt eine Befehlszeile aus. onDone erhält alle Ausgabezeilen dieses Befehls,
  * sobald er (ggf. erst nach der Simulation) abgeschlossen ist.
  */
+/** Strg+C: laufenden Befehl abbrechen */
+export function abortCommand(app: App, id: string): void {
+  const term = app.terminal(id);
+  if (!term.busy) return;
+  term.runId++;
+  term.busy = false;
+  term.lines.push('^C', '');
+  app.scheduleUi();
+}
+
 export function executeCommand(app: App, id: string, line: string, onDone?: (lines: string[]) => void): void {
   const dev = app.engine.device(id);
   const term = app.terminal(id);
   if (!(dev instanceof HostDevice) || term.busy) return;
   const trimmed = line.trim();
-  term.lines.push(`C:\\> ${trimmed}`);
+  term.lines.push(`C:\\>${trimmed}`);
+  // Wie unter Windows: Leerzeile zwischen Befehl und Ausgabe
+  if (trimmed && !/^(cls|clear)$/i.test(trimmed)) term.lines.push('');
   if (trimmed && term.history[term.history.length - 1] !== trimmed) term.history.push(trimmed);
 
+  // Jeder Befehl bekommt eine Laufnummer: nach Strg+C werden späte Ausgaben des abgebrochenen Befehls ignoriert
+  const run = ++term.runId;
   const output: string[] = [];
   const print = (s: string) => {
+    if (term.runId !== run) return;
     output.push(s);
     term.lines.push(s);
     if (term.lines.length > 2000) term.lines.splice(0, term.lines.length - 2000);
@@ -40,6 +55,7 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
     term.busy = true;
   };
   const done = () => {
+    if (term.runId !== run) return;
     term.busy = false;
     print('');
     onDone?.(output);

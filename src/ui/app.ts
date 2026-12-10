@@ -65,6 +65,8 @@ export interface TerminalState {
   lines: string[];
   busy: boolean;
   history: string[];
+  /** Laufnummer des aktuellen Befehls (für Abbruch mit Strg+C) */
+  runId: number;
 }
 
 export interface BrowserState {
@@ -858,7 +860,7 @@ export class App {
   terminal(id: string): TerminalState {
     let t = this.terminals.get(id);
     if (!t) {
-      t = { lines: [], busy: false, history: [] };
+      t = { lines: [], busy: false, history: [], runId: 0 };
       this.terminals.set(id, t);
     }
     return t;
