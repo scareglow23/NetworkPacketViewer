@@ -1,7 +1,7 @@
 // Router: Weiterleitung zwischen Netzen, statische Routen, Default-Route, NAT (PAT) am WAN-Port, DHCP-Server.
 import { L3Device } from '../l3';
 import type { StatusTable } from '../device';
-import type { DhcpMessage, IcmpType, IpPacket, Ipv4Packet, Ipv6Packet, UdpDatagram } from '../../net/packets';
+import { RIP_INFINITY, RIP_IP, RIP_MAC, RIP_PORT, type DhcpMessage, type IcmpType, type IpPacket, type Ipv4Packet, type Ipv6Packet, type RipEntry, type RipMessage, type UdpDatagram } from '../../net/packets';
 import type { Route6Config, RouteConfig } from '../../model/topology';
 import { ALL_NODES, eq6, isLinkLocal, isValidIp6, network6, norm6, sameNet6 } from '../../net/ipv6';
 import { BROADCAST_IP, isValidIp, isValidMask, networkAddress, prefixLength, sameSubnet } from '../../net/addr';
@@ -10,6 +10,19 @@ import { decide, describeRule, flowKey, type FirewallDecision } from '../firewal
 import { t } from '../../i18n';
 
 export const WAN = 2;
+
+/** Nach dem Start wird das erste RIP-Update einmal wiederholt (falls Switches noch im STP-Learning sind) */
+export const RIP_REPEAT = 22;
+
+/** Von einem Nachbarn per RIP gelernte Route */
+export interface RipRoute {
+  network: string;
+  mask: string;
+  /** Entfernung in Hops (1 = Netz liegt direkt am Nachbarn) */
+  metric: number;
+  nextHop: string;
+  port: number;
+}
 
 interface NatEntry {
   proto: string;
@@ -30,6 +43,7 @@ export class RouterDevice extends L3Device {
   readonly fwHits = new Map<number, number>();
 
   reset(): void {
+    this.ripFlush();
     this.fwFlows.clear();
     this.fwHits.clear();
     super.reset();
@@ -40,8 +54,138 @@ export class RouterDevice extends L3Device {
     this.natNext = 1024;
   }
 
+  /** Statische Routen zuerst: Bei gleicher Präfixlänge gewinnt die statische Route (Administrative Distanz 1 < RIP 120) */
   protected routes(): RouteConfig[] {
-    return this.cfg.routes ?? [];
+    const rip = [...this.ripTable.values()].map((r) => ({ network: r.network, mask: r.mask, nextHop: r.nextHop }));
+    return [...(this.cfg.routes ?? []), ...rip];
+  }
+
+  // ---------- RIP (Version 2, vereinfacht) ----------
+  // Updates gehen beim Start, nach jeder Änderung im Netz und bei neuen Routen an alle Nachbarn
+  // (getriggerte Updates). Auf die regelmäßigen Updates alle 30 s wird verzichtet, damit die Simulation zur Ruhe kommt.
+
+  readonly ripTable = new Map<string, RipRoute>();
+  readonly ripNeighbors = new Map<string, string>();
+  private ripTimers: number[] = [];
+  private ripPending: number | null = null;
+
+  get ripEnabled(): boolean {
+    return !!this.cfg.rip?.enabled;
+  }
+
+  /** Gelernte Routen und Nachbarn vergessen (vor einem Neustart oder beim Zurücksetzen) */
+  ripFlush(): void {
+    for (const id of this.ripTimers) this.engine.clearTimer(id);
+    if (this.ripPending !== null) this.engine.clearTimer(this.ripPending);
+    this.ripTimers = [];
+    this.ripPending = null;
+    this.ripTable.clear();
+    this.ripNeighbors.clear();
+  }
+
+  /** RIP starten: eigene Netze an alle Nachbarn melden, einmal wiederholen */
+  ripStart(): void {
+    if (!this.ripEnabled) return;
+    this.ripUpdateAll();
+    this.ripTimers.push(this.engine.setTimer(RIP_REPEAT, () => this.ripUpdateAll()));
+  }
+
+  /** Schnittstellen, an denen RIP spricht: mit IP-Adresse und Kabel */
+  private ripPorts(): number[] {
+    return this.cfg.ports.map((_, i) => i).filter((i) => this.portConfigured(i) && this.engine.peerOf(this.cfg.id, this.cfg.ports[i].parent ?? i));
+  }
+
+  private ripUpdateAll(): void {
+    for (const i of this.ripPorts()) this.ripSend(i);
+  }
+
+  /** Getriggertes Update (mehrere Änderungen im selben Schritt werden zusammengefasst) */
+  private ripTrigger(): void {
+    if (this.ripPending !== null) return;
+    this.ripPending = this.engine.setTimer(1, () => {
+      this.ripPending = null;
+      this.ripUpdateAll();
+    });
+  }
+
+  /** Was dieser Router über eine Schnittstelle meldet: eigene Netze (Metrik 1) und gelernte Routen (Metrik + 1) – Split Horizon */
+  ripEntries(port: number): RipEntry[] {
+    const out: RipEntry[] = [];
+    const seen = new Set<string>();
+    this.cfg.ports.forEach((p, i) => {
+      if (i === port || !this.portConfigured(i)) return;
+      const network = networkAddress(p.ip, p.mask);
+      const key = `${network}/${p.mask}`;
+      if (seen.has(key) || sameSubnet(network, this.cfg.ports[port].ip, this.cfg.ports[port].mask)) return;
+      seen.add(key);
+      out.push({ network, mask: p.mask, metric: 1 });
+    });
+    for (const r of this.ripTable.values()) {
+      const key = `${r.network}/${r.mask}`;
+      if (r.port === port || seen.has(key) || r.metric + 1 >= RIP_INFINITY) continue; // Split Horizon
+      seen.add(key);
+      out.push({ network: r.network, mask: r.mask, metric: r.metric + 1 });
+    }
+    return out;
+  }
+
+  private ripSend(port: number): void {
+    const routes = this.ripEntries(port);
+    if (!routes.length) return;
+    const pkt: Ipv4Packet = {
+      kind: 'IPv4',
+      src: this.cfg.ports[port].ip,
+      dst: RIP_IP,
+      ttl: 1,
+      payload: { kind: 'UDP', srcPort: RIP_PORT, dstPort: RIP_PORT, payload: { kind: 'RIP', command: 'response', routes } },
+    };
+    this.sendFrame(port, RIP_MAC, pkt);
+  }
+
+  protected acceptsMulticast(mac: string): boolean {
+    return mac === RIP_MAC;
+  }
+
+  /** RIP-Update eines Nachbarn auswerten (Distanzvektor: Metrik des Nachbarn, bessere Wege übernehmen) */
+  private ripReceive(pkt: Ipv4Packet, m: RipMessage, port: number): void {
+    if (!this.ripEnabled) {
+      this.drop(t('sim.rip.off'));
+      return;
+    }
+    if (this.connectedPort(pkt.src) !== port) {
+      this.drop(t('sim.rip.foreign', { src: pkt.src }));
+      return;
+    }
+    const newNeighbor = !this.ripNeighbors.has(pkt.src);
+    this.ripNeighbors.set(pkt.src, this.cfg.ports[port].name);
+    const learned: string[] = [];
+    for (const e of m.routes) {
+      if (!isValidIp(e.network) || !isValidMask(e.mask)) continue;
+      if (this.connectedPort(e.network) !== null) continue; // eigenes Netz: direkt verbunden ist immer besser
+      const key = `${e.network}/${e.mask}`;
+      const metric = Math.min(e.metric, RIP_INFINITY);
+      const old = this.ripTable.get(key);
+      const route: RipRoute = { network: e.network, mask: e.mask, metric, nextHop: pkt.src, port };
+      if (!old) {
+        if (metric >= RIP_INFINITY) continue;
+        this.ripTable.set(key, route);
+      } else if (old.nextHop === pkt.src) {
+        if (old.metric === metric) continue;
+        if (metric >= RIP_INFINITY) this.ripTable.delete(key);
+        else this.ripTable.set(key, route);
+      } else if (metric < old.metric) {
+        this.ripTable.set(key, route);
+      } else continue;
+      learned.push(`${e.network}/${prefixLength(e.mask)}`);
+    }
+    if (learned.length) {
+      this.note(t('sim.rip.learned', { routes: learned.join(', '), from: pkt.src }));
+      this.ripTrigger();
+    } else {
+      this.drop(t('sim.rip.nothingNew'));
+      // Neuer Nachbar: ihm sofort die eigenen Routen melden (falls er unser erstes Update verpasst hat)
+      if (newNeighbor) this.ripSend(port);
+    }
   }
 
   // ---------- IPv6 ----------
@@ -144,6 +288,11 @@ export class RouterDevice extends L3Device {
   }
 
   protected handleIp(pkt: Ipv4Packet, port: number): void {
+    if (pkt.dst === RIP_IP) {
+      // RIP-Multicast: nur für Router im selben Netz, wird nie weitergeleitet
+      this.deliver(pkt, port);
+      return;
+    }
     // NAT zuerst (Rückweg → innere Adresse), dann Firewall: Regeln sehen die echten Ziel-Adressen im LAN
     const natted = this.natEnabled && port === WAN && pkt.dst === this.cfg.ports[WAN].ip && this.natInbound(pkt);
     const fw = this.firewallDecision(pkt, port);
@@ -277,6 +426,10 @@ export class RouterDevice extends L3Device {
 
   protected onUdp(pkt: IpPacket, udp: UdpDatagram, port: number): void {
     const m = udp.payload;
+    if (m.kind === 'RIP' && udp.dstPort === RIP_PORT && pkt.kind === 'IPv4') {
+      this.ripReceive(pkt, m, port);
+      return;
+    }
     // DHCPv6-Server des Routers: bedient die Schnittstelle, in deren Netz der Bereich liegt
     if (m.kind === 'DHCPv6' && udp.dstPort === 547 && pkt.kind === 'IPv6') {
       const pool = this.cfg.dhcp6Pool;
@@ -355,6 +508,9 @@ export class RouterDevice extends L3Device {
       const p = this.connectedPort(r.nextHop);
       rows.push(['S', `${r.network}/${prefixLength(r.mask)}`, r.nextHop, p !== null ? ports[p].name : t('sim.router.nhUnreachable')]);
     }
+    for (const r of this.ripTable.values()) {
+      rows.push(['R', `${r.network}/${prefixLength(r.mask)}`, `${r.nextHop} (${t('sim.rip.hops', { n: r.metric })})`, ports[r.port]?.name ?? '?']);
+    }
     if (isValidIp(this.cfg.gateway)) {
       const p = this.connectedPort(this.cfg.gateway);
       rows.push(['S*', '0.0.0.0/0', this.cfg.gateway, p !== null ? ports[p].name : t('sim.router.nhUnreachable')]);
@@ -362,6 +518,13 @@ export class RouterDevice extends L3Device {
     const tables: StatusTable[] = [
       { title: t('sim.router.routingTable'), head: [t('sim.common.type'), t('sim.common.network'), 'Next Hop', t('sim.common.iface')], rows },
     ];
+    if (this.ripEnabled) {
+      tables.push({
+        title: t('sim.rip.neighbors'),
+        head: [t('sim.rip.neighbor'), t('sim.common.iface')],
+        rows: [...this.ripNeighbors].map(([ip, port]) => [ip, port]),
+      });
+    }
     if (this.cfg.nat) {
       const wan = ports[WAN]?.ip || '?';
       tables.push({

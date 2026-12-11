@@ -17,10 +17,11 @@ export type ConfigField =
   | 'dhcpRelay'
   | 'stpRoot'
   | 'stp'
+  | 'rip'
   | 'portVlan'
   | 'ip6';
 
-const CONFIG_FIELDS: ConfigField[] = ['ip', 'mask', 'gateway', 'dns', 'dhcpClient', 'nat', 'defaultRoute', 'dhcpServer', 'dnsServer', 'httpServer', 'dnsRecord', 'dhcpRelay', 'stpRoot', 'stp', 'portVlan', 'ip6'];
+const CONFIG_FIELDS: ConfigField[] = ['ip', 'mask', 'gateway', 'dns', 'dhcpClient', 'nat', 'defaultRoute', 'dhcpServer', 'dnsServer', 'httpServer', 'dnsRecord', 'dhcpRelay', 'stpRoot', 'stp', 'rip', 'portVlan', 'ip6'];
 
 /** Anzeigenamen der Konfigurationsfelder (aktuelle Sprache) */
 export const CONFIG_FIELD_LABELS: Readonly<Record<ConfigField, string>> = new Proxy({} as Record<ConfigField, string>, {
@@ -31,7 +32,7 @@ export const CONFIG_FIELD_LABELS: Readonly<Record<ConfigField, string>> = new Pr
 });
 
 /** Felder mit Ja/Nein-Wert */
-export const BOOLEAN_FIELDS: ConfigField[] = ['dhcpClient', 'nat', 'dhcpServer', 'dnsServer', 'httpServer', 'stpRoot', 'stp'];
+export const BOOLEAN_FIELDS: ConfigField[] = ['dhcpClient', 'nat', 'dhcpServer', 'dnsServer', 'httpServer', 'stpRoot', 'stp', 'rip'];
 
 interface CheckBase {
   id: string;
@@ -283,6 +284,8 @@ export function describeCheck(c: Check, topo: Topology): string {
           return t(yes ? 'task.d.rootYes' : 'task.d.rootNo', { dev: dn });
         case 'stp':
           return t(yes ? 'task.d.stpYes' : 'task.d.stpNo', { dev: dn });
+        case 'rip':
+          return t(yes ? 'task.d.ripYes' : 'task.d.ripNo', { dev: dn });
         case 'ip6':
           return t('task.d.ip6', { dev: dn, port: dev?.ports[c.port]?.name ?? '', value: c.value });
         case 'portVlan': {

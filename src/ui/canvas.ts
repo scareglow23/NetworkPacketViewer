@@ -349,8 +349,8 @@ export class Canvas {
   }
 
   renderPackets(items: { d: Delivery; p: number; raw?: number }[], waiting: WaitingPacket[] = []): void {
-    if (items.length === 0 && waiting.length === 0 && this.pulses.length === 0 && this.drops.length === 0 && this.pktEmpty) return;
-    this.pktEmpty = items.length === 0 && waiting.length === 0 && this.pulses.length === 0 && this.drops.length === 0;
+    if (items.length === 0 && waiting.length === 0 && this.pulses.length === 0 && this.drops.length === 0 && this.arrivals.length === 0 && this.pktEmpty) return;
+    this.pktEmpty = items.length === 0 && waiting.length === 0 && this.pulses.length === 0 && this.drops.length === 0 && this.arrivals.length === 0;
     let s = '';
     // Wartende Pakete: in der Gerätemitte (dort, wo sie später losfliegen), leicht gestapelt, mit Sanduhr
     const stack = new Map<string, number>();
@@ -399,6 +399,24 @@ export class Canvas {
         <path d="M-14 -10 L14 10 M-14 10 L14 -10" stroke="#d32f2f" stroke-width="3" stroke-linecap="round"/>
       </g>`;
     }
+    // Angekommene Pakete: bleiben eine Weile am Ziel liegen (Simulation: bis zum nächsten Schritt) und lassen sich anklicken
+    this.arrivals = this.arrivals.filter((ar) => ar.sticky || now - ar.start < ARRIVE_MS);
+    const arriveStack = new Map<string, number>();
+    for (const ar of this.arrivals) {
+      const dev = this.device(ar.device);
+      if (!dev) continue;
+      const n = arriveStack.get(ar.device) ?? 0;
+      arriveStack.set(ar.device, n + 1);
+      // erst voll sichtbar, im letzten Drittel ausblenden
+      const age = (now - ar.start) / ARRIVE_MS;
+      const fade = ar.sticky ? 1 : Math.min(1, Math.max(0, (1 - age) * 3));
+      s += `<g class="pkt arrived" data-arrive="${ar.key}" opacity="${(0.95 * fade).toFixed(2)}" transform="translate(${dev.x - 20 - n * 5},${dev.y - 20 - n * 5}) scale(0.85)">
+        <title>${esc(`${t('canvas.arrivedAt', { device: dev.name })}\n${summarize(ar.frame)}`)}</title>
+        ${envelope(ar.frame)}
+        <circle cx="12" cy="-8" r="6.5" class="arrive-badge"/>
+        <path d="M8.8 -8 L11 -5.6 L15.2 -10.4" class="arrive-check"/>
+      </g>`;
+    }
     // Empfangs-Ringe
     this.pulses = this.pulses.filter((pl) => now - pl.start < PULSE_MS);
     for (const pl of this.pulses) {
@@ -411,6 +429,31 @@ export class Canvas {
   }
 
   private pulses: { device: string; color: string; start: number }[] = [];
+  private arrivals: { key: string; device: string; frame: Frame; logId?: number; start: number; sticky: boolean }[] = [];
+  private arriveSeq = 0;
+
+  /** Paket ist beim eigentlichen Ziel angekommen: noch eine Weile am Gerät zeigen. sticky = bis zum nächsten Schritt. */
+  markArrived(device: string, frame: Frame, sticky: boolean): void {
+    this.arrivals.push({ key: `a${++this.arriveSeq}`, device, frame, start: performance.now(), sticky });
+    if (this.arrivals.length > 40) this.arrivals.splice(0, this.arrivals.length - 40);
+    this.pktEmpty = false;
+  }
+
+  clearArrivals(): void {
+    this.arrivals = [];
+  }
+
+  /** Entfernt die bis zum nächsten Schritt stehenden Markierungen (angekommen und verworfen); ausblendende bleiben. */
+  clearSticky(): void {
+    if (!this.drops.some((d) => d.sticky) && !this.arrivals.some((a) => a.sticky)) return;
+    this.drops = this.drops.filter((d) => !d.sticky);
+    this.arrivals = this.arrivals.filter((a) => !a.sticky);
+    this.pktEmpty = false;
+  }
+
+  arrivalInfo(key: string): { device: string; frame: Frame } | undefined {
+    return this.arrivals.find((a) => a.key === key);
+  }
   private drops: { key: string; device: string; frame: Frame; reason: string; start: number; sticky: boolean }[] = [];
   private dropSeq = 0;
 
@@ -470,6 +513,12 @@ export class Canvas {
     if (dropEl) {
       const info = this.dropInfo(dropEl.getAttribute('data-drop') ?? '');
       if (info) this.app.showDropped(info, { x: e.clientX, y: e.clientY });
+      return;
+    }
+    const arriveEl = target.closest('[data-arrive]');
+    if (arriveEl) {
+      const info = this.arrivalInfo(arriveEl.getAttribute('data-arrive') ?? '');
+      if (info) this.app.showArrived(info, { x: e.clientX, y: e.clientY });
       return;
     }
     const waitEl = target.closest('[data-wait]');
@@ -756,6 +805,8 @@ export class Canvas {
 
 const PULSE_MS = 450;
 const DROP_MS = 1200;
+/** So lange bleibt ein angekommenes Paket im Echtzeitmodus am Ziel sichtbar */
+const ARRIVE_MS = 2500;
 
 /** Umschlag in der Protokollfarbe */
 export function envelope(frame: Frame): string {

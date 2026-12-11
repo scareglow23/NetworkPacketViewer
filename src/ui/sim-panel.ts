@@ -1,7 +1,7 @@
 // Seitenleiste: Echtzeit-/Simulationsmodus, Steuerung, Ereignisliste (einfach/Detail) mit Protokollfiltern.
 import type { App } from './app';
 import { h } from './dom';
-import { FILTER_PROTOS, frameColor, IPV6_PROTOS, PROTO_COLORS, type Proto } from '../net/packets';
+import { FILTER_PROTOS, frameColor, IPV6_PROTOS, PROTO_COLORS, RIP_PROTOS, type Proto } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
 import { inbound, LAYER_NAMES } from './osi';
 import { t } from '../i18n';
@@ -147,7 +147,7 @@ export class SimPanel {
     for (const [p, b] of this.filterBtns) {
       b.classList.toggle('active', app.filters.has(p));
       // ICMPv6/NDP/DHCPv6 nur anzeigen, wenn IPv6 im Netz eingeschaltet ist
-      b.hidden = IPV6_PROTOS.includes(p) && !app.topo.ipv6;
+      b.hidden = (IPV6_PROTOS.includes(p) && !app.topo.ipv6) || (RIP_PROTOS.includes(p) && !app.topo.devices.some((d) => d.rip?.enabled));
     }
     this.maxBtn.textContent = this.maximized ? t('simPanel.shrink') : t('simPanel.enlarge');
     this.maxBtn.title = this.maximized ? t('simPanel.shrinkTitle') : t('simPanel.enlargeTitle');

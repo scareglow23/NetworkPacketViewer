@@ -118,6 +118,55 @@ export function createWlanDemo(): Topology {
   return topo;
 }
 
+/**
+ * Dynamisches Routing mit RIP: vier Router im Ring, zwei LANs, keine statischen Routen.
+ * Zwischen den LANs gibt es zwei Wege (über Router1 oder Router3). Fällt ein Kabel aus, findet RIP den anderen Weg.
+ *
+ *              Router1
+ *   LAN A – Router0       Router2 – LAN B
+ *              Router3
+ */
+export function createRipDemo(): Topology {
+  const topo: Topology = { devices: [], links: [] };
+  const add = (type: DeviceType, x: number, y: number, setup?: (d: DeviceConfig) => void): DeviceConfig => {
+    const d = createDevice(type, x, y, topo);
+    setup?.(d);
+    topo.devices.push(d);
+    return d;
+  };
+  const net = '255.255.255.252';
+  const router = (x: number, y: number, ips: [string, string][]) =>
+    add('router', x, y, (d) => {
+      ips.forEach(([ip, mask], i) => Object.assign(d.ports[i], { ip, mask }));
+      d.rip = { enabled: true };
+    });
+  // Ports: 0 = Gi0/0, 1 = Gi0/1, 2 = WAN (hier als normale Schnittstelle genutzt, ohne NAT)
+  const r0 = router(240, 170, [['192.168.1.1', '255.255.255.0'], ['10.0.0.1', net], ['10.0.0.9', net]]);
+  const r1 = router(500, 70, [['10.0.0.2', net], ['10.0.0.5', net]]);
+  const r2 = router(760, 170, [['192.168.2.1', '255.255.255.0'], ['10.0.0.6', net], ['10.0.0.14', net]]);
+  const r3 = router(500, 270, [['10.0.0.10', net], ['10.0.0.13', net]]);
+  const swA = add('switch', 240, 340);
+  const swB = add('switch', 760, 340);
+  const host = (type: DeviceType, x: number, ip: string, gw: string) =>
+    add(type, x, 490, (d) => {
+      d.ports[0].ip = ip;
+      d.gateway = gw;
+      d.dhcpClient = false;
+    });
+  const lanA = [host('pc', 140, '192.168.1.10', '192.168.1.1'), host('laptop', 340, '192.168.1.11', '192.168.1.1')];
+  const lanB = [host('pc', 660, '192.168.2.10', '192.168.2.1'), host('laptop', 860, '192.168.2.11', '192.168.2.1')];
+  const link = (a: DeviceConfig, pa: number, b: DeviceConfig, pb: number) => connect(topo, { device: a.id, port: pa }, { device: b.id, port: pb });
+  link(r0, 1, r1, 0);
+  link(r1, 1, r2, 1);
+  link(r0, 2, r3, 0);
+  link(r3, 1, r2, 2);
+  link(r0, 0, swA, 0);
+  link(r2, 0, swB, 0);
+  lanA.forEach((d, i) => link(d, 0, swA, i + 1));
+  lanB.forEach((d, i) => link(d, 0, swB, i + 1));
+  return topo;
+}
+
 /** Hub und Switch nebeneinander: Ping im linken Netz erreicht alle Geräte am Hub, rechts nur das Ziel. */
 export function createHubVsSwitch(): Topology {
   const topo: Topology = { devices: [], links: [] };

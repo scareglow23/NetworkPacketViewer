@@ -104,6 +104,8 @@ export interface DeviceSpec {
   defaultRoute?: string;
   routes?: RouteConfig[];
   nat?: boolean;
+  /** Router: dynamisches Routing mit RIP (meldet alle eigenen Netze an die Nachbarrouter) */
+  rip?: boolean;
   dhcpPool?: Partial<DhcpPoolConfig>;
   // Server
   services?: {
@@ -275,6 +277,7 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       if (s.defaultRoute !== undefined) d.gateway = s.defaultRoute;
       if (s.routes) d.routes = s.routes.map((r) => ({ network: r.network, mask: r.mask, nextHop: r.nextHop }));
       if (s.nat !== undefined) d.nat = !!s.nat;
+      if (s.rip !== undefined) d.rip = { enabled: !!s.rip };
       if (s.dhcpPool) d.dhcpPool = { ...defaultPool(), enabled: true, ...s.dhcpPool };
       if (s.dhcp6Pool) d.dhcp6Pool = pool6FromSpec(s.dhcp6Pool);
       if (s.firewall) {
@@ -434,6 +437,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
       if (d.gateway) s.defaultRoute = d.gateway;
       if (d.routes?.length) s.routes = d.routes;
       if (d.nat) s.nat = true;
+      if (d.rip?.enabled) s.rip = true;
       if (d.dhcpPool?.enabled) s.dhcpPool = d.dhcpPool;
       if (topo.ipv6 && d.dhcp6Pool?.enabled) s.dhcp6Pool = pool6ToSpec(d.dhcp6Pool);
       if (d.firewall?.enabled) {

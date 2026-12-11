@@ -101,7 +101,8 @@
       "language": "Language: switch between German and English via “Settings” → “Language”.",
       "keys": "Keys: Ctrl+Z / Ctrl+Y = undo/redo, drag on empty space = selection box, Alt+drag or middle mouse button = pan view, Ctrl/Shift+click = add device to selection, Ctrl+A = select all, Ctrl+C / Ctrl+V = copy/paste, Ctrl+D = duplicate, Del = delete selection, Space = step, + − 0 F = zoom, T/S/A = show/hide toolbar/simulation/task, Esc = cancel.",
       "internet": "Internet: 203.0.113.1 is the provider's gateway, 8.8.8.8 a public DNS server. Public web pages: see Internet cloud → Configuration."
-    }
+    },
+    "arrivedTitle": "Arrived: {title}"
   },
   "canvas": {
     "zoom100": "Zoom to 100 % (key 0)",
@@ -125,7 +126,8 @@
     "noIp": "no IP",
     "noIpv6": "no IPv6",
     "wlanRange": "Range of “{ssid}”",
-    "wlanLink": "Wi-Fi: {a} ↔ {b} (SSID “{ssid}”)"
+    "wlanLink": "Wi-Fi: {a} ↔ {b} (SSID “{ssid}”)",
+    "arrivedAt": "Arrived at {device} – click for details"
   },
   "checker": {
     "notFound": "Device “{ref}” not found",
@@ -336,7 +338,18 @@
     "wlanOpenInfo": "Open network: any device with this SSID may connect, the radio transmission is not encrypted.",
     "connection": "Connection",
     "cable": "Cable",
-    "wlanConnected": "✔ connected to {ap}"
+    "wlanConnected": "✔ connected to {ap}",
+    "ripTitle": "Dynamic routing (RIP)",
+    "ripOn": "RIP active – announce own networks to neighbor routers and learn theirs",
+    "ripInfo": "With RIP, routers exchange their networks automatically, so static routes are not needed. RIP must be enabled on all routers involved.",
+    "ripInfoOn": "The router announces all networks of its interfaces to its neighbors (multicast 224.0.0.9, UDP 520) and takes over their routes with the lowest hop count. Learned routes are listed with “R” in the “Status” tab. Static routes take precedence.",
+    "secIfaces": "{n} of {total} with IP",
+    "secV6Addr": "addresses",
+    "secStatic": "static: {n}",
+    "secNoStatic": "no static routes",
+    "secDhcpServer": "server on",
+    "secRelay": "relay",
+    "secRules": "on · rules: {n}"
   },
   "examples": {
     "schoolServer": "School server",
@@ -617,7 +630,8 @@
       "dstIp": "NAT (return path): the public address is translated back into the private address.",
       "pat": "PAT: port or ID are rewritten so several devices can share one public address.",
       "relay": "DHCP relay: the router sends the DHCP message as unicast to the server or as broadcast back into the client network."
-    }
+    },
+    "ripRoutes": "update with {n} network(s)"
   },
   "pdu": {
     "preamble": "Preamble",
@@ -743,7 +757,10 @@
     "middleDevice": "the intermediate device",
     "colField": "Field",
     "before": "before ({hop})",
-    "now": "now ({hop})"
+    "now": "now ({hop})",
+    "ripEmpty": "(no entries)",
+    "ripEntry": "Network {net}  Mask {mask}  Metric {metric}",
+    "ripZero": "unused"
   },
   "pkt": {
     "icmp": {
@@ -831,7 +848,12 @@
     "ackNo": "Acknowledgment number",
     "request": "Request",
     "content": "Content",
-    "l7http": "Layer 7 – HTTP"
+    "l7http": "Layer 7 – HTTP",
+    "l7rip": "RIP (layer 7)",
+    "rip": "RIPv2 update: {routes}",
+    "ripCommand": "Command",
+    "ripVersion": "Version",
+    "ripMetric": "metric {n} (hops)"
   },
   "sim": {
     "common": {
@@ -999,6 +1021,15 @@
       "clients": "Connected wireless devices",
       "device": "Device",
       "macTable": "MAC table"
+    },
+    "rip": {
+      "off": "RIP is disabled on this router – update ignored",
+      "foreign": "RIP update from {src} does not belong to this interface's network – ignored",
+      "learned": "RIP: learned new/better route(s) {routes} via {from}",
+      "nothingNew": "RIP update processed – nothing new",
+      "hops": "{n} hops",
+      "neighbors": "RIP neighbors",
+      "neighbor": "Neighbor"
     }
   },
   "simPanel": {
@@ -1063,7 +1094,8 @@
       "stpRoot": "is STP root bridge (switch)",
       "stp": "Spanning Tree active (switch)",
       "portVlan": "Switch port: VLAN number or “trunk”",
-      "ip6": "IPv6 address (e.g. 2001:db8:1::1/64)"
+      "ip6": "IPv6 address (e.g. 2001:db8:1::1/64)",
+      "rip": "RIP active (router)"
     },
     "type": {
       "ping": "Reachability (ping)",
@@ -1112,7 +1144,9 @@
       "portN": "Port {n}",
       "trunk": "{dev} {port} is a trunk",
       "access": "{dev} {port} is an access port in VLAN {vlan}",
-      "rule": "Check"
+      "rule": "Check",
+      "ripYes": "{dev}: RIP active",
+      "ripNo": "{dev}: RIP off"
     },
     "corrupt": "The task/submission file is damaged."
   },
@@ -1254,6 +1288,8 @@
     "testAsStudent": "👁 Test as student",
     "closeTask": "✕ Close task",
     "exWlan": "Wi-Fi",
-    "exWlanTitle": "Access point with password: notebook and phone connect wirelessly, one phone has the wrong password"
+    "exWlanTitle": "Access point with password: notebook and phone connect wirelessly, one phone has the wrong password",
+    "exRip": "Dynamic routing (RIP) – 4 routers in a ring",
+    "exRipTitle": "Two LANs, four routers in a ring, no static routes: the routers learn the networks via RIP. Delete a cable between two routers and watch RIP find the other path"
   }
 }

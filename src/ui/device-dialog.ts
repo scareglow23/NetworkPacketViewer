@@ -1,6 +1,6 @@
 // Gerätedialog mit Reitern: Konfiguration, Dienste, Eingabeaufforderung, Browser, Status.
 import type { App } from './app';
-import { h, makeDraggable, placeBeside, placeInView } from './dom';
+import { h, makeDraggable, placeBeside, placeInView, storageGet, storageSet } from './dom';
 import { abortCommand, executeCommand } from './terminal';
 import {
   DEVICE_LABELS,
@@ -642,6 +642,52 @@ export class DeviceDialog {
     );
   }
 
+  // ---------- Aufklappbare Abschnitte ----------
+
+  private static readonly STORAGE_SECTIONS = 'packetviewer.sections.v1';
+  /** Geöffnete Abschnitte (bleiben über Gerätewechsel und Neuladen erhalten) */
+  private openSections: Set<string> = (() => {
+    try {
+      const raw = storageGet(DeviceDialog.STORAGE_SECTIONS);
+      return new Set<string>(raw ? (JSON.parse(raw) as string[]) : ['router.ifaces']);
+    } catch {
+      return new Set<string>(['router.ifaces']);
+    }
+  })();
+
+  /** Aufklappbarer Abschnitt mit Kurzinfo in der Kopfzeile (z. B. „an“, „2 Routen“) */
+  private section(id: string, title: string, info: string, ...children: (HTMLElement | null)[]): HTMLElement {
+    const el = h(
+      'details',
+      { class: 'section' },
+      h('summary', {}, h('span', { class: 'section-title' }, title), info ? h('span', { class: 'section-info' }, info) : null),
+      h('div', { class: 'section-body' }, ...children),
+    ) as HTMLDetailsElement;
+    el.open = this.openSections.has(id);
+    el.addEventListener('toggle', () => {
+      if (el.open) this.openSections.add(id);
+      else this.openSections.delete(id);
+      storageSet(DeviceDialog.STORAGE_SECTIONS, JSON.stringify([...this.openSections]));
+    });
+    return el;
+  }
+
+  /** RIP am Router: an/aus, dazu kurze Erklärung */
+  private ripFields(cfg: DeviceConfig): HTMLElement {
+    const on = !!cfg.rip?.enabled;
+    return h(
+      'div',
+      { class: 'rip-fields' },
+      h('h4', {}, t('dialog.ripTitle')),
+      checkField(t('dialog.ripOn'), on, (v) => {
+        cfg.rip = { enabled: v };
+        this.commit();
+        this.renderTab();
+      }),
+      h('p', { class: 'muted' }, on ? t('dialog.ripInfoOn') : t('dialog.ripInfo')),
+    );
+  }
+
   private routerConfig(cfg: DeviceConfig): (HTMLElement | null)[] {
     cfg.routes ??= [];
     cfg.dhcpPool ??= { enabled: false, start: '', count: 50, mask: '255.255.255.0', gateway: '', dns: '' };
@@ -659,43 +705,67 @@ export class DeviceDialog {
           h('td', { class: 'mono muted small' }, p.mac),
         ),
       );
+    const on = t('sim.common.on');
+    const off = t('sim.common.off');
+    const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+    const configured = cfg.ports.filter((p) => p.ip).length;
+    const staticN = (cfg.routes ?? []).length + (cfg.gateway ? 1 : 0);
+    const fw = cfg.firewall;
     return [
       this.nameField(cfg),
-      h('h3', {}, t('dialog.interfaces')),
-      h(
-        'table',
-        { class: 'tbl form' },
-        h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colPort')), h('th', {}, t('dialog.ip')), h('th', {}, t('dialog.mask')), h('th', {}, t('dialog.colMac')))),
-        h('tbody', {}, ...rows),
+      this.section(
+        'router.ifaces',
+        t('dialog.interfaces'),
+        t('dialog.secIfaces', { n: configured, total: cfg.ports.length }),
+        h(
+          'table',
+          { class: 'tbl form' },
+          h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colPort')), h('th', {}, t('dialog.ip')), h('th', {}, t('dialog.mask')), h('th', {}, t('dialog.colMac')))),
+          h('tbody', {}, ...rows),
+        ),
+        this.subinterfaceFields(cfg),
       ),
-      this.subinterfaceFields(cfg),
-      this.ipv6RouterFields(cfg),
-      h('h3', {}, t('dialog.routing')),
-      textField(t('dialog.defaultRoute'), cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), {
-        validate: isValidIp,
-        placeholder: t('dialog.egIp', { ip: '203.0.113.1' }),
-      }),
-      textArea(
-        t('dialog.routes'),
-        (cfg.routes ?? []).map((r) => `${r.network} ${r.mask} ${r.nextHop}`).join('\n'),
-        3,
-        (v) => {
-          cfg.routes = parseRoutes(v);
+      this.app.topo.ipv6
+        ? this.section('router.ipv6', 'IPv6', join(cfg.ports.some((p) => p.ip6) && t('dialog.secV6Addr'), cfg.dhcp6Pool?.enabled && 'DHCPv6'), this.ipv6RouterFields(cfg))
+        : null,
+      this.section(
+        'router.routing',
+        t('dialog.routing'),
+        join(staticN ? t('dialog.secStatic', { n: staticN }) : t('dialog.secNoStatic'), cfg.rip?.enabled && 'RIP'),
+        textField(t('dialog.defaultRoute'), cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), {
+          validate: isValidIp,
+          placeholder: t('dialog.egIp', { ip: '203.0.113.1' }),
+        }),
+        textArea(
+          t('dialog.routes'),
+          (cfg.routes ?? []).map((r) => `${r.network} ${r.mask} ${r.nextHop}`).join('\n'),
+          3,
+          (v) => {
+            cfg.routes = parseRoutes(v);
+            this.commit();
+          },
+          '192.168.2.0 255.255.255.0 10.0.0.2',
+        ),
+        this.ripFields(cfg),
+      ),
+      this.section(
+        'router.nat',
+        'NAT',
+        cfg.nat ? on : off,
+        checkField(t('dialog.nat'), !!cfg.nat, (v) => {
+          cfg.nat = v;
           this.commit();
-        },
-        '192.168.2.0 255.255.255.0 10.0.0.2',
+          this.renderTab();
+        }),
       ),
-      h('h3', {}, 'NAT'),
-      checkField(t('dialog.nat'), !!cfg.nat, (v) => {
-        cfg.nat = v;
-        this.commit();
-      }),
-      this.poolFields(
-        cfg.dhcpPool,
-        t('dialog.routerPoolNote'),
+      this.section(
+        'router.dhcp',
+        'DHCP',
+        join(cfg.dhcpPool.enabled && t('dialog.secDhcpServer'), cfg.ports.some((p) => p.relay) && t('dialog.secRelay')) || off,
+        this.poolFields(cfg.dhcpPool, t('dialog.routerPoolNote')),
+        this.relayFields(cfg),
       ),
-      this.relayFields(cfg),
-      this.firewallFields(cfg),
+      this.section('router.firewall', t('dialog.firewall'), fw?.enabled ? t('dialog.secRules', { n: fw.rules.length }) : off, this.firewallFields(cfg)),
     ];
   }
 

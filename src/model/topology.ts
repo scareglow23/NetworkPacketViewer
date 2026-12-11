@@ -127,6 +127,8 @@ export interface DeviceConfig {
   dhcpClient: boolean;
   services?: ServicesConfig;
   routes?: RouteConfig[];
+  /** Router: dynamisches Routing mit RIP (Version 2, vereinfacht) */
+  rip?: { enabled: boolean };
   nat?: boolean;
   dhcpPool?: DhcpPoolConfig;
   /** Switch: Spanning Tree aktiv (Standard: an) */

@@ -77,6 +77,7 @@ function appData(f: Frame): { label: string; detail: string } | null {
     const m = x.payload;
     if (m.kind === 'DHCP') return { label: 'DHCP', detail: m.op };
     if (m.kind === 'DHCPv6') return { label: 'DHCPv6', detail: m.op };
+    if (m.kind === 'RIP') return { label: 'RIP', detail: t('osi.ripRoutes', { n: m.routes.length }) };
     return { label: 'DNS', detail: `${m.response ? t('osi.reply') : t('osi.query')} ${m.qtype ?? 'A'} ${m.name}` };
   }
   if (x.kind === 'TCP') {

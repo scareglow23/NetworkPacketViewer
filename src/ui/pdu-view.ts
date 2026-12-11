@@ -46,6 +46,7 @@ function l4Length(p: IpPacket, f: Frame): number {
   const m = l4.payload;
   if (m.kind === 'DHCP') return 8 + 300;
   if (m.kind === 'DHCPv6') return 8 + 4 + 18 + (m.address ? 28 : 0) + (m.dns ? 20 : 0);
+  if (m.kind === 'RIP') return 8 + 4 + 20 * m.routes.length;
   return 8 + 12 + m.name.length + 6 + (m.response && m.answer ? 16 : 0);
 }
 
@@ -211,6 +212,13 @@ function headers(f: Frame): Header[] {
         ]
           .filter(Boolean)
           .join('\n'),
+      });
+    } else if (m.kind === 'RIP') {
+      out.push({
+        title: 'RIPv2',
+        width: 32,
+        rows: [[c('Command', '2 (Response)', 8), c('Version', 2, 8), c(t('pdu.ripZero'), 0, 16)]],
+        content: m.routes.map((r) => t('pdu.ripEntry', { net: r.network, mask: r.mask, metric: r.metric })).join('\n') || t('pdu.ripEmpty'),
       });
     } else {
       const qt = m.qtype ?? 'A';

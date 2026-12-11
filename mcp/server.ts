@@ -62,6 +62,8 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
                     "WAN":   {"ip":"203.0.113.2"} },
     "defaultRoute": "203.0.113.1", "routes": [{"network":"10.0.0.0","mask":"255.0.0.0","nextHop":"192.168.2.2"}],
     "nat": true (PAT am WAN-Port), "dhcpPool": {start,count,mask,gateway,dns}
+    "rip": true (dynamisches Routing, RIPv2 vereinfacht: meldet alle eigenen Netze an Nachbarrouter, lernt deren Netze;
+                 an allen beteiligten Routern einschalten; statische Routen haben Vorrang; gelernte Routen in "status" mit R)
     "firewall": { "rules": [ {"action":"allow","proto":"tcp","dst":"192.168.2.10","port":80},
                              {"action":"deny","proto":"any","src":"any","dst":"192.168.2.0/24","iface":"Gi0/0"} ],
                   "default": "allow", "stateful": true }
@@ -102,7 +104,7 @@ Standardmaske 255.255.255.0.
 - {"type":"dhcp","device":"Laptop1","network":"192.168.2.0/24"}        // APIPA zählt nicht
 - {"type":"dns","from":"PC1","name":"www.schule.lan","expectIp":"192.168.1.10"}
 - {"type":"http","from":"PC1","url":"www.schule.lan","contains":"Willkommen","expect":true}
-- {"type":"config","device":"R1","field":"ip|mask|gateway|dns|dhcpClient|nat|defaultRoute|dhcpServer|dnsServer|httpServer|dnsRecord|dhcpRelay|stpRoot|portVlan|ip6","port":0,"value":"..."}
+- {"type":"config","device":"R1","field":"ip|mask|gateway|dns|dhcpClient|nat|defaultRoute|dhcpServer|dnsServer|httpServer|dnsRecord|dhcpRelay|stpRoot|rip|portVlan|ip6","port":0,"value":"..."}
     (Ja/Nein-Felder: "true"/"false"; dnsRecord: "name ip"; dhcpRelay: Server-IP, port = Index der Router-Schnittstelle 0=Gi0/0 1=Gi0/1 2=WAN;
      stpRoot: "true" = dieser Switch muss STP-Root-Bridge sein; portVlan: Switch-Port (port = Index, 0 = Fa0/1) hat VLAN "10" bzw. ist "trunk")
 - {"type":"devices","deviceType":"pc","min":3}

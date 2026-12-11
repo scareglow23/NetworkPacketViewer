@@ -121,6 +121,7 @@ export class Engine {
     if (sig !== this.stpSig) {
       this.stpSig = sig;
       this.restartStp();
+      this.restartRip();
     }
     this.changed();
   }
@@ -132,6 +133,16 @@ export class Engine {
     if (!this.topo.ipv6) return;
     for (const d of this.devices.values()) if (d instanceof RouterDevice) d.announceRA();
     for (const d of this.devices.values()) if (d instanceof HostDevice && d.ip6Mode === 'slaac') d.solicitRouter();
+  }
+
+  /**
+   * RIP auf allen Routern neu starten (nach Änderungen an Kabeln, Adressen oder RIP-Einstellungen):
+   * Erst vergessen alle Router ihre gelernten Routen, dann melden alle ihre Netze neu.
+   */
+  restartRip(): void {
+    const routers = [...this.devices.values()].filter((d): d is RouterDevice => d instanceof RouterDevice);
+    for (const r of routers) r.ripFlush();
+    for (const r of routers) r.ripStart();
   }
 
   /** Startet Spanning Tree auf allen Switches neu (z. B. nach Änderung von Priorität oder STP an/aus). */
@@ -381,6 +392,7 @@ export class Engine {
     this.alerts.length = 0;
     this.time = 0;
     for (const d of this.devices.values()) d.reset();
+    this.restartRip();
     this.changed();
   }
 

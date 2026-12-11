@@ -96,6 +96,11 @@ export abstract class L3Device extends SimDevice {
   /** Router überschreiben das (Router Advertisements senden). */
   protected onIpv6Changed(): void {}
 
+  /** Weitere IPv4-Multicast-Gruppen, die diese Netzwerkkarte annimmt (Router: RIP) */
+  protected acceptsMulticast(_mac: string): boolean {
+    return false;
+  }
+
   /** Gratuitous ARP: "Ich bin <IP> mit <MAC>" an alle im Netz. */
   announce(): void {
     this.cfg.ports.forEach((p, i) => {
@@ -187,7 +192,7 @@ export abstract class L3Device extends SimDevice {
     const me = this.cfg.ports[port];
     if (!me) return;
     const ipv6Multicast = this.v6 && isMulticastMac(frame.dst);
-    if (frame.dst !== me.mac && frame.dst !== BROADCAST_MAC && !ipv6Multicast) {
+    if (frame.dst !== me.mac && frame.dst !== BROADCAST_MAC && !ipv6Multicast && !this.acceptsMulticast(frame.dst)) {
       this.drop(t('l3.notMyMac', { mac: frame.dst }));
       return;
     }

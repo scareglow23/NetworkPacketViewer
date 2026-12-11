@@ -79,6 +79,8 @@ function configValue(d: DeviceConfig, c: ConfigCheck): string {
       return String(d.dhcpClient);
     case 'nat':
       return String(!!d.nat);
+    case 'rip':
+      return String(!!d.rip?.enabled);
     case 'dhcpServer':
       return String(d.type === 'router' ? !!d.dhcpPool?.enabled : serverPools(d.services).some((p) => p.enabled));
     case 'dnsServer':
@@ -301,6 +303,7 @@ export function suggestChecks(topo: Topology): Check[] {
   // Router
   for (const r of routers) {
     if (r.nat) add({ type: 'config', device: r.id, field: 'nat', port: 0, value: 'true' });
+    if (r.rip?.enabled) add({ type: 'config', device: r.id, field: 'rip', port: 0, value: 'true' });
     if (r.dhcpPool?.enabled) add({ type: 'config', device: r.id, field: 'dhcpServer', port: 0, value: 'true' });
   }
 

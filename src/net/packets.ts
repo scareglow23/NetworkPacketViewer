@@ -1,6 +1,8 @@
 // Vereinfachte Paketformate (Ethernet, ARP, IPv4, ICMP, UDP, DHCP, DNS, TCP, HTTP)
 // sowie Beschreibungen für Ereignisliste und Paket-Detailansicht.
-import { BROADCAST_MAC } from './addr';
+import { BROADCAST_MAC, isValidMask, prefixLength } from './addr';
+
+const maskBits = (mask: string): string => (isValidMask(mask) ? String(prefixLength(mask)) : mask);
 import { t, tDyn } from '../i18n';
 
 export interface ArpPacket {
@@ -67,11 +69,31 @@ export interface Dhcp6Message {
   serverId?: string;
 }
 
+/** Ein Eintrag in einer RIP-Nachricht: Netz und Entfernung in Hops (16 = unerreichbar) */
+export interface RipEntry {
+  network: string;
+  mask: string;
+  metric: number;
+}
+
+/** RIP Version 2 (vereinfacht): Router teilen ihren Nachbarn mit, welche Netze sie wie weit entfernt erreichen */
+export interface RipMessage {
+  kind: 'RIP';
+  command: 'response';
+  routes: RipEntry[];
+}
+
+/** RIPv2 sendet an die Multicast-Gruppe 224.0.0.9 (alle RIP-Router), UDP-Port 520 */
+export const RIP_IP = '224.0.0.9';
+export const RIP_MAC = '01:00:5E:00:00:09';
+export const RIP_PORT = 520;
+export const RIP_INFINITY = 16;
+
 export interface UdpDatagram {
   kind: 'UDP';
   srcPort: number;
   dstPort: number;
-  payload: DhcpMessage | DnsMessage | Dhcp6Message;
+  payload: DhcpMessage | DnsMessage | Dhcp6Message | RipMessage;
 }
 
 export type TcpFlag = 'SYN' | 'ACK' | 'PSH' | 'FIN' | 'RST';
@@ -161,12 +183,14 @@ export interface Frame {
   payload: ArpPacket | Ipv4Packet | BpduPacket | Ipv6Packet;
 }
 
-export type Proto = 'ARP' | 'STP' | 'ICMP' | 'DHCP' | 'DNS' | 'TCP' | 'HTTP' | 'ICMPv6' | 'NDP' | 'DHCPv6';
-export const PROTOS: Proto[] = ['ARP', 'STP', 'ICMP', 'DHCP', 'DNS', 'TCP', 'HTTP', 'ICMPv6', 'NDP', 'DHCPv6'];
+export type Proto = 'ARP' | 'STP' | 'ICMP' | 'DHCP' | 'DNS' | 'TCP' | 'HTTP' | 'RIP' | 'ICMPv6' | 'NDP' | 'DHCPv6';
+export const PROTOS: Proto[] = ['ARP', 'STP', 'ICMP', 'DHCP', 'DNS', 'TCP', 'HTTP', 'RIP', 'ICMPv6', 'NDP', 'DHCPv6'];
 /** Protokolle mit Filterknopf – STP-BPDUs werden nie animiert oder gelistet (laufen im Hintergrund) */
 export const FILTER_PROTOS: Proto[] = PROTOS.filter((p) => p !== 'STP');
 /** Protokolle, die nur bei eingeschaltetem IPv6 vorkommen (Filter nur dann anzeigen) */
 export const IPV6_PROTOS: Proto[] = ['ICMPv6', 'NDP', 'DHCPv6'];
+/** Filterknopf nur zeigen, wenn mindestens ein Router RIP spricht */
+export const RIP_PROTOS: Proto[] = ['RIP'];
 
 export const PROTO_COLORS: Record<Proto, string> = {
   DHCPv6: '#c2410c',
@@ -179,6 +203,7 @@ export const PROTO_COLORS: Record<Proto, string> = {
   DNS: '#0aa2c0',
   TCP: '#6c757d',
   HTTP: '#198754',
+  RIP: '#5c940d',
 };
 
 /** Kurzform einer Bridge-ID "32768.00:1A:…" → "32768/00:1A:…" */
@@ -209,6 +234,7 @@ export function isReply(f: Frame): boolean {
     const m = l4.payload;
     if (m.kind === 'DHCP') return m.op === 'OFFER' || m.op === 'ACK';
     if (m.kind === 'DHCPv6') return m.op === 'ADVERTISE' || m.op === 'REPLY';
+    if (m.kind === 'RIP') return false;
     return m.response;
   }
   if (l4.http) return l4.http.status !== undefined;
@@ -272,6 +298,7 @@ function summarizePayload(f: Frame): string {
     const m = l4.payload;
     if (m.kind === 'DHCP') return `DHCP ${m.op}${m.yourIp ? ' ' + m.yourIp : ''}${m.relayIp ? t('pkt.viaRelay', { relay: m.relayIp }) : ''}`;
     if (m.kind === 'DHCPv6') return `DHCPv6 ${m.op}${m.address ? ' ' + m.address : ''}${m.dns && !m.address && m.op === 'REPLY' ? ` (DNS ${m.dns})` : ''}`;
+    if (m.kind === 'RIP') return t('pkt.rip', { n: m.routes.length, routes: m.routes.map((r) => `${r.network}/${maskBits(r.mask)} (${r.metric})`).join(', ') });
     const qt = m.qtype ?? 'A';
     return m.response ? t('pkt.dnsReply', { type: qt, name: m.name, answer: m.answer ?? t('pkt.notFound') }) : t('pkt.dnsQuery', { type: qt, name: m.name });
   }
@@ -293,7 +320,7 @@ export function layers(f: Frame): Layer[] {
     {
       title: t('pkt.l2'),
       fields: [
-        [t('pkt.dstMac'), f.dst === BROADCAST_MAC ? `${f.dst} (Broadcast)` : f.dst === STP_MAC ? `${f.dst} (STP-Multicast)` : f.dst],
+        [t('pkt.dstMac'), f.dst === BROADCAST_MAC ? `${f.dst} (Broadcast)` : f.dst === STP_MAC ? `${f.dst} (STP-Multicast)` : f.dst === RIP_MAC ? `${f.dst} (RIP-Multicast)` : f.dst],
         [t('pkt.srcMac'), f.src],
         ...(f.vlan !== undefined ? ([['802.1Q-Tag', `VLAN ${f.vlan} (TPID 0x8100)`]] as [string, string][]) : []),
         [t('pkt.type'), p.kind === 'ARP' ? 'ARP (0x0806)' : p.kind === 'BPDU' ? 'IEEE 802.3 / LLC (STP)' : p.kind === 'IPv6' ? 'IPv6 (0x86DD)' : 'IPv4 (0x0800)'],
@@ -398,6 +425,13 @@ export function layers(f: Frame): Layer[] {
       if (m.address) fields.push([t('pkt.iaNa'), `${m.address}/${m.prefixLen ?? 64}`]);
       if (m.dns) fields.push([t('pkt.dnsServer'), m.dns]);
       out.push({ title: t('pkt.l7dhcp6'), fields });
+    } else if (m.kind === 'RIP') {
+      const fields: [string, string][] = [
+        [t('pkt.ripCommand'), 'Response (2)'],
+        [t('pkt.ripVersion'), '2'],
+        ...m.routes.map((r): [string, string] => [`${r.network}/${maskBits(r.mask)}`, t('pkt.ripMetric', { n: r.metric })]),
+      ];
+      out.push({ title: t('pkt.l7rip'), fields });
     } else {
       const fields: [string, string][] = [
         [t('pkt.kind'), m.response ? t('pkt.reply') : t('pkt.query')],

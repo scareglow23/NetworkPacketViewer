@@ -18,7 +18,7 @@ import {
   type LinkEnd,
   type Topology,
 } from '../model/topology';
-import { createExample, createHubVsSwitch, createStarter, createStaticRouting, createStormDemo, createWlanDemo } from '../model/example';
+import { createExample, createHubVsSwitch, createStarter, createRipDemo, createStaticRouting, createStormDemo, createWlanDemo } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
 import { FILTER_PROTOS, protoOf, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
@@ -797,6 +797,7 @@ export class App {
     const dev = this.engine.device(id);
     if (dev instanceof L3Device) dev.configUpdated();
     else if (dev instanceof SwitchDevice) this.engine.restartStp();
+    if (dev instanceof RouterDevice) this.engine.restartRip();
     this.engine.updateWlan();
     this.save();
     this.commitHistory();
@@ -865,6 +866,7 @@ export class App {
   resetSim(): void {
     this.engine.reset();
     this.canvas.clearDrops();
+    this.canvas.clearArrivals();
     this.anim = null;
     this.selected = null;
     for (const term of this.terminals.values()) {
@@ -919,6 +921,18 @@ export class App {
     this.pdu.open({ frame: info.frame, title, link, sentAt, phase: 'arrived' }, at);
   }
 
+  /** Klick auf ein angekommenes Paket am Ziel: Entkapselung beim Empfänger zeigen */
+  showArrived(info: { device: string; frame: Frame }, at?: { x: number; y: number }): void {
+    const entry = this.engine.log.find((e) => e.frame === info.frame);
+    const link = entry?.link;
+    const sentAt = entry ? entry.time - 1 : undefined;
+    const title = link ? `${this.engine.name(link.from.device)} → ${this.engine.name(link.to.device)}` : this.engine.name(info.device);
+    this.selected = { title: t('app.arrivedTitle', { title }), frame: info.frame, link, sentAt, phase: 'arrived' };
+    this.playing = false;
+    this.renderAll();
+    this.pdu.open({ frame: info.frame, title, link, sentAt, phase: 'arrived' }, at);
+  }
+
   /** Klick auf ein Ereignis in der Liste: Details nur in der Seitenleiste. */
   selectFrame(title: string, frame: Frame, logId?: number, link?: { from: Endpoint; to: Endpoint }): void {
     const entry = logId !== undefined ? this.engine.log.find((e) => e.id === logId) : undefined;
@@ -939,6 +953,8 @@ export class App {
     const e = this.engine;
     if (!this.anim) {
       const run = this.mode === 'realtime' || this.playing || this.stepRequested;
+      // Nächster Schritt, Abspielen oder Echtzeit: stehen gebliebene Markierungen (angekommen/verworfen) entfernen
+      if (run) this.canvas.clearSticky();
       if (run && e.nextTime() !== null) {
         // Ausgefilterte Protokolle werden nicht animiert: Solche Schritte laufen sofort durch,
         // ein "Schritt" endet erst beim nächsten sichtbaren Paket (wie in Packet Tracer).
@@ -963,8 +979,8 @@ export class App {
       if (p >= 1) {
         this.anim = null;
         this.stepRequested = false;
-        const sticky = this.mode === 'simulation';
-        if (sticky) this.canvas.clearDrops(); // Markierungen des vorigen Schritts entfernen
+        // Einzelschritt: Markierungen bleiben bis zum nächsten Schritt stehen; beim Abspielen und in Echtzeit blenden sie aus
+        const sticky = this.mode === 'simulation' && !this.playing;
         const due = e.advance();
         this.pdu.delivered(due); // offenes Popup: angekommenes Paket → Entkapselung zeigen
         for (const d of due) {
@@ -975,6 +991,7 @@ export class App {
           } else if (this.isFinalRecipient(d)) {
             // Empfangs-Ring nur beim eigentlichen Ziel – nicht an Switches/Routern, die nur weiterleiten
             this.canvas.pulse(d.to.device, d.frame);
+            this.canvas.markArrived(d.to.device, d.frame, sticky);
           }
         }
       }
@@ -1123,7 +1140,7 @@ export class App {
   }
 
   /** Beispielnetz laden: "klein" = Switch + 3 Endgeräte, "schule" = Schulnetz mit Router, Server und Internet, "routing" = statisches Routing über 3 Router */
-  loadExample(kind: 'klein' | 'schule' | 'routing' | 'hub' | 'sturm' | 'wlan' = 'schule'): void {
+  loadExample(kind: 'klein' | 'schule' | 'routing' | 'rip' | 'hub' | 'sturm' | 'wlan' = 'schule'): void {
     if (this.task && this.taskMode === 'student') {
       if (!confirm(t('app.confirmExampleCloseTask'))) return;
       this.task = null;
@@ -1133,7 +1150,7 @@ export class App {
     } else if (this.topo.devices.length && !confirm(t('app.confirmReplaceExample'))) {
       return;
     }
-    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, hub: createHubVsSwitch, sturm: createStormDemo, wlan: createWlanDemo }[kind];
+    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, rip: createRipDemo, hub: createHubVsSwitch, sturm: createStormDemo, wlan: createWlanDemo }[kind];
     this.replaceTopology(build());
     // Beispiel mittig zeigen (nie größer als 100 %)
     requestAnimationFrame(() => this.canvas.fit(1));
