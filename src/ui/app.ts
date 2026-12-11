@@ -1044,6 +1044,14 @@ export class App {
   }
 
   /** Ist der Empfänger das Ziel des Pakets (statt nur Zwischenstation)? */
+  /** Hat der Router das gerade empfangene LAN-Paket verschlüsselt in den VPN-Tunnel geschickt? */
+  private entersTunnel(d: Delivery): boolean {
+    const dev = this.engine.device(d.to.device);
+    const p = d.frame.payload;
+    if (!(dev instanceof RouterDevice) || p.kind !== 'IPv4' || p.payload.kind === 'ESP' || d.to.port === 2) return false;
+    return dev.tunnel.state === 'up' && dev.tunnel.matches(p);
+  }
+
   private isFinalRecipient(d: Delivery): boolean {
     const dev = this.engine.device(d.to.device);
     if (!(dev instanceof L3Device)) return false; // Switch: leitet nur weiter
@@ -1135,9 +1143,14 @@ export class App {
             // Empfänger hat das Paket verworfen → durchgestrichen am Gerät
             this.canvas.markDrop(d.to.device, d.frame, d.dropped, sticky);
           } else if (this.isFinalRecipient(d)) {
-            // Empfangs-Ring nur beim eigentlichen Ziel – nicht an Switches/Routern, die nur weiterleiten
-            this.canvas.pulse(d.to.device, d.frame);
-            this.canvas.markArrived(d.to.device, d.frame, sticky);
+            // Empfangs-Ring nur beim eigentlichen Ziel – nicht an Switches/Routern, die nur weiterleiten.
+            // ESP am VPN-Router: Tunnelende, das innere Paket geht weiter → „entschlüsselt“ statt Haken
+            const p = d.frame.payload;
+            const esp = p.kind === 'IPv4' && p.payload.kind === 'ESP';
+            if (!esp) this.canvas.pulse(d.to.device, d.frame);
+            this.canvas.markArrived(d.to.device, d.frame, sticky, esp ? 'decrypt' : 'arrived');
+          } else if (this.entersTunnel(d)) {
+            this.canvas.markArrived(d.to.device, d.frame, sticky, 'encrypt');
           }
         }
       }

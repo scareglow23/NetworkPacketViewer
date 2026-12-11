@@ -147,7 +147,9 @@
       "failed": "VPN tunnel {a} ↔ {b}: failed – see router status",
       "down": "VPN tunnel {a} ↔ {b}: configured, built with the first packet to the other network"
     },
-    "waitingVpn": "{summary} – waiting until the VPN tunnel to {hop} is up"
+    "waitingVpn": "{summary} – waiting until the VPN tunnel to {hop} is up",
+    "encryptedAt": "{device}: encrypted and packed into an ESP packet to the peer",
+    "decryptedAt": "{device}: ESP packet decrypted, the inner packet continues"
   },
   "checker": {
     "notFound": "Device “{ref}” not found",

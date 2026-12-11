@@ -156,6 +156,8 @@ svg.net.panning { cursor: grabbing; }
 .tunnel.up .tunnel-label { fill: #0b7285; }
 @keyframes tunnel-dash { to { stroke-dashoffset: -12; } }
 .pkt-lock { font-size: 9px; pointer-events: none; }
+.pkt.arrived .vpn-badge { fill: #fff; stroke: #0b7285; stroke-width: 1.4; }
+.pkt.arrived .vpn-icon { font-size: 8.5px; pointer-events: none; }
 .link.wireless .wave { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 2 5; stroke-linecap: round; opacity: 0.8; }
 .wlan-range { fill: var(--accent); fill-opacity: 0.05; stroke: var(--accent); stroke-opacity: 0.35; stroke-dasharray: 6 6; pointer-events: none; }
 .wlan-ok { color: var(--ok, #2e9d55); }

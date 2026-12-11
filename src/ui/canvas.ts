@@ -499,11 +499,18 @@ export class Canvas {
       // erst voll sichtbar, im letzten Drittel ausblenden
       const age = (now - ar.start) / ARRIVE_MS;
       const fade = ar.sticky ? 1 : Math.min(1, Math.max(0, (1 - age) * 3));
-      s += `<g class="pkt arrived" data-arrive="${ar.key}" opacity="${(0.95 * fade).toFixed(2)}" transform="translate(${dev.x - 20 - n * 5},${dev.y - 20 - n * 5}) scale(0.85)">
-        <title>${esc(`${t('canvas.arrivedAt', { device: dev.name })}\n${summarize(ar.frame)}`)}</title>
+      // VPN-Tunnelende: kein Haken (das innere Paket ist nicht am Ziel), sondern Schloss zu bzw. auf
+      const badge =
+        ar.kind === 'arrived'
+          ? `<circle cx="12" cy="-8" r="6.5" class="arrive-badge"/>
+        <path d="M8.8 -8 L11 -5.6 L15.2 -10.4" class="arrive-check"/>`
+          : `<circle cx="12" cy="-8" r="7" class="vpn-badge"/>
+        <text x="12" y="-4.6" class="vpn-icon" text-anchor="middle">${ar.kind === 'encrypt' ? '🔒' : '🔓'}</text>`;
+      const what = ar.kind === 'arrived' ? t('canvas.arrivedAt', { device: dev.name }) : ar.kind === 'encrypt' ? t('canvas.encryptedAt', { device: dev.name }) : t('canvas.decryptedAt', { device: dev.name });
+      s += `<g class="pkt arrived ${ar.kind}" data-arrive="${ar.key}" opacity="${(0.95 * fade).toFixed(2)}" transform="translate(${dev.x - 20 - n * 5},${dev.y - 20 - n * 5}) scale(0.85)">
+        <title>${esc(`${what}\n${summarize(ar.frame)}`)}</title>
         ${envelope(ar.frame)}
-        <circle cx="12" cy="-8" r="6.5" class="arrive-badge"/>
-        <path d="M8.8 -8 L11 -5.6 L15.2 -10.4" class="arrive-check"/>
+        ${badge}
       </g>`;
     }
     // Empfangs-Ringe
@@ -518,12 +525,12 @@ export class Canvas {
   }
 
   private pulses: { device: string; color: string; start: number }[] = [];
-  private arrivals: { key: string; device: string; frame: Frame; logId?: number; start: number; sticky: boolean }[] = [];
+  private arrivals: { key: string; device: string; frame: Frame; logId?: number; start: number; sticky: boolean; kind: ArrivalKind }[] = [];
   private arriveSeq = 0;
 
   /** Paket ist beim eigentlichen Ziel angekommen: noch eine Weile am Gerät zeigen. sticky = bis zum nächsten Schritt. */
-  markArrived(device: string, frame: Frame, sticky: boolean): void {
-    this.arrivals.push({ key: `a${++this.arriveSeq}`, device, frame, start: performance.now(), sticky });
+  markArrived(device: string, frame: Frame, sticky: boolean, kind: ArrivalKind = 'arrived'): void {
+    this.arrivals.push({ key: `a${++this.arriveSeq}`, device, frame, start: performance.now(), sticky, kind });
     if (this.arrivals.length > 40) this.arrivals.splice(0, this.arrivals.length - 40);
     this.pktEmpty = false;
   }
@@ -911,12 +918,21 @@ const DROP_MS = 1200;
 const ARRIVE_MS = 2500;
 
 /** Umschlag in der Protokollfarbe */
+/** Markierung am Gerät: angekommen (Haken) oder VPN-Tunnelende (verschlüsselt / entschlüsselt) */
+export type ArrivalKind = 'arrived' | 'encrypt' | 'decrypt';
+
 export function envelope(frame: Frame): string {
   const p = frame.payload;
-  // ESP: verschlüsselt – Schloss auf dem Umschlag
-  const esp = p.kind === 'IPv4' && p.payload.kind === 'ESP' ? `<text class="pkt-lock" x="9" y="-6">🔒</text>` : '';
+  if (p.kind === 'IPv4' && p.payload.kind === 'ESP') {
+    // ESP: Das innere Paket steckt (verschlüsselt) im äußeren Umschlag – kleiner Umschlag in seiner Farbe, dazu ein Schloss
+    const inner = frameColor({ ...frame, payload: p.payload.inner });
+    return `<rect x="-12" y="-8" width="24" height="16" rx="2" fill="${frameColor(frame)}"/>
+    <rect x="-7.5" y="-4" width="15" height="10" rx="1.2" fill="${inner}" stroke="#fff" stroke-width="0.8"/>
+    <path d="M-7.5 -4 L0 1.5 L7.5 -4" fill="none" stroke="#fff" stroke-width="1"/>
+    <text class="pkt-lock" x="9" y="-6">🔒</text>`;
+  }
   return `<rect x="-12" y="-8" width="24" height="16" rx="2" fill="${frameColor(frame)}"/>
-    <path d="M-12 -8 L0 1 L12 -8" fill="none" stroke="#fff" stroke-width="1.5"/>${esp}`;
+    <path d="M-12 -8 L0 1 L12 -8" fill="none" stroke="#fff" stroke-width="1.5"/>`;
 }
 
 /** Beschriftungszeilen unter einem Gerät (IP-Adressen). */

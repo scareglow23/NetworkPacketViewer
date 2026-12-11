@@ -147,7 +147,9 @@
       "failed": "VPN-Tunnel {a} ↔ {b}: fehlgeschlagen – Status am Router ansehen",
       "down": "VPN-Tunnel {a} ↔ {b}: eingerichtet, wird beim ersten Paket ins andere Netz aufgebaut"
     },
-    "waitingVpn": "{summary} – wartet, bis der VPN-Tunnel zu {hop} steht"
+    "waitingVpn": "{summary} – wartet, bis der VPN-Tunnel zu {hop} steht",
+    "encryptedAt": "{device}: verschlüsselt und in ein ESP-Paket zur Gegenstelle gepackt",
+    "decryptedAt": "{device}: ESP-Paket entschlüsselt, das innere Paket geht weiter"
   },
   "checker": {
     "notFound": "Gerät „{ref}“ nicht gefunden",
