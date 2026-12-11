@@ -18,9 +18,9 @@ import {
   type LinkEnd,
   type Topology,
 } from '../model/topology';
-import { createDhcpDemo, createDmzDemo, createDmzNatDemo, createVpnDemo, createDnsDemo, createExample, createHubVsSwitch, createStarter, createRipDemo, createStaticRouting, createStormDemo, createSubnetDemo, createWlanDemo } from '../model/example';
+import { createDhcpDemo, createDmzDemo, createDmzNatDemo, createVpnDemo, createVpnRaDemo, createDnsDemo, createExample, createHubVsSwitch, createStarter, createRipDemo, createStaticRouting, createStormDemo, createSubnetDemo, createWlanDemo } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
-import { FILTER_PROTOS, shownBy, type Frame, type Proto } from '../net/packets';
+import { FILTER_PROTOS, frameEsp, shownBy, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
 import { Canvas } from './canvas';
 import { Toolbar } from './toolbar';
@@ -1045,15 +1045,28 @@ export class App {
     this.pdu.open({ frame: d.frame, title, link, sentAt: d.sentAt, phase: 'sending' }, at);
   }
 
-  /** Ist der Empfänger das Ziel des Pakets (statt nur Zwischenstation)? */
   /** Hat der Router das gerade empfangene LAN-Paket verschlüsselt in den VPN-Tunnel geschickt? */
   private entersTunnel(d: Delivery): boolean {
     const dev = this.engine.device(d.to.device);
     const p = d.frame.payload;
-    if (!(dev instanceof RouterDevice) || p.kind !== 'IPv4' || p.payload.kind === 'ESP' || d.to.port === 2) return false;
-    return dev.tunnel.state === 'up' && dev.tunnel.matches(p);
+    if (!(dev instanceof RouterDevice) || p.kind !== 'IPv4' || frameEsp(d.frame)) return false;
+    // Einwahl: Ziel ist ein eingewählter Client (auch Antworten aus dem Internet bei Full Tunnel)
+    if (dev.ra.sessionFor(p.dst)) return true;
+    if (d.to.port === 2) return false;
+    // Auch das erste Paket, das auf den Tunnelaufbau wartet: es geht danach verschlüsselt weiter
+    return dev.tunnel.state !== 'failed' && dev.tunnel.matches(p);
   }
 
+  /** Entschlüsselt der Empfänger das ESP-Paket (Tunnelende)? Ein NAT-Router dazwischen übersetzt es nur. */
+  private decryptsHere(d: Delivery): boolean {
+    const p = d.frame.payload;
+    if (p.kind !== 'IPv4' || !frameEsp(d.frame)) return false;
+    const dev = this.engine.device(d.to.device);
+    if (dev instanceof RouterDevice) return dev.vpnOwner(p) !== null;
+    return dev instanceof HostDevice && dev.vpnClient.state === 'up';
+  }
+
+  /** Ist der Empfänger das Ziel des Pakets (statt nur Zwischenstation)? */
   private isFinalRecipient(d: Delivery): boolean {
     const dev = this.engine.device(d.to.device);
     if (!(dev instanceof L3Device)) return false; // Switch: leitet nur weiter
@@ -1147,8 +1160,7 @@ export class App {
           } else if (this.isFinalRecipient(d)) {
             // Empfangs-Ring nur beim eigentlichen Ziel – nicht an Switches/Routern, die nur weiterleiten.
             // ESP am VPN-Router: Tunnelende, das innere Paket geht weiter → „entschlüsselt“ statt Haken
-            const p = d.frame.payload;
-            const esp = p.kind === 'IPv4' && p.payload.kind === 'ESP';
+            const esp = this.decryptsHere(d);
             if (!esp) this.canvas.pulse(d.to.device, d.frame);
             this.canvas.markArrived(d.to.device, d.frame, sticky, esp ? 'decrypt' : 'arrived');
           } else if (this.entersTunnel(d)) {
@@ -1325,7 +1337,7 @@ export class App {
   }
 
   /** Beispielnetz laden: "klein" = Switch + 3 Endgeräte, "schule" = Schulnetz mit Router, Server und Internet, "routing" = statisches Routing über 3 Router */
-  loadExample(kind: 'klein' | 'schule' | 'routing' | 'rip' | 'hub' | 'sturm' | 'wlan' | 'dmz' | 'dmzNat' | 'vpn' | 'dns' | 'dhcp' | 'subnetze' = 'schule'): void {
+  loadExample(kind: 'klein' | 'schule' | 'routing' | 'rip' | 'hub' | 'sturm' | 'wlan' | 'dmz' | 'dmzNat' | 'vpn' | 'vpnRa' | 'dns' | 'dhcp' | 'subnetze' = 'schule'): void {
     if (this.task && this.taskMode === 'student') {
       if (!confirm(t('app.confirmExampleCloseTask'))) return;
       this.task = null;
@@ -1335,7 +1347,7 @@ export class App {
     } else if (this.topo.devices.length && !confirm(t('app.confirmReplaceExample'))) {
       return;
     }
-    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, rip: createRipDemo, hub: createHubVsSwitch, sturm: createStormDemo, wlan: createWlanDemo, dmz: createDmzDemo, dmzNat: createDmzNatDemo, vpn: createVpnDemo, dns: createDnsDemo, dhcp: createDhcpDemo, subnetze: createSubnetDemo }[kind];
+    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, rip: createRipDemo, hub: createHubVsSwitch, sturm: createStormDemo, wlan: createWlanDemo, dmz: createDmzDemo, dmzNat: createDmzNatDemo, vpn: createVpnDemo, vpnRa: createVpnRaDemo, dns: createDnsDemo, dhcp: createDhcpDemo, subnetze: createSubnetDemo }[kind];
     this.replaceTopology(build());
     // Beispiel mittig zeigen (nie größer als 100 %)
     requestAnimationFrame(() => this.canvas.fit(1));

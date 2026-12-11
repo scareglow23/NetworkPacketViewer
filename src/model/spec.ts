@@ -110,6 +110,8 @@ export interface DeviceSpec {
   portForwards?: { proto?: 'tcp' | 'udp'; port: number; to: string }[];
   /** Router: VPN Site-to-Site (IKEv2/IPsec), z. B. { "peer": "203.0.113.3", "local": "192.168.1.0/24", "remote": "192.168.2.0/24", "psk": "geheim" } */
   vpn?: { peer: string; local: string; remote: string; psk?: string };
+  /** Router: VPN-Einwahl (End-to-Site), z. B. { "pool": "10.10.10.0/24", "nets": "192.168.1.0/24", "users": [{ "user": "anna", "password": "geheim" }] } */
+  remoteAccess?: { pool: string; nets: string; users: { user: string; password: string }[] };
   /** Router: dynamisches Routing mit RIP (meldet alle eigenen Netze an die Nachbarrouter) */
   rip?: boolean;
   /** Router mit RIP: eigene Default-Route per RIP an die anderen Router weitergeben */
@@ -286,6 +288,14 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       // Kurzform im vereinfachten Format: "defaultRoute" = statische Route 0.0.0.0 0.0.0.0 <Next Hop>
       if (s.defaultRoute !== undefined) setDefaultRoute(d, s.defaultRoute);
       if (s.nat !== undefined) d.nat = !!s.nat;
+      if (s.remoteAccess) {
+        d.remoteAccess = {
+          enabled: true,
+          pool: s.remoteAccess.pool,
+          nets: s.remoteAccess.nets,
+          users: (s.remoteAccess.users ?? []).map((u) => ({ user: String(u.user ?? ''), password: String(u.password ?? '') })),
+        };
+      }
       if (s.vpn) {
         ipCheck(`${s.name} vpn.peer`, s.vpn.peer);
         d.vpn = { enabled: true, peer: s.vpn.peer, localNet: s.vpn.local, remoteNet: s.vpn.remote, psk: s.vpn.psk ?? '' };
@@ -459,6 +469,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
       const routes = (d.routes ?? []).filter((r) => !(r.network === '0.0.0.0' && r.mask === '0.0.0.0'));
       if (routes.length) s.routes = routes;
       if (d.nat) s.nat = true;
+      if (d.remoteAccess?.enabled) s.remoteAccess = { pool: d.remoteAccess.pool, nets: d.remoteAccess.nets, users: d.remoteAccess.users.map((u) => ({ ...u })) };
       if (d.vpn?.enabled) s.vpn = { peer: d.vpn.peer, local: d.vpn.localNet, remote: d.vpn.remoteNet, psk: d.vpn.psk };
       if (d.portForwards?.length) s.portForwards = d.portForwards.map((f) => ({ proto: f.proto, port: f.port, to: `${f.insideIp}:${f.insidePort}` }));
       if (d.rip?.enabled) s.rip = true;
@@ -521,6 +532,7 @@ export function describeTopology(topo: Topology): string {
       d.dns ? `DNS ${d.dns}` : '',
       d.nat ? 'NAT' : '',
       d.vpn?.enabled ? `VPN → ${d.vpn.peer} (${d.vpn.localNet} ↔ ${d.vpn.remoteNet})` : '',
+      d.remoteAccess?.enabled ? `VPN-Einwahl (Pool ${d.remoteAccess.pool}, Netz ${d.remoteAccess.nets}, ${d.remoteAccess.users.length} Benutzer)` : '',
       d.portForwards?.length ? `Portweiterleitung ${d.portForwards.map((f) => `${f.proto} ${f.port}→${f.insideIp}:${f.insidePort}`).join(', ')}` : '',
       d.dhcpPool?.enabled ? `DHCP-Pool ab ${d.dhcpPool.start}` : '',
       d.type === 'server' && serverPools(d.services).some((p) => p.enabled)

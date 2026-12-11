@@ -13,6 +13,10 @@ const HELP = [
   '  nslookup <Name>       Namen per DNS auflösen',
   '  arp -a                ARP-Tabelle anzeigen',
   '  arp -d                ARP-Tabelle leeren',
+  '  vpn connect <Gateway> <Benutzer> <Passwort>',
+  '                        VPN-Verbindung herstellen (IKEv2)',
+  '  vpn disconnect        VPN-Verbindung trennen',
+  '  vpn status            VPN-Verbindung anzeigen',
   '  cls                   Bildschirm leeren',
 ];
 
@@ -161,6 +165,40 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
         print('ARP-Tabelle wurde geleert.');
       } else {
         print('Syntax: arp -a  |  arp -d');
+      }
+      break;
+    }
+    case 'vpn': {
+      const sub = (args[0] ?? '').toLowerCase();
+      if (sub === 'connect') {
+        const [, gw, user, password] = args;
+        if (!gw || !user || password === undefined) {
+          print('Syntax: vpn connect <Gateway-IP> <Benutzer> <Passwort>');
+          break;
+        }
+        start();
+        dev.vpnConnect(gw, user, password, print, () => {
+          app.scheduleUi();
+          done();
+        });
+      } else if (sub === 'disconnect') {
+        if (dev.vpnClient.disconnect(() => {})) print('Der Befehl wurde erfolgreich ausgeführt.');
+        else print('Keine VPN-Verbindung.');
+      } else if (sub === 'status' || sub === '') {
+        const c = dev.vpnClient;
+        if (c.state === 'up') {
+          print(`Verbunden mit ${c.gateway}${c.gatewayId ? ` (${c.gatewayId})` : ''} als ${c.user}`);
+          print(`  VPN-Adresse:      ${c.virtIp}`);
+          print(`  Durch den Tunnel: ${c.remoteNet === '0.0.0.0/0' ? 'alles (Full Tunnel)' : c.remoteNet}`);
+          print(`  NAT-Traversal:    ${c.natT ? 'ja (UDP 4500)' : 'nein (ESP direkt)'}`);
+          print(`  Pakete:           ${c.packetsOut} gesendet, ${c.packetsIn} empfangen`);
+        } else if (c.active) {
+          print(`Verbindung mit ${c.gateway} wird hergestellt …`);
+        } else {
+          print('Keine VPN-Verbindung.');
+        }
+      } else {
+        print('Syntax: vpn connect <Gateway-IP> <Benutzer> <Passwort>  |  vpn disconnect  |  vpn status');
       }
       break;
     }

@@ -5,11 +5,12 @@ import { esc, h, storageGet, storageSet } from './dom';
 import { WLAN_RANGE, freePorts, type DeviceConfig } from '../model/topology';
 import { computeWlan } from '../model/wireless';
 import { QUICK_PREFIX } from '../model/quick-ip';
-import { frameColor, summarize, type Frame } from '../net/packets';
+import { frameColor, frameEsp, summarize, type Frame } from '../net/packets';
 import { isValidMask, prefixLength } from '../net/addr';
 import type { Delivery } from '../sim/engine';
 import { ROLE_LABELS, STATE_LABELS, SwitchDevice } from '../sim/devices/switch';
 import { RouterDevice } from '../sim/devices/router';
+import { HostDevice } from '../sim/devices/host';
 import { t, tDyn } from '../i18n';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -343,6 +344,7 @@ export class Canvas {
     const routers = topo.devices.filter((d) => d.type === 'router');
     const done = new Set<string>();
     let s = '';
+    // Site-to-Site: zwischen zwei Routern
     for (const a of routers) {
       if (!a.vpn?.enabled || !a.vpn.peer) continue;
       const b = routers.find((r) => r !== a && wanOf(r) === a.vpn!.peer);
@@ -350,39 +352,20 @@ export class Canvas {
       const key = [a.id, b.id].sort().join('|');
       if (done.has(key)) continue;
       done.add(key);
-      const ta = engine.device(a.id);
-      const tb = engine.device(b.id);
-      const states = [ta, tb].map((x) => (x instanceof RouterDevice ? x.tunnel.state : 'down'));
+      const states = [engine.device(a.id), engine.device(b.id)].map((x) => (x instanceof RouterDevice ? x.tunnel.state : 'down'));
       const state = states.includes('up') && states.every((x) => x === 'up' || !b.vpn?.enabled) ? 'up' : states.includes('failed') ? 'failed' : states.some((x) => x === 'connecting' || x === 'authenticating') ? 'building' : 'down';
-      // Quadratische Kurve, leicht nach unten gebogen (senkrecht zur Verbindungslinie)
-      const mx = (a.x + b.x) / 2;
-      const my = (a.y + b.y) / 2;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const len = Math.hypot(dx, dy) || 1;
-      const bend = Math.min(70, len * 0.15);
-      let nx = -dy / len;
-      let ny = dx / len;
-      if (ny < 0) {
-        nx = -nx;
-        ny = -ny;
-      }
-      const cx = mx + nx * bend * 2;
-      const cy = my + ny * bend * 2;
-      const path = `M${a.x},${a.y} Q${cx.toFixed(1)},${cy.toFixed(1)} ${b.x},${b.y}`;
-      // Scheitel der Kurve (t = 0.5) für Schloss und Beschriftung
-      const px = 0.25 * a.x + 0.5 * cx + 0.25 * b.x;
-      const py = 0.25 * a.y + 0.5 * cy + 0.25 * b.y;
-      const icon = state === 'up' ? '🔒' : state === 'failed' ? '⚠' : '🔓';
-      const title = tDyn(`canvas.tunnel.${state}`, { a: a.name, b: b.name });
-      s += `<g class="tunnel ${state}">
-        <title>${esc(title)}</title>
-        <path class="tube" d="${path}"/>
-        <path class="core" d="${path}"/>
-        <circle class="lock-bg" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="11"/>
-        <text class="lock" x="${px.toFixed(1)}" y="${(py + 4.5).toFixed(1)}">${icon}</text>
-        <text class="tunnel-label" x="${px.toFixed(1)}" y="${(py + 26).toFixed(1)}">IPsec</text>
-      </g>`;
+      s += tunnelTube(a, b, state, tDyn(`canvas.tunnel.${state}`, { a: a.name, b: b.name }));
+    }
+    // End-to-Site: vom eingewählten Gerät zum Gateway (nur solange verbunden, im Aufbau oder gescheitert)
+    for (const h of topo.devices) {
+      const dev = engine.device(h.id);
+      if (!(dev instanceof HostDevice)) continue;
+      const c = dev.vpnClient;
+      if (c.state === 'down') continue;
+      const gw = routers.find((r) => wanOf(r) === c.gateway);
+      if (!gw) continue;
+      const state = c.state === 'up' ? 'up' : c.state === 'failed' ? 'failed' : 'building';
+      s += tunnelTube(h, gw, state, tDyn(`canvas.tunnelRa.${state}`, { a: h.name, b: gw.name, ip: c.virtIp }));
     }
     return s;
   }
@@ -924,14 +907,55 @@ const DROP_MS = 1200;
 const ARRIVE_MS = 2500;
 
 /** Umschlag in der Protokollfarbe */
+/**
+ * VPN-Tunnel als gebogene „Röhre“ mit Schloss in der Mitte.
+ * Grau gestrichelt = eingerichtet, animiert = Aufbau, farbig = steht, rot = fehlgeschlagen.
+ * Die Röhre beginnt am Rand der Symbole und ist flach gebogen, damit sie die Beschriftungen darunter nicht verdeckt.
+ */
+function tunnelTube(a: DeviceConfig, b: DeviceConfig, state: string, title: string): string {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const off = Math.min(38, len / 4);
+  const ax = a.x + ux * off;
+  const ay = a.y + uy * off;
+  const bx = b.x - ux * off;
+  const by = b.y - uy * off;
+  // Senkrecht zur Verbindung, nach unten gebogen
+  let nx = -uy;
+  let ny = ux;
+  if (ny < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const bend = Math.min(45, len * 0.1);
+  const cx = (ax + bx) / 2 + nx * bend * 2;
+  const cy = (ay + by) / 2 + ny * bend * 2;
+  const path = `M${ax.toFixed(1)},${ay.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${bx.toFixed(1)},${by.toFixed(1)}`;
+  // Scheitel der Kurve (t = 0.5) für Schloss und Beschriftung
+  const px = 0.25 * ax + 0.5 * cx + 0.25 * bx;
+  const py = 0.25 * ay + 0.5 * cy + 0.25 * by;
+  const icon = state === 'up' ? '🔒' : state === 'failed' ? '⚠' : '🔓';
+  return `<g class="tunnel ${state}">
+        <title>${esc(title)}</title>
+        <path class="tube" d="${path}"/>
+        <path class="core" d="${path}"/>
+        <circle class="lock-bg" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="11"/>
+        <text class="lock" x="${px.toFixed(1)}" y="${(py + 4.5).toFixed(1)}">${icon}</text>
+        <text class="tunnel-label" x="${px.toFixed(1)}" y="${(py + 26).toFixed(1)}">IPsec</text>
+      </g>`;
+}
+
 /** Markierung am Gerät: angekommen (Haken) oder VPN-Tunnelende (verschlüsselt / entschlüsselt) */
 export type ArrivalKind = 'arrived' | 'encrypt' | 'decrypt';
 
 export function envelope(frame: Frame): string {
-  const p = frame.payload;
-  if (p.kind === 'IPv4' && p.payload.kind === 'ESP') {
+  const esp = frameEsp(frame);
+  if (esp) {
     // ESP: Das innere Paket steckt (verschlüsselt) im äußeren Umschlag – kleiner Umschlag in seiner Farbe, dazu ein Schloss
-    const inner = frameColor({ ...frame, payload: p.payload.inner });
+    const inner = frameColor({ ...frame, payload: esp.inner });
     return `<rect x="-12" y="-8" width="24" height="16" rx="2" fill="${frameColor(frame)}"/>
     <rect x="-7.5" y="-4" width="15" height="10" rx="1.2" fill="${inner}" stroke="#fff" stroke-width="0.8"/>
     <path d="M-7.5 -4 L0 1.5 L7.5 -4" fill="none" stroke="#fff" stroke-width="1"/>

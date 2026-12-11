@@ -567,8 +567,14 @@ export abstract class L3Device extends SimDevice {
     this.drop(t('l3.notMyIpHost', { ip: pkt.dst }));
   }
 
+  /** VPN: Paket statt direkt verschlüsselt durch einen Tunnel schicken? (true = übernommen) */
+  protected tunnelOut(_pkt: Ipv4Packet): boolean {
+    return false;
+  }
+
   /** Versendet ein IP-Paket (inkl. ARP-Auflösung des nächsten Hops). */
   sendIp(pkt: Ipv4Packet, outPort?: number): boolean {
+    if (this.tunnelOut(pkt)) return true;
     if (pkt.dst === BROADCAST_IP) {
       this.sendFrame(outPort ?? 0, BROADCAST_MAC, pkt);
       return true;

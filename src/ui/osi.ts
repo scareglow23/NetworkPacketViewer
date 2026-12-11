@@ -2,13 +2,13 @@
 // Reine Logik (ohne DOM) – wird von pdu-view.ts dargestellt und ist testbar.
 import type { Endpoint, Engine, LogEntry } from '../sim/engine';
 import type { Frame } from '../net/packets';
-import { isNdp, shortBridge, summarize } from '../net/packets';
+import { espOf, frameEsp, isNdp, NATT_PORT, shortBridge, summarize } from '../net/packets';
 import { BROADCAST_IP, BROADCAST_MAC } from '../net/addr';
 import { eq6, isMulticast6 } from '../net/ipv6';
 import { L3Device } from '../sim/l3';
 import { SwitchDevice } from '../sim/devices/switch';
 import { RouterDevice } from '../sim/devices/router';
-import { vpnConfigured } from '../sim/vpn';
+import { HostDevice } from '../sim/devices/host';
 import type { Topology } from '../model/topology';
 import { t, tDyn } from '../i18n';
 
@@ -80,6 +80,7 @@ function appData(f: Frame): { label: string; detail: string } | null {
     if (m.kind === 'DHCPv6') return { label: 'DHCPv6', detail: m.op };
     if (m.kind === 'RIP') return { label: 'RIP', detail: t('osi.ripRoutes', { n: m.routes.length }) };
     if (m.kind === 'IKE') return { label: 'IKEv2', detail: `${m.exchange} ${m.response ? t('osi.reply') : t('osi.query')}` };
+    if (m.kind === 'ESP') return null; // NAT-Traversal: verschlüsseltes Paket, keine Anwendungsdaten
     return { label: 'DNS', detail: `${m.response ? t('osi.reply') : t('osi.query')} ${m.qtype ?? 'A'} ${m.name}` };
   }
   if (x.kind === 'TCP') {
@@ -147,7 +148,21 @@ export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[
   // Schicht 4: Segment
   if (ip && role === 'origin') {
     const x = ip.payload;
-    if (x.kind === 'UDP' || x.kind === 'TCP') {
+    if (x.kind === 'UDP' && x.payload.kind === 'ESP') {
+      // NAT-Traversal: Das ESP-Paket steckt in UDP 4500, damit ein NAT es über den Port zuordnen kann
+      const esp = x.payload;
+      steps.push({
+        layer: 4,
+        pdu: t('osi.segment'),
+        add: [
+          { layer: 4, label: t('osi.headerOf', { kind: 'UDP' }), detail: t('osi.portArrow', { src: x.srcPort, dst: x.dstPort }) },
+          { layer: 4, label: t('osi.espHeader'), detail: `SPI 0x${esp.spi}, Seq ${esp.seq}` },
+          { layer: 4, label: t('osi.espInner'), detail: summarize({ ...f, vlan: undefined, payload: esp.inner }), kept: true },
+          { layer: 4, label: t('osi.espTrailer'), detail: 'ICV', trailer: true },
+        ],
+        note: t('osi.espNattNote'),
+      });
+    } else if (x.kind === 'UDP' || x.kind === 'TCP') {
       steps.push({
         layer: 4,
         pdu: t('osi.segment'),
@@ -172,6 +187,7 @@ export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[
       role === 'router'
         ? t('osi.routerL3Note', { field: ip.kind === 'IPv4' ? t('osi.theTtl') : t('osi.theHopLimit') })
         : t('osi.l3Note');
+    if (role === 'origin' && x.kind === 'UDP' && x.payload.kind === 'ESP') note = t('osi.espNote', { peer: ip.dst });
     if (role === 'origin' && x.kind === 'ESP') {
       // Tunnelmodus: neuer IP-Header (WAN → Gegenstelle), ESP-Header, verschlüsseltes inneres Paket, Trailer + ICV
       add.push({ layer: 3, label: t('osi.espHeader'), detail: `SPI 0x${x.spi}, Seq ${x.seq}` });
@@ -359,21 +375,26 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
     return steps;
   }
   if (dev instanceof RouterDevice) {
-    // VPN: IKE und ESP an die eigene WAN-Adresse übernimmt der Tunnel (an NAT und Firewall vorbei)
-    const pl = p.payload;
-    if (vpnConfigured(cfg.vpn) && to.port === 2 && p.dst === port?.ip) {
-      if (pl.kind === 'ESP') {
-        s(3, t('osi.in.espMine', { dst: p.dst }), 'up');
-        s(3, t('osi.in.espDecrypt', { spi: pl.spi, peer: p.src }));
-        s(3, t('osi.in.espForward', { src: pl.inner.src, dst: pl.inner.dst }), 'forward');
-        return steps;
-      }
-      if (pl.kind === 'UDP' && pl.payload.kind === 'IKE') {
+    // VPN: IKE und ESP an die eigene WAN-Adresse übernimmt der Tunnel bzw. die Einwahl (an NAT und Firewall vorbei)
+    const own = to.port === 2 ? dev.vpnOwner(p) : null;
+    if (own?.esp) {
+      const esp = own.esp;
+      if (own.udp) {
         s(3, t('osi.in.v4Mine', { dst: p.dst, what: t('osi.in.belongsToMe'), kind: 'UDP' }), 'up');
-        s(4, t('osi.in.l4', { kind: 'UDP', port: pl.dstPort }), 'up');
-        s(7, t('osi.in.ike', { exchange: pl.payload.exchange }), 'deliver');
-        return steps;
+        s(4, t('osi.in.espNatt', { port: own.udp.dstPort }), 'up');
+      } else {
+        s(3, t('osi.in.espMine', { dst: p.dst }), 'up');
       }
+      const user = own.kind === 'ra' ? [...dev.ra.sessions.values()].find((x) => x.childIn === esp.spi)?.user : undefined;
+      s(3, user ? t('osi.in.espDecryptRa', { spi: esp.spi, user }) : t('osi.in.espDecrypt', { spi: esp.spi, peer: p.src }));
+      s(3, t('osi.in.espForward', { src: esp.inner.src, dst: esp.inner.dst }), 'forward');
+      return steps;
+    }
+    if (own?.ike) {
+      s(3, t('osi.in.v4Mine', { dst: p.dst, what: t('osi.in.belongsToMe'), kind: 'UDP' }), 'up');
+      s(4, t('osi.in.l4', { kind: 'UDP', port: own.udp?.dstPort ?? 500 }), 'up');
+      s(7, own.kind === 'ra' ? t('osi.in.ikeRa', { exchange: own.ike.exchange }) : t('osi.in.ike', { exchange: own.ike.exchange }), 'deliver');
+      return steps;
     }
     const fw = dev.firewallPreview(p, to.port);
     const rule = fw && fw.rule >= 0 ? cfg.firewall?.rules[fw.rule] : undefined;
@@ -389,13 +410,25 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
   if (!local) {
     if (cfg.type === 'router') {
       s(3, t('osi.in.v4Forward', { dst: p.dst }), 'forward');
-      if (dev instanceof RouterDevice && to.port !== 2 && dev.tunnel.matches(p)) s(3, t('osi.in.vpnOut', { peer: cfg.vpn?.peer ?? '' }), 'forward');
+      const client = dev instanceof RouterDevice ? dev.ra.sessionFor(p.dst) : null;
+      if (client) s(3, t('osi.in.vpnOutRa', { user: client.user, ip: client.peerIp }), 'forward');
+      else if (dev instanceof RouterDevice && to.port !== 2 && dev.tunnel.matches(p)) s(3, t('osi.in.vpnOut', { peer: cfg.vpn?.peer ?? '' }), 'forward');
       else if (cfg.nat && to.port !== 2) s(3, t('osi.in.natOut'), 'forward');
     } else if (cfg.type === 'internet') {
       s(3, t('osi.in.internetDrop', { dst: p.dst }), 'drop');
     } else {
       s(3, t('osi.in.hostDrop', { dst: p.dst }), 'drop');
     }
+    return steps;
+  }
+  // Endgerät mit VPN-Verbindung: ESP (direkt oder in UDP 4500) vom Gateway entschlüsseln
+  const hostEsp = dev instanceof HostDevice ? espOf(p) : null;
+  if (hostEsp && dev instanceof HostDevice && dev.vpnClient.state === 'up' && p.src === dev.vpnClient.gateway) {
+    const udp = p.payload.kind === 'UDP';
+    s(3, udp ? t('osi.in.v4Mine', { dst: p.dst, what: t('osi.in.belongsToMe'), kind: 'UDP' }) : t('osi.in.espMine', { dst: p.dst }), 'up');
+    if (udp) s(4, t('osi.in.espNatt', { port: NATT_PORT }), 'up');
+    s(3, t('osi.in.espDecryptHost', { spi: hostEsp.spi }));
+    s(3, t('osi.in.espHost', { src: hostEsp.inner.src, dst: hostEsp.inner.dst }), 'deliver');
     return steps;
   }
   if (cfg.type === 'router' && cfg.nat && to.port === 2 && p.dst === port.ip && p.payload.kind !== 'ICMP' && p.payload.kind !== 'ESP') {
@@ -466,8 +499,8 @@ export function isResponse(req: Frame, res: Frame): boolean {
 
 /** ESP im Tunnel: das innere Paket als eigener Frame (mit den MAC-Adressen des äußeren) */
 function espInner(f: Frame): Frame | null {
-  const p = f.payload;
-  return p.kind === 'IPv4' && p.payload.kind === 'ESP' ? { ...f, payload: p.payload.inner } : null;
+  const esp = frameEsp(f);
+  return esp ? { ...f, payload: esp.inner } : null;
 }
 
 /**
@@ -515,6 +548,8 @@ export function samePacket(a0: Frame, b0: Frame): boolean {
     if (m.kind !== n.kind) return false;
     if (m.kind === 'DNS' && n.kind === 'DNS' && (m.id !== n.id || m.response !== n.response)) return false;
     if (m.kind === 'DHCPv6' && n.kind === 'DHCPv6' && (m.xid !== n.xid || m.op !== n.op)) return false;
+    // NAT-Traversal: ESP in UDP – dasselbe Paket, auch wenn ein NAT Adresse und Port geändert hat
+    if (m.kind === 'ESP' && n.kind === 'ESP') return m.spi === n.spi && m.seq === n.seq;
     if (m.kind === 'IKE' && n.kind === 'IKE' && (m.exchange !== n.exchange || m.response !== n.response || m.msgId !== n.msgId || m.spiI !== n.spiI)) return false;
     return !routed || (l4a.srcPort === l4b.srcPort && l4a.dstPort === l4b.dstPort);
   }
@@ -568,9 +603,11 @@ function fieldsOf(f: Frame, tunnel = false): { layer: number; key: FieldKey; val
     );
     const x = p.payload;
     // Am VPN-Tunnelende zusätzlich das Protokoll im IP-Header (ICMP/TCP/UDP ↔ ESP) und die SPI
-    if (tunnel) out.push({ layer: 3, key: 'proto', value: x.kind === 'ESP' ? 'ESP (50)' : x.kind });
+    const esp = frameEsp(f);
+    if (tunnel) out.push({ layer: 3, key: 'proto', value: x.kind === 'ESP' ? 'ESP (50)' : esp ? 'UDP 4500 (ESP)' : x.kind });
+    if (esp) out.push({ layer: 3, key: 'espSpi', value: `0x${esp.spi}` });
     if (x.kind === 'ESP') {
-      out.push({ layer: 3, key: 'espSpi', value: `0x${x.spi}` });
+      // keine Ports
     } else if (x.kind === 'TCP' || x.kind === 'UDP') {
       out.push({ layer: 4, key: 'srcPort', value: String(x.srcPort) }, { layer: 4, key: 'dstPort', value: String(x.dstPort) });
     } else if (x.kind === 'ICMP') {
@@ -582,7 +619,7 @@ function fieldsOf(f: Frame, tunnel = false): { layer: number; key: FieldKey; val
 
 /** Feldweiser Vergleich mit Begründung, warum sich etwas geändert hat */
 export function hopChanges(before: Frame, after: Frame, senderType: string): FieldChange[] {
-  const isEsp = (f: Frame) => f.payload.kind === 'IPv4' && f.payload.payload.kind === 'ESP';
+  const isEsp = (f: Frame) => frameEsp(f) !== null;
   // VPN-Tunnelende: Der Router packt ein (wrap) oder aus (unwrap) – der IP-Header auf dem Kabel ist ein anderer
   const wrap = isEsp(after) && !isEsp(before);
   const unwrap = isEsp(before) && !isEsp(after);
@@ -603,7 +640,21 @@ export function hopChanges(before: Frame, after: Frame, senderType: string): Fie
     const changed = old !== now;
     let why: string | undefined;
     if (changed && tunnel && f.key !== 'srcMac' && f.key !== 'dstMac' && f.key !== 'vlanTag') {
-      const k = f.key === 'srcIp' || f.key === 'dstIp' ? 'ip' : f.key === 'ttl' ? 'ttl' : f.key === 'proto' ? 'proto' : f.key === 'espSpi' ? 'spi' : 'l4';
+      // NAT-Traversal: Die Ports auf der ESP-Seite sind die des äußeren UDP-Kopfs (4500)
+      const outer = (wrap ? after : before).payload;
+      const natt = outer.kind === 'IPv4' && outer.payload.kind === 'UDP';
+      const k =
+        f.key === 'srcIp' || f.key === 'dstIp'
+          ? 'ip'
+          : f.key === 'ttl'
+            ? 'ttl'
+            : f.key === 'proto'
+              ? 'proto'
+              : f.key === 'espSpi'
+                ? 'spi'
+                : natt && (f.key === 'srcPort' || f.key === 'dstPort')
+                  ? 'natt'
+                  : 'l4';
       why = tDyn(`osi.why.${wrap ? 'wrap' : 'unwrap'}.${k}`);
     } else if (changed) {
       switch (f.key) {

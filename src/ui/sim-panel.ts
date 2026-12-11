@@ -147,7 +147,7 @@ export class SimPanel {
     for (const [p, b] of this.filterBtns) {
       b.classList.toggle('active', app.filters.has(p));
       // ICMPv6/NDP/DHCPv6 nur anzeigen, wenn IPv6 im Netz eingeschaltet ist
-      b.hidden = (IPV6_PROTOS.includes(p) && !app.topo.ipv6) || (RIP_PROTOS.includes(p) && !app.topo.devices.some((d) => d.rip?.enabled)) || (VPN_PROTOS.includes(p) && !app.topo.devices.some((d) => d.vpn?.enabled));
+      b.hidden = (IPV6_PROTOS.includes(p) && !app.topo.ipv6) || (RIP_PROTOS.includes(p) && !app.topo.devices.some((d) => d.rip?.enabled)) || (VPN_PROTOS.includes(p) && !app.topo.devices.some((d) => d.vpn?.enabled || d.remoteAccess?.enabled));
     }
     this.maxBtn.textContent = this.maximized ? t('simPanel.shrink') : t('simPanel.enlarge');
     this.maxBtn.title = this.maximized ? t('simPanel.shrinkTitle') : t('simPanel.enlargeTitle');

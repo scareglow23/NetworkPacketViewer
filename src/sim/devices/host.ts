@@ -1,11 +1,12 @@
 // Endgerät (PC, Notebook, Handy): Ping, Tracert, DHCP-Client, DNS-Resolver, Browser (HTTP über TCP).
 import { L3Device } from '../l3';
 import type { StatusTable } from '../device';
-import type { ArpPacket, Dhcp6Message, DhcpMessage, HttpMessage, Icmp6Message, IcmpMessage, IpPacket, Ipv4Packet, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../../net/packets';
+import type { ArpPacket, Dhcp6Message, DhcpMessage, EspPacket, HttpMessage, Icmp6Message, IcmpMessage, IpPacket, Ipv4Packet, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../../net/packets';
+import { RaClient } from '../vpn-ra';
 import { DHCP6_GROUP } from '../services';
 import { BROADCAST_IP, BROADCAST_MAC, ZERO_MAC, isValidIp } from '../../net/addr';
 import { ALL_ROUTERS, eq6, isValidIp6, norm6, slaacAddress } from '../../net/ipv6';
-import { t } from '../../i18n';
+import { t, tDyn } from '../../i18n';
 import type { WlanProblem } from '../../model/wireless';
 
 export type Print = (line: string) => void;
@@ -73,6 +74,20 @@ export class HostDevice extends L3Device {
   private dnsWaiters = new Map<number, (ip: string | null) => void>();
   private tcpConns = new Map<number, TcpConn>();
   private dhcp: DhcpState | null = null;
+  /** VPN-Client (End-to-Site): Einwahl ins Firmennetz per „vpn connect“ */
+  readonly vpnClient = new RaClient(
+    {
+      myIp: () => this.ip,
+      sendIp: (pkt) => this.sendIp(pkt),
+      // Entschlüsseltes Paket: als wäre es an der Netzwerkkarte angekommen (Ziel ist die VPN-Adresse)
+      deliverInner: (pkt) => this.handleIp(pkt, 0),
+      note: (text) => this.note(text),
+      drop: (reason) => this.drop(reason),
+      setTimer: (delay, fn) => this.engine.setTimer(delay, fn),
+      clearTimer: (id) => this.engine.clearTimer(id),
+    },
+    this.cfg.id,
+  );
 
   get ip(): string {
     return this.cfg.ports[0]?.ip ?? '';
@@ -91,6 +106,85 @@ export class HostDevice extends L3Device {
     this.dnsWaiters.clear();
     this.tcpConns.clear();
     this.dhcp = null;
+    this.vpnClient.reset();
+  }
+
+  /** Die VPN-Adresse gehört (bei bestehender Verbindung) auch zu diesem Gerät */
+  isLocalIp(ip: string): boolean {
+    return super.isLocalIp(ip) || (this.vpnClient.state === 'up' && ip === this.vpnClient.virtIp);
+  }
+
+  /** Ziele im Firmennetz gehen durch den VPN-Tunnel – mit der VPN-Adresse als Absender (wie über einen eigenen Adapter) */
+  protected tunnelOut(pkt: Ipv4Packet): boolean {
+    if (!this.vpnClient.matches(pkt)) return false;
+    if (!pkt.src || pkt.src === this.ip) pkt.src = this.vpnClient.virtIp;
+    this.vpnClient.send(pkt);
+    return true;
+  }
+
+  protected onEsp(pkt: Ipv4Packet, esp: EspPacket): void {
+    this.vpnClient.receiveEsp(pkt, esp);
+  }
+
+  /** VPN-Verbindung herstellen (Terminal: vpn connect <Gateway> <Benutzer> <Passwort>) */
+  vpnConnect(gateway: string, user: string, password: string, print: Print, done: () => void): void {
+    if (!isValidIp(gateway)) {
+      print('Fehler: Bitte die IP-Adresse des VPN-Gateways angeben.');
+      done();
+      return;
+    }
+    if (!this.hasIp()) {
+      print('Fehler: Keine gültige IP-Adresse konfiguriert.');
+      done();
+      return;
+    }
+    this.vpnClient.connect(gateway, user, password, print, done);
+  }
+
+  /** Status-Reiter: VPN-Verbindung */
+  private vpnStatus(): StatusTable[] {
+    const c = this.vpnClient;
+    if (c.state === 'down' && !c.error) return [];
+    const dash = (x: string) => x || '–';
+    return [
+      {
+        title: t('host.vpnTitle'),
+        head: [t('host.stProperty'), t('host.stValue')],
+        rows: [
+          [t('sim.vpn.colState'), tDyn(`host.vpnState.${c.state}`) + (c.error && c.state === 'failed' ? ` – ${c.error}` : '')],
+          [t('host.vpnServer'), `${dash(c.gateway)}${c.gatewayId ? ` (${c.gatewayId})` : ''}`],
+          [t('host.vpnUser'), dash(c.user)],
+          [t('host.vpnAddress'), dash(c.virtIp)],
+          [t('sim.vpn.colNets'), dash(c.remoteNet)],
+          ['NAT-Traversal', c.state === 'down' ? '–' : c.natT ? t('host.vpnNatYes') : t('host.vpnNatNo')],
+          [t('sim.vpn.colKey', { group: 14 }), dash(c.keyFingerprint)],
+          ['ESP SPI (ein / aus)', c.childIn ? `0x${c.childIn} / 0x${dash(c.childOut)}` : '–'],
+          [t('sim.vpn.colPackets'), `${c.packetsOut} / ${c.packetsIn}`],
+        ],
+      },
+    ];
+  }
+
+  /** VPN-Zustand für ipconfig */
+  private vpnLines(): string[] {
+    const c = this.vpnClient;
+    if (c.state === 'down' && !c.error) return [];
+    const st = c.state === 'up' ? 'verbunden (IKEv2)' : c.state === 'failed' ? 'getrennt (Fehler)' : 'wird verbunden …';
+    return [
+      '',
+      'PPP-Adapter VPN:',
+      '',
+      `   Medienstatus  . . . . . . : ${st}`,
+      `   VPN-Server  . . . . . . . : ${c.gateway}`,
+      ...(c.state === 'up'
+        ? [
+            `   IPv4-Adresse  . . . . . . : ${c.virtIp}`,
+            `   Subnetzmaske  . . . . . . : ${c.virtMask}`,
+            `   Durch den Tunnel  . . . . : ${c.remoteNet === '0.0.0.0/0' ? '0.0.0.0/0 (alles, Full Tunnel)' : c.remoteNet}`,
+            `   NAT-Traversal . . . . . . : ${c.natT ? 'ja (UDP 4500)' : 'nein (ESP direkt)'}`,
+          ]
+        : []),
+    ];
   }
 
   ipconfigLines(): string[] {
@@ -123,6 +217,7 @@ export class HostDevice extends L3Device {
             `   DNS-Server (IPv6) . . . . : ${this.cfg.dns6 || '(keiner)'}`,
           ]
         : []),
+      ...this.vpnLines(),
     ];
   }
 
@@ -556,8 +651,17 @@ export class HostDevice extends L3Device {
     this.engine.changed();
   }
 
-  protected onUdp(_pkt: IpPacket, udp: UdpDatagram, _port: number): void {
+  protected onUdp(pkt: IpPacket, udp: UdpDatagram, _port: number): void {
     const m = udp.payload;
+    // VPN: Antworten des Gateways (IKE) und – hinter einem NAT – ESP in UDP 4500
+    if (pkt.kind === 'IPv4' && m.kind === 'IKE') {
+      this.vpnClient.receiveIke(pkt, udp, m);
+      return;
+    }
+    if (pkt.kind === 'IPv4' && m.kind === 'ESP') {
+      this.vpnClient.receiveEsp(pkt, m);
+      return;
+    }
     if (m.kind === 'DHCP' && udp.dstPort === 68) {
       this.onDhcpReply(m);
     } else if (m.kind === 'DHCP') {
@@ -682,6 +786,7 @@ export class HostDevice extends L3Device {
           [t('host.stDns'), this.cfg.dns || '–'],
         ],
       },
+      ...this.vpnStatus(),
       ...super.status(),
     ];
   }

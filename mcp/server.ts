@@ -68,6 +68,10 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
     "vpn": {"peer":"203.0.113.3","local":"192.168.1.0/24","remote":"192.168.2.0/24","psk":"geheim"}
                  (IPsec Site-to-Site mit IKEv2: an beiden Routern spiegelbildlich, gleicher psk; der Tunnel entsteht beim
                   ersten Paket ins entfernte Netz; Zustand in "status", Pakete als IKE/ESP im Protokoll)
+    "remoteAccess": {"pool":"10.10.10.0/24","nets":"192.168.1.0/24","users":[{"user":"anna","password":"geheim"}]}
+                 (VPN-Einwahl End-to-Site, IKEv2 mit EAP-MSCHAPv2: Clients bekommen eine Adresse aus pool und erreichen nets
+                  durch den Tunnel; nets "0.0.0.0/0" = Full Tunnel. Einwählen per simulate: "vpn connect <WAN-IP> <user> <passwort>",
+                  hinter einem NAT automatisch NAT-Traversal über UDP 4500)
     "rip": true (dynamisches Routing, RIPv2 vereinfacht: meldet alle eigenen Netze an Nachbarrouter, lernt deren Netze;
                  an allen beteiligten Routern einschalten; statische Routen haben Vorrang; gelernte Routen in "status" mit R)
     "ripDefault": true (mit "rip": eigene defaultRoute per RIP an die anderen Router weitergeben, dort als R* 0.0.0.0/0)
@@ -170,7 +174,7 @@ async function main(): Promise<void> {
     {
       title: 'Simulieren',
       description:
-        'Führt Befehle in der echten PacketViewer-Simulation aus und liefert die Ausgaben plus die Paket-Ereignisse. Endgeräte: ping [-n N], tracert, nslookup, ipconfig, ipconfig /renew, arp -a, browse <url>. Jedes Gerät (auch Switch/Router): status (ARP-, MAC-, Routing-, NAT-, STP-Tabellen). Ideal, um ein Netz vor dem Speichern zu testen.',
+        'Führt Befehle in der echten PacketViewer-Simulation aus und liefert die Ausgaben plus die Paket-Ereignisse. Endgeräte: ping [-n N], tracert, nslookup, ipconfig, ipconfig /renew, arp -a, browse <url>, vpn connect <gateway> <user> <passwort>, vpn disconnect. Jedes Gerät (auch Switch/Router): status (ARP-, MAC-, Routing-, NAT-, STP-Tabellen). Ideal, um ein Netz vor dem Speichern zu testen.',
       inputSchema: {
         spec: z.any().optional().describe('Netzbeschreibung (alternativ path)'),
         path: z.string().optional().describe('Netz- oder Aufgabendatei (.json/.pva/.pvr)'),

@@ -149,7 +149,12 @@
     },
     "waitingVpn": "{summary} – waiting until the VPN tunnel to {hop} is up",
     "encryptedAt": "{device}: encrypted and packed into an ESP packet to the peer",
-    "decryptedAt": "{device}: ESP packet decrypted, the inner packet continues"
+    "decryptedAt": "{device}: ESP packet decrypted, the inner packet continues",
+    "tunnelRa": {
+      "up": "VPN {a} → {b}: connected, VPN address {ip}",
+      "building": "VPN {a} → {b}: connecting (IKEv2)",
+      "failed": "VPN {a} → {b}: failed – see terminal or status"
+    }
   },
   "checker": {
     "notFound": "Device “{ref}” not found",
@@ -261,7 +266,7 @@
     "raOff": "off",
     "raSlaacDhcp": "SLAAC + DNS via DHCPv6",
     "raDhcp": "DHCPv6 (address)",
-    "raInfo": "Router Advertisements (RA) tell end devices the prefix. SLAAC: devices build their address themselves. DHCPv6: the RA points to a DHCPv6 server (M/O flag). The link-local address (fe80::) is derived automatically from the MAC.",
+    "raInfo": "Laptops connect with \"vpn connect {wan} <user> <password>\" (IKEv2, EAP-MSCHAPv2) and get an address from the pool.",
     "colIfaceLl": "Interface / link-local",
     "colPrefix": "Prefix",
     "routes6": "Static IPv6 routes – one per line: prefix/length next-hop  (default route: ::/0 next-hop)",
@@ -378,7 +383,15 @@
     "vpnPsk": "Key (pre-shared key)",
     "vpnPskHint": "same on both sides",
     "vpnLocal": "Own network",
-    "vpnRemote": "Remote network"
+    "vpnRemote": "Remote network",
+    "raTitle": "Dial-in (end-to-site)",
+    "raShort": "Dial-in",
+    "raPool": "Address pool",
+    "raNets": "Reachable network (0.0.0.0/0 = everything)",
+    "raUser": "User",
+    "raPassword": "Password",
+    "raAdd": "+ User",
+    "raDelete": "Delete user"
   },
   "examples": {
     "dnsServerName": "School DNS",
@@ -470,7 +483,8 @@
     "vpnHq": "HQ",
     "vpnBranch": "Branch",
     "vpnServer": "Intranet",
-    "vpnPage": "Intranet of the HQ (192.168.1.20). Reachable from the branch only through the VPN tunnel."
+    "vpnPage": "Intranet of the HQ (192.168.1.20). Reachable from the branch only through the VPN tunnel.",
+    "raHome": "Home router"
   },
   "file": {
     "invalidJson": "The file is not valid JSON.",
@@ -518,7 +532,21 @@
     "stGateway": "Default gateway",
     "stDns": "DNS server",
     "stWlanState": "Connection",
-    "stWlanConnected": "connected to {ap}"
+    "stWlanConnected": "connected to {ap}",
+    "vpnTitle": "VPN connection",
+    "vpnServer": "VPN server",
+    "vpnUser": "User",
+    "vpnAddress": "VPN address",
+    "vpnNatYes": "yes – NAT detected, UDP 4500",
+    "vpnNatNo": "no – plain ESP",
+    "vpnState": {
+      "down": "disconnected",
+      "connecting": "Setup: IKE_SA_INIT",
+      "eap": "Setup: login (EAP)",
+      "auth": "Setup: requesting address",
+      "up": "🔒 connected",
+      "failed": "failed"
+    }
   },
   "l3": {
     "taggedNoSubif": "tagged frame (VLAN {vlan}) – no subinterface for this VLAN",
@@ -660,7 +688,13 @@
       "espDecrypt": "IPsec: SPI 0x{spi} belongs to the tunnel with {peer}, integrity check (ICV) OK → decrypt",
       "espForward": "Inner packet {src} → {dst} is forwarded into the own network",
       "ike": "IKEv2 {exchange}: key exchange for the VPN tunnel",
-      "vpnOut": "VPN: destination is in the network behind {peer} → encrypt and send as ESP through the tunnel (no NAT)"
+      "vpnOut": "VPN: destination is in the network behind {peer} → encrypt and send as ESP through the tunnel (no NAT)",
+      "espNatt": "UDP port {port}: NAT traversal, carries an ESP packet",
+      "espDecryptRa": "IPsec: SPI 0x{spi} belongs to {user}'s dial-in, ICV correct → decrypt",
+      "espDecryptHost": "VPN client: SPI 0x{spi} belongs to its own connection, ICV correct → decrypt",
+      "espHost": "Inner packet {src} → {dst} to the own VPN address → processed like a normally received packet",
+      "ikeRa": "IKEv2 {exchange}: VPN client dial-in",
+      "vpnOutRa": "VPN: destination is {user}'s VPN address → encrypt and send as ESP to {ip} (no NAT)"
     },
     "field": {
       "srcMac": "Source MAC",
@@ -693,21 +727,24 @@
         "ttl": "VPN: the outer header has its own TTL. The inner packet's TTL was decreased by 1 before.",
         "proto": "VPN: the IP header now carries ESP (protocol 50) instead of the original protocol.",
         "spi": "VPN: the SPI tells the peer which key to use for decryption.",
-        "l4": "VPN: ports and IDs are in the encrypted part – nobody can read them on the way."
+        "l4": "VPN: ports and IDs are in the encrypted part – nobody can read them on the way.",
+        "natt": "VPN with NAT traversal: the ports belong to the outer UDP header (4500). The real ports are encrypted inside."
       },
       "unwrap": {
         "ip": "VPN: outer header removed, the decrypted inner packet carries the real addresses again.",
         "ttl": "VPN: the inner packet's TTL applies again, decreased by 1.",
         "proto": "VPN: back to the original protocol after unpacking.",
         "spi": "VPN: no ESP any more – the packet is unpacked.",
-        "l4": "VPN: readable again after decryption."
+        "l4": "VPN: readable again after decryption.",
+        "natt": "VPN: outer UDP header (4500) removed; after decryption the real ports are back."
       }
     },
     "ripRoutes": "update with {n} network(s)",
     "espHeader": "ESP header",
     "espInner": "🔒 inner IP packet (encrypted)",
     "espTrailer": "ESP trailer",
-    "espNote": "VPN (tunnel mode): the whole inner packet is encrypted and gets a new IP header from the own WAN address to the peer {peer}."
+    "espNote": "VPN (tunnel mode): the whole inner packet is encrypted and gets a new IP header from the own WAN address to the peer {peer}.",
+    "espNattNote": "NAT traversal: there is a NAT on the way, so the ESP packet travels inside UDP 4500. The NAT router can then map it by port."
   },
   "pdu": {
     "preamble": "Preamble",
@@ -855,7 +892,21 @@
     "vpnUnwrapped": "VPN: the packet arrived encrypted in the ESP packet {src} → {dst} and was unpacked.",
     "vpnEncrypts": "{who} (VPN): unpacks up to layer 3, encrypts the whole packet and packs it into a new IP packet to the peer.",
     "vpnDecrypts": "{who} (VPN): unpacks the ESP packet, decrypts the inner packet and forwards it into the own network.",
-    "vpnSummary": "Remember: inside the tunnel the header only shows the WAN addresses of the two routers. The real addresses, ports and data travel encrypted and come out unchanged at the other end."
+    "vpnSummary": "Remember: inside the tunnel the header only shows the WAN addresses of the two routers. The real addresses, ports and data travel encrypted and come out unchanged at the other end.",
+    "nonEspTitle": "Non-ESP marker",
+    "nonEspContent": "4 zero bytes: on port 4500 this marks an IKE message, not an ESP packet.",
+    "ikeCert": "  CERT (X.509): {cert}",
+    "ikeAuthCert": "  AUTH (RSA signature with the certificate): {auth}",
+    "ikeAuthEap": "  AUTH (from the EAP key MSK): {auth}",
+    "eapChallenge": "  EAP Request: MSCHAPv2 challenge {c}",
+    "eapResponse": "  EAP Response: user \"{user}\", MSCHAPv2 response {r} (the password itself is not sent)",
+    "eapSuccess": "  EAP Success: login accepted",
+    "eapFailure": "  EAP Failure: wrong user or password",
+    "cfgRequest": "  CP (CFG_REQUEST): please assign an internal IPv4 address",
+    "cfgReply": "  CP (CFG_REPLY): address {ip}, mask {mask}",
+    "eapAnnounce": "  (no AUTH: login via EAP)",
+    "ikeDelete": "  DELETE: end the IKE SA (disconnect)",
+    "ikeDeleteAck": "  (empty – disconnect confirmed)"
   },
   "pkt": {
     "icmp": {
@@ -951,7 +1002,9 @@
     "ripMetric": "metric {n} (hops)",
     "esp": "ESP (IPsec) {src} → {dst} · SPI 0x{spi} · 🔒 {inner}",
     "ikeRequest": "request",
-    "ikeResponse": "response"
+    "ikeResponse": "response",
+    "ikeCfg": "address {ip}",
+    "espUdp": "ESP in UDP 4500 {src} → {dst} · SPI 0x{spi} · 🔒 {inner}"
   },
   "sim": {
     "common": {
@@ -1180,6 +1233,44 @@
       "role": {
         "initiator": "initiator",
         "responder": "responder"
+      }
+    },
+    "ra": {
+      "encrypt": "VPN dial-in: {src} → {dst} encrypted to {user} ({peer})",
+      "wrongSource": "VPN dial-in: sender {src} does not match the assigned address {ip} – dropped",
+      "decrypt": "VPN dial-in: packet from {user} decrypted: {src} → {dst}",
+      "off": "VPN dial-in is not configured here",
+      "deleted": "VPN dial-in: {user} disconnected, {ip} is free again",
+      "init": "VPN dial-in from {peer}: Diffie-Hellman (group 14), no NAT",
+      "initNat": "VPN dial-in from {peer}: Diffie-Hellman (group 14) – client is behind a NAT, continuing via UDP 4500",
+      "eapStart": "VPN dial-in: user {user}, certificate sent, EAP challenge issued",
+      "badLogin": "VPN dial-in: login of {user} rejected (wrong user or password)",
+      "eapOk": "VPN dial-in: password of {user} is correct (EAP-MSCHAPv2)",
+      "poolFull": "VPN dial-in: no free address left in {pool}",
+      "up": "VPN dial-in: {user} is connected with address {ip}",
+      "clientStart": "VPN: connecting to {gw} (IKE_SA_INIT)",
+      "noAnswer": "VPN: no answer from {gw}",
+      "clientDown": "VPN: disconnected from {gw} (Delete)",
+      "clientEncrypt": "VPN: {src} → {dst} encrypted to {gw}",
+      "natDetected": "VPN: NAT detected (address/port changed on the way) – continuing via UDP 4500",
+      "noNat": "VPN: no NAT on the way – plain ESP",
+      "gwRejected": "VPN: the gateway rejected the login",
+      "loginRejected": "VPN: wrong user {user} or password",
+      "noAddress": "VPN: the gateway has no free address",
+      "clientUp": "VPN connected: address {ip}, through the tunnel: {nets}",
+      "clientDecrypt": "VPN: packet decrypted: {src} → {dst}",
+      "title": "VPN dial-in",
+      "note": "Pool {pool}, reachable {nets}, gateway ID {gw}",
+      "incomplete": "Dial-in incomplete: pool, reachable network and WAN address required.",
+      "colUser": "User",
+      "colPublic": "Public (IP:port)",
+      "colIp": "VPN address",
+      "state": {
+        "init": "Setup: IKE_SA_INIT",
+        "eap": "Setup: login (EAP)",
+        "auth": "Setup: assigning address",
+        "up": "🔒 connected",
+        "failed": "failed"
       }
     }
   },
@@ -1466,6 +1557,8 @@
     "exVpn": "VPN (site-to-site)",
     "exVpnTitle": "HQ and branch over an IPsec tunnel (IKEv2). Branch → http://192.168.1.20 builds the tunnel.",
     "showMacs": "Show MAC addresses",
-    "showMacsTitle": "MAC addresses below the IP addresses and on mouse hover"
+    "showMacsTitle": "MAC addresses below the IP addresses and on mouse hover",
+    "exVpnRa": "VPN (end-to-site)",
+    "exVpnRaTitle": "Anna (home office, behind NAT) and Ben (on the road) dial in to HQ: Terminal → vpn connect 203.0.113.2 anna Homeoffice1"
   }
 }

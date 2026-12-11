@@ -434,6 +434,57 @@ export function createVpnDemo(): Topology {
   return topo;
 }
 
+/** Zugangsdaten der Einwahl im Beispiel „VPN (End-to-Site)“ */
+export const RA_USERS = [
+  { user: 'anna', password: 'Homeoffice1' },
+  { user: 'ben', password: 'Unterwegs2' },
+];
+
+/**
+ * VPN End-to-Site: Anna im Homeoffice (hinter dem NAT ihres Heimrouters) und Ben unterwegs (mit öffentlicher Adresse)
+ * wählen sich per „vpn connect 203.0.113.2 …“ in die Zentrale ein und bekommen eine Adresse aus 10.10.10.0/24.
+ * Anna: NAT erkannt → IKE und ESP über UDP 4500. Ben: kein NAT → ESP direkt.
+ */
+export function createVpnRaDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const inet = add('internet', 460, 40);
+  const isp = add('switch', 460, 200);
+  const hq = add('router', 180, 330, (d) => {
+    d.name = t('examples.vpnHq');
+    Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
+    setDefaultRoute(d, '203.0.113.1');
+    d.nat = true;
+    d.remoteAccess = { enabled: true, pool: '10.10.10.0/24', nets: '192.168.1.0/24', users: RA_USERS.map((u) => ({ ...u })) };
+  });
+  const swA = add('switch', 180, 470);
+  const pcA = host('pc', 60, 610, '192.168.1.10', '192.168.1.1');
+  const srv = host('server', 300, 610, '192.168.1.20', '192.168.1.1');
+  srv.name = t('examples.vpnServer');
+  if (srv.services) srv.services.http.page = vpnPage();
+  const home = add('router', 740, 330, (d) => {
+    d.name = t('examples.raHome');
+    Object.assign(d.ports[0], { ip: '192.168.178.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[2], { ip: '203.0.113.10', mask: '255.255.255.0' });
+    setDefaultRoute(d, '203.0.113.1');
+    d.nat = true;
+  });
+  const anna = host('laptop', 740, 500, '192.168.178.20', '192.168.178.1');
+  anna.name = 'Anna';
+  const ben = host('laptop', 860, 120, '203.0.113.20', '203.0.113.1');
+  ben.name = 'Ben';
+  for (const d of [pcA, srv, anna, ben]) d.dns = '8.8.8.8';
+  link(inet, 0, isp, 0);
+  link(hq, 2, isp, 1);
+  link(home, 2, isp, 2);
+  link(ben, 0, isp, 3);
+  link(hq, 0, swA, 0);
+  link(pcA, 0, swA, 1);
+  link(srv, 0, swA, 2);
+  link(home, 0, anna, 0);
+  return topo;
+}
+
 export const vpnPage = (): string => `<!doctype html>
 <html>
 <body style="font-family: sans-serif">

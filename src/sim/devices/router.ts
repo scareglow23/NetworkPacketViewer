@@ -1,13 +1,14 @@
 // Router: Weiterleitung zwischen Netzen, statische Routen, Default-Route, NAT (PAT) und Portweiterleitung am WAN-Port, DHCP-Server.
 import { L3Device, type EchoResult } from '../l3';
 import type { StatusTable } from '../device';
-import { RIP_INFINITY, RIP_IP, RIP_MAC, RIP_PORT, type DhcpMessage, type IcmpType, type IpPacket, type Ipv4Packet, type Ipv6Packet, type RipEntry, type RipMessage, type TcpSegment, type UdpDatagram, type EspPacket, IKE_PORT } from '../../net/packets';
+import { RIP_INFINITY, RIP_IP, RIP_MAC, RIP_PORT, type DhcpMessage, type IcmpType, type IpPacket, type Ipv4Packet, type Ipv6Packet, type RipEntry, type RipMessage, type TcpSegment, type UdpDatagram, type EspPacket, type IkeMessage, IKE_PORT, NATT_PORT } from '../../net/packets';
 import { defaultRouteOf, type PortForward, type Route6Config, type RouteConfig } from '../../model/topology';
 import { ALL_NODES, eq6, isLinkLocal, isValidIp6, network6, norm6, sameNet6 } from '../../net/ipv6';
 import { BROADCAST_IP, isPrivateIp, isValidIp, isValidMask, networkAddress, prefixLength, prefixToMask, sameSubnet } from '../../net/addr';
 import { DhcpServer, Dhcp6Server, serveDhcp, serveDhcp6 } from '../services';
 import { decide, describeRule, flowKey, type FirewallDecision } from '../firewall';
 import { DH_GROUP, IpsecTunnel, normNet, PROPOSAL, vpnConfigured } from '../vpn';
+import { RaServer, type RaSession } from '../vpn-ra';
 import { t, tDyn } from '../../i18n';
 
 type Print = (line: string) => void;
@@ -15,6 +16,17 @@ type Print = (line: string) => void;
 const TRACE_MAX_HOPS = 15;
 
 export const WAN = 2;
+/** Eingangs-„Port“ für Pakete, die aus einem VPN-Tunnel kommen (nicht WAN – sie dürfen z. B. per NAT ins Internet) */
+export const VPN_IN = -1;
+
+/** Wer übernimmt ein VPN-Paket an die eigene WAN-Adresse? */
+export interface VpnOwner {
+  kind: 's2s' | 'ra';
+  esp: EspPacket | null;
+  ike: IkeMessage | null;
+  /** NAT-Traversal: das UDP-Datagramm (Port 500/4500) um IKE bzw. ESP */
+  udp: UdpDatagram | null;
+}
 
 /** Nach dem Start wird das erste RIP-Update einmal wiederholt (falls Switches noch im STP-Learning sind) */
 export const RIP_REPEAT = 22;
@@ -71,11 +83,28 @@ export class RouterDevice extends L3Device {
     },
     this.cfg.id,
   );
+  /** VPN-Einwahl (End-to-Site): eingewählte Clients mit ihren Adressen */
+  readonly ra = new RaServer(
+    {
+      wanIp: () => this.cfg.ports[WAN]?.ip ?? '',
+      name: () => this.cfg.name,
+      config: () => this.cfg.remoteAccess,
+      sendIp: (pkt) => this.sendIp(pkt),
+      deliverInner: (pkt) => this.forward(pkt, VPN_IN),
+      note: (text) => this.note(text),
+      drop: (reason) => this.drop(reason),
+      setTimer: (delay, fn) => this.engine.setTimer(delay, fn),
+      clearTimer: (id) => this.engine.clearTimer(id),
+    },
+    this.cfg.id,
+  );
   private vpnSig = '';
+  private raSig = '';
 
   reset(): void {
     this.ripFlush();
     this.tunnel.reset();
+    this.ra.reset();
     this.fwFlows.clear();
     this.fwHits.clear();
     super.reset();
@@ -361,19 +390,46 @@ export class RouterDevice extends L3Device {
     super.handleIp(pkt, port);
   }
 
-  /** VPN-Paket (IKE oder ESP) an die eigene WAN-Adresse an den Tunnel geben */
-  private vpnFor(pkt: Ipv4Packet): boolean {
-    if (!vpnConfigured(this.cfg.vpn) || pkt.dst !== this.cfg.ports[WAN]?.ip) return false;
+  /**
+   * Ist das Paket VPN-Verkehr an die eigene WAN-Adresse – und wer übernimmt es: der Site-to-Site-Tunnel
+   * (Absender = Gegenstelle bzw. dessen SPI) oder die Einwahl? IKE kommt über UDP 500, bei NAT-Traversal über 4500,
+   * ESP direkt (Protokoll 50) oder in UDP 4500.
+   */
+  vpnOwner(pkt: Ipv4Packet): VpnOwner | null {
+    const s2s = vpnConfigured(this.cfg.vpn);
+    const ra = this.ra.enabled;
+    if ((!s2s && !ra) || pkt.dst !== this.cfg.ports[WAN]?.ip) return null;
     const pl = pkt.payload;
-    if (pl.kind === 'ESP') {
-      this.tunnel.receiveEsp(pkt, pl);
-      return true;
+    const udp = pl.kind === 'UDP' && (pl.dstPort === IKE_PORT || pl.dstPort === NATT_PORT) ? pl : null;
+    const esp = pl.kind === 'ESP' ? pl : udp?.payload.kind === 'ESP' ? udp.payload : null;
+    const ike = udp?.payload.kind === 'IKE' ? udp.payload : null;
+    if (!esp && !ike) return null;
+    const fromPeer = s2s && pkt.src === this.cfg.vpn!.peer;
+    const kind = !ra ? 's2s' : !s2s ? 'ra' : esp ? (this.ra.ownsSpi(esp.spi) || !fromPeer ? 'ra' : 's2s') : fromPeer ? 's2s' : 'ra';
+    return { kind, esp, ike, udp };
+  }
+
+  /** VPN-Paket (IKE oder ESP) an die eigene WAN-Adresse an den Tunnel bzw. die Einwahl geben */
+  private vpnFor(pkt: Ipv4Packet): boolean {
+    const o = this.vpnOwner(pkt);
+    if (!o) return false;
+    if (o.kind === 's2s') {
+      if (o.esp) this.tunnel.receiveEsp(pkt, o.esp);
+      else this.tunnel.receiveIke(pkt, o.ike!);
+    } else if (o.esp) {
+      this.ra.receiveEsp(pkt, o.udp, o.esp);
+    } else {
+      this.ra.receiveIke(pkt, o.udp!, o.ike!);
     }
-    if (pl.kind === 'UDP' && pl.dstPort === IKE_PORT && pl.payload.kind === 'IKE') {
-      this.tunnel.receiveIke(pkt, pl.payload);
-      return true;
-    }
-    return false;
+    return true;
+  }
+
+  /** Vom Router selbst erzeugte Pakete (z. B. ping) an einen eingewählten Client gehen durch dessen Tunnel */
+  protected tunnelOut(pkt: Ipv4Packet): boolean {
+    const s = this.ra.sessionFor(pkt.dst);
+    if (!s) return false;
+    this.ra.send(s, pkt);
+    return true;
   }
 
   protected onEsp(_pkt: Ipv4Packet, esp: EspPacket): void {
@@ -387,6 +443,12 @@ export class RouterDevice extends L3Device {
     if (sig !== this.vpnSig) {
       this.vpnSig = sig;
       this.tunnel.reset();
+    }
+    const ra = this.cfg.remoteAccess;
+    const raSig = ra ? JSON.stringify(ra) + (this.cfg.ports[WAN]?.ip ?? '') : '';
+    if (raSig !== this.raSig) {
+      this.raSig = raSig;
+      this.ra.reset();
     }
     super.configUpdated();
   }
@@ -414,6 +476,12 @@ export class RouterDevice extends L3Device {
       return;
     }
     pkt.ttl -= 1;
+    // VPN-Einwahl: Ziel ist ein eingewählter Client → verschlüsselt zu seiner öffentlichen Adresse
+    const client = this.ra.sessionFor(pkt.dst);
+    if (client) {
+      this.ra.send(client, pkt);
+      return;
+    }
     const r = this.route(pkt.dst);
     if (!r) {
       this.noRoute(pkt.dst);
@@ -601,27 +669,52 @@ export class RouterDevice extends L3Device {
     }
     if (/^cry(p(to?)?)? ikev2 sa$/.test(w)) {
       const tu = this.tunnel;
-      if (!this.cfg.vpn?.enabled) return ['% No IKEv2 profile configured.'];
-      if (!tu.spiI) return ['IKEv2 SAs: none'];
-      const st = tu.state === 'up' ? 'READY' : tu.state === 'failed' ? 'DELETE' : 'IN-NEG';
-      return [
-        ' IPv4 Crypto IKEv2  SA',
-        '',
-        'Tunnel-id Local                 Remote                fvrf/ivrf            Status',
-        `1         ${`${ports[WAN]?.ip}/500`.padEnd(22)}${`${this.cfg.vpn.peer}/500`.padEnd(22)}none/none            ${st}`,
-        `      Encr: AES-GCM, keysize: 256, PRF: SHA256, Hash: None, DH Grp:${DH_GROUP}, Auth sign: PSK, Auth verify: PSK`,
-        `      SPI ${tu.spiI}/${tu.spiR}, Role: ${tu.role === 'initiator' ? 'Initiator' : 'Responder'}`,
-      ];
+      if (!this.cfg.vpn?.enabled && !this.cfg.remoteAccess?.enabled) return ['% No IKEv2 profile configured.'];
+      const lines: string[] = [];
+      let id = 0;
+      const row = (local: string, remote: string, st: string) => `${String(++id).padEnd(10)}${local.padEnd(22)}${remote.padEnd(22)}none/none            ${st}`;
+      if (this.cfg.vpn?.enabled && tu.spiI) {
+        lines.push(
+          row(`${ports[WAN]?.ip}/500`, `${this.cfg.vpn.peer}/500`, tu.state === 'up' ? 'READY' : tu.state === 'failed' ? 'DELETE' : 'IN-NEG'),
+          `      Encr: AES-GCM, keysize: 256, PRF: SHA256, Hash: None, DH Grp:${DH_GROUP}, Auth sign: PSK, Auth verify: PSK`,
+          `      SPI ${tu.spiI}/${tu.spiR}, Role: ${tu.role === 'initiator' ? 'Initiator' : 'Responder'}`,
+        );
+      }
+      for (const x of this.ra.sessions.values()) {
+        const port = x.natT ? NATT_PORT : IKE_PORT;
+        lines.push(
+          row(`${ports[WAN]?.ip}/${port}`, `${x.peerIp}/${x.peerPort}`, x.state === 'up' ? 'READY' : 'IN-NEG'),
+          `      Encr: AES-GCM, keysize: 256, PRF: SHA256, Hash: None, DH Grp:${DH_GROUP}, Auth sign: RSA, Auth verify: EAP`,
+          `      SPI ${x.spiI}/${x.spiR}, Role: Responder, User: ${x.user || '?'}${x.virtIp ? `, Assigned host addr: ${x.virtIp}` : ''}${x.natT ? ', NAT-T detected outside' : ''}`,
+        );
+      }
+      if (!lines.length) return ['IKEv2 SAs: none'];
+      return [' IPv4 Crypto IKEv2  SA', '', 'Tunnel-id Local                 Remote                fvrf/ivrf            Status', ...lines];
     }
     if (/^cry(p(to?)?)? ipsec sa$/.test(w)) {
       const tu = this.tunnel;
       const v = this.cfg.vpn;
-      if (!v?.enabled) return ['% No IPsec SAs configured.'];
+      const ra = this.cfg.remoteAccess;
+      if (!v?.enabled && !ra?.enabled) return ['% No IPsec SAs configured.'];
       // Cisco-Schreibweise: (Netz/Maske/Protokoll/Port)
       const ident = (net: string) => {
         const [ip, len] = normNet(net).split('/');
         return ip ? `${ip}/${prefixToMask(Number(len))}/0/0` : '?';
       };
+      // Eingewählte Clients: je eine Child SA mit ihrer Adresse (/32)
+      const clients = [...this.ra.sessions.values()]
+        .filter((x) => x.state === 'up')
+        .flatMap((x) => [
+          '',
+          `   local  ident (addr/mask/prot/port): (${ident(ra?.nets ?? '')})`,
+          `   remote ident (addr/mask/prot/port): (${x.virtIp}/255.255.255.255/0/0)   user ${x.user}`,
+          `   current_peer ${x.peerIp} port ${x.peerPort}${x.natT ? '  (UDP encaps, NAT-T)' : ''}`,
+          `    #pkts encaps: ${x.packetsOut}, #pkts encrypt: ${x.packetsOut}`,
+          `    #pkts decaps: ${x.packetsIn}, #pkts decrypt: ${x.packetsIn}`,
+          `     inbound esp sas:  spi: 0x${x.childIn}  Status: ACTIVE`,
+          `     outbound esp sas: spi: 0x${x.childOut}  Status: ACTIVE`,
+        ]);
+      if (!v?.enabled) return clients.length ? ['interface: WAN', ...clients] : ['IPsec SAs: none'];
       return [
         'interface: WAN',
         `   local  ident (addr/mask/prot/port): (${ident(v.localNet)})`,
@@ -632,6 +725,7 @@ export class RouterDevice extends L3Device {
         '',
         `     inbound esp sas:  spi: 0x${tu.childIn || '0'}  ${tu.state === 'up' ? 'Status: ACTIVE' : ''}`,
         `     outbound esp sas: spi: 0x${tu.childOut || '0'}  ${tu.state === 'up' ? 'Status: ACTIVE' : ''}`,
+        ...clients,
       ];
     }
     if (/^ip nat tr(a(n(s(l(a(t(i(o(ns?)?)?)?)?)?)?)?)?)?$/.test(w)) {
@@ -880,6 +974,27 @@ export class RouterDevice extends L3Device {
     return { title: t('sim.vpn.title'), note: t('sim.vpn.note'), head: [t('sim.vpn.colWhat'), t('sim.vpn.colValue')], rows };
   }
 
+  /** VPN-Einwahl: wer ist mit welcher Adresse verbunden? */
+  private raStatus(): StatusTable {
+    const c = this.cfg.remoteAccess!;
+    const rows = [...this.ra.sessions.values()].map((x: RaSession) => [
+      x.user || '…',
+      `${x.peerIp}:${x.peerPort}${x.natT ? ' (NAT-T, UDP 4500)' : ''}`,
+      x.virtIp || '–',
+      tDyn(`sim.ra.state.${x.state}`),
+      x.childIn ? `0x${x.childIn} / 0x${x.childOut}` : '–',
+      `${x.packetsOut} / ${x.packetsIn}`,
+    ]);
+    return {
+      title: t('sim.ra.title'),
+      note: this.ra.enabled
+        ? t('sim.ra.note', { pool: normNet(c.pool), nets: normNet(c.nets), gw: this.ra.gatewayId() })
+        : t('sim.ra.incomplete'),
+      head: [t('sim.ra.colUser'), t('sim.ra.colPublic'), t('sim.ra.colIp'), t('sim.vpn.colState'), 'ESP SPI (ein / aus)', t('sim.vpn.colPackets')],
+      rows,
+    };
+  }
+
   /** Firewall-Regeln mit Trefferzähler */
   private firewallStatus(): StatusTable[] {
     const fw = this.cfg.firewall;
@@ -929,6 +1044,7 @@ export class RouterDevice extends L3Device {
     }
     if (this.cfg.nat) tables.push(...this.natStatus());
     if (this.cfg.vpn?.enabled) tables.push(this.vpnStatus());
+    if (this.cfg.remoteAccess?.enabled) tables.push(this.raStatus());
     if (this.v6) {
       const rows6: string[][] = [];
       ports.forEach((p, i) => {

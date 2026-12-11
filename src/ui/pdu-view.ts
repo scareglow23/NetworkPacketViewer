@@ -3,7 +3,8 @@ import type { App } from './app';
 import { h, makeResizable } from './dom';
 import type { Endpoint } from '../sim/engine';
 import type { EspPacket, Frame, IkeMessage, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
-import { isNdp, shortBridge, summarize } from '../net/packets';
+import { frameEsp, isNdp, NATT_PORT, shortBridge, summarize } from '../net/packets';
+import { isValidIp } from '../net/addr';
 import type { LogEntry } from '../sim/engine';
 import { encapsulation, hopChanges, inbound, isResponse, layerLabel, relabel, type LayerModel, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
 import { L3Device } from '../sim/l3';
@@ -155,7 +156,13 @@ function headers(f: Frame): Header[] {
   } else if (l4.kind === 'UDP') {
     out.push(udpHeader(l4, p, f));
     const m = l4.payload;
-    if (m.kind === 'IKE') {
+    if (m.kind === 'ESP') {
+      // NAT-Traversal: ESP steckt direkt im UDP-Datagramm (Port 4500)
+      out.push(...espHeaders(m, f));
+    } else if (m.kind === 'IKE') {
+      if (l4.dstPort === NATT_PORT) {
+        out.push({ title: t('pdu.nonEspTitle'), width: 32, rows: [[c('Non-ESP Marker', '0x00000000', 32)]], content: t('pdu.nonEspContent') });
+      }
       out.push(ikeHeader(m));
     } else if (m.kind === 'DHCP') {
       const server = m.op === 'OFFER' || m.op === 'ACK';
@@ -236,7 +243,7 @@ function headers(f: Frame): Header[] {
   return out;
 }
 
-const isEsp = (f: Frame) => f.payload.kind === 'IPv4' && f.payload.payload.kind === 'ESP';
+const isEsp = (f: Frame) => frameEsp(f) !== null;
 
 /** Lange Hex-Werte kürzen: 3F9A21C0…8812C21E */
 const shortHex = (s: string) => (s.length > 20 ? `${s.slice(0, 8)}…${s.slice(-8)}` : s);
@@ -280,29 +287,48 @@ function ikeHeader(m: IkeMessage): Header {
         '',
         t('pdu.dhExplain'),
       ]
-    : [
-        t('pdu.ikeSk'),
-        ...(m.notify
-          ? [`  N(${m.notify})`]
-          : [
-              `  ${m.response ? 'IDr' : 'IDi'}: ${m.id ?? ''} (IPv4)`,
-              `  AUTH (Pre-Shared Key): ${shortHex(m.auth ?? '')}`,
-              t('pdu.ikeChild', { spi: m.childSpi ?? '' }),
-              `  TSi: ${m.response ? m.tsRemote : m.tsLocal} · TSr: ${m.response ? m.tsLocal : m.tsRemote}`,
-            ]),
-      ];
+    : [t('pdu.ikeSk'), ...ikeAuthLines(m)];
   return {
     title: 'IKEv2',
     width: 32,
     rows: [
       [c('Initiator SPI (8 Byte)', m.spiI, 32)],
       [c('Responder SPI (8 Byte)', m.spiR, 32)],
-      [c('Next Payload', init ? '33 (SA)' : '46 (SK)', 8), c('Version', '2.0', 8), c('Exchange Type', `${init ? 34 : 35} (${m.exchange})`, 8), c('Flags', m.response ? 'Response' : 'Initiator', 8)],
+      [c('Next Payload', init ? '33 (SA)' : '46 (SK)', 8), c('Version', '2.0', 8), c('Exchange Type', `${init ? 34 : m.exchange === 'IKE_AUTH' ? 35 : 37} (${m.exchange})`, 8), c('Flags', m.response ? 'Response' : 'Initiator', 8)],
       [c('Message ID', m.msgId, 32)],
       [c(t('pdu.length'), ikeLength(m), 32)],
     ],
     content: lines.join('\n'),
   };
+}
+
+/** Inhalt einer IKE_AUTH-Nachricht (im verschlüsselten SK-Payload) – Site-to-Site oder Einwahl mit EAP */
+function ikeAuthLines(m: IkeMessage): string[] {
+  const out: string[] = [];
+  if (m.notify) out.push(`  N(${m.notify})`);
+  if (m.del) out.push(t('pdu.ikeDelete'));
+  if (m.exchange === 'INFORMATIONAL' && m.response && !m.del) out.push(t('pdu.ikeDeleteAck'));
+  if (m.id) out.push(`  ${m.response ? 'IDr' : 'IDi'}: ${m.id} (${isValidIp(m.id) ? 'IPv4' : m.response ? 'FQDN' : 'RFC822 / Benutzer'})`);
+  if (m.cert) out.push(t('pdu.ikeCert', { cert: m.cert }));
+  if (m.auth) out.push(m.cert ? t('pdu.ikeAuthCert', { auth: shortHex(m.auth) }) : m.eap || m.cfg ? t('pdu.ikeAuthEap', { auth: shortHex(m.auth) }) : `  AUTH (Pre-Shared Key): ${shortHex(m.auth)}`);
+  if (m.eap) {
+    const e = m.eap;
+    out.push(
+      e.code === 'Request'
+        ? t('pdu.eapChallenge', { c: shortHex(e.challenge ?? '') })
+        : e.code === 'Response'
+          ? t('pdu.eapResponse', { user: e.user ?? '', r: shortHex(e.response ?? '') })
+          : e.code === 'Success'
+            ? t('pdu.eapSuccess')
+            : t('pdu.eapFailure'),
+    );
+  }
+  if (m.cfg) out.push(m.cfg.type === 'CFG_REQUEST' ? t('pdu.cfgRequest') : t('pdu.cfgReply', { ip: m.cfg.ip ?? '', mask: m.cfg.mask ?? '' }));
+  if (m.childSpi) out.push(t('pdu.ikeChild', { spi: m.childSpi }));
+  if (m.tsLocal || m.tsRemote) out.push(`  TSi: ${m.response ? m.tsRemote : m.tsLocal} · TSr: ${m.response ? m.tsLocal : m.tsRemote}`);
+  // Ohne AUTH und mit Benutzer-ID: Der Client kündigt EAP an
+  if (!m.response && !m.auth && m.cfg && !m.eap) out.push(t('pdu.eapAnnounce'));
+  return out;
 }
 
 function udpHeader(u: UdpDatagram, p: IpPacket, f: Frame): Header {
@@ -625,7 +651,8 @@ export class PduWindow {
     const cfg = this.app.topo.devices.find((d) => d.id === id);
     if (cfg?.type === 'switch' || cfg?.type === 'ap') return 'switch';
     if (cfg?.type === 'hub') return 'hub';
-    if (isEsp(info.frame) && cfg?.type === 'router') return 'origin'; // neues äußeres Paket (Tunnel)
+    // Neues äußeres Paket (Tunnelende) – außer ein Router dazwischen übersetzt es nur per NAT (kam schon als ESP an)
+    if (isEsp(info.frame) && cfg?.type === 'router' && !(prev?.frame && isEsp(prev.frame))) return 'origin';
     if (prev) return 'router';
     // Paket wartet am Router (ARP) oder Vorgänger nicht mehr im Protokoll: fremde Quell-IP = weitergeleitet
     const p = info.frame.payload;
@@ -1005,7 +1032,7 @@ export class PduWindow {
           : t('pdu.switchSame')
         : t('pdu.routerSummary');
     // VPN: Das verglichene innere Paket steckt jetzt verschlüsselt in einem neuen äußeren (oder wurde ausgepackt)
-    const outer = (f: Frame) => (f.payload.kind === 'IPv4' && f.payload.payload.kind === 'ESP' ? f.payload : null);
+    const outer = (f: Frame) => (f.payload.kind === 'IPv4' && frameEsp(f) ? f.payload : null);
     const wrapped = outer(info.frame);
     const unwrapped = outer(prev.frame);
     const vpn = wrapped && !unwrapped

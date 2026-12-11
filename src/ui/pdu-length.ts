@@ -1,7 +1,9 @@
 // Längen der PDUs in Byte, so wie sie auf der Leitung stehen würden.
 // Gezählt werden genau die Felder und Optionen, die die Header-Ansicht zeigt.
 // Reine Logik (ohne DOM) – testbar.
-import type { DhcpMessage, Dhcp6Message, DnsMessage, EspPacket, Frame, IkeMessage, IpPacket } from '../net/packets';
+import type { DhcpMessage, Dhcp6Message, DnsMessage, EapPayload, EspPacket, Frame, IkeMessage, IpPacket } from '../net/packets';
+import { NATT_PORT } from '../net/packets';
+import { isValidIp } from '../net/addr';
 
 /** Länge eines Textes in Byte (UTF-8, Umlaute zählen doppelt) */
 export const byteLength = (s: string): number => new TextEncoder().encode(s).length;
@@ -88,7 +90,9 @@ export function l4Length(p: IpPacket, f: Frame): number {
   if (l4.kind === 'TCP') return 20 + byteLength(appText(f));
   if (l4.kind === 'ESP') return espLength(l4, f).total;
   const m = l4.payload;
-  if (m.kind === 'IKE') return 8 + ikeLength(m);
+  // NAT-Traversal: ESP direkt in UDP 4500; IKE über 4500 mit 4 Null-Bytes davor (Non-ESP-Marker)
+  if (m.kind === 'ESP') return 8 + espLength(m, f).total;
+  if (m.kind === 'IKE') return 8 + (l4.dstPort === NATT_PORT ? 4 : 0) + ikeLength(m);
   if (m.kind === 'DHCP') return 8 + dhcpLength(m).length;
   if (m.kind === 'DHCPv6') return 8 + dhcp6Length(m);
   if (m.kind === 'RIP') return 8 + 4 + 20 * m.routes.length;
@@ -103,8 +107,32 @@ export function l4Length(p: IpPacket, f: Frame): number {
  */
 export function ikeLength(m: IkeMessage): number {
   if (m.exchange === 'IKE_SA_INIT') return 28 + 40 + (4 + 4 + 256) + (4 + 32) + 2 * 28;
-  const inner = m.notify ? 8 : 12 + 40 + 36 + 24 + 24;
+  let inner = 0;
+  if (m.notify) inner += 8;
+  if (m.del) inner += 8; // Delete-Payload für die IKE SA
+  // ID: IPv4-Adresse (4 Byte) oder Name bzw. Benutzer (Text)
+  if (m.id) inner += 4 + 4 + (isValidIp(m.id) ? 4 : byteLength(m.id));
+  if (m.cert) inner += 4 + 1 + CERT_BYTES;
+  // AUTH: mit Zertifikat eine RSA-Signatur (2048 Bit), sonst ein HMAC über den Schlüssel (32 Byte)
+  if (m.auth) inner += 4 + 4 + (m.cert ? 256 : 32);
+  if (m.eap) inner += 4 + eapLength(m.eap);
+  // CP: Kopf 4 + Typ 4, je Attribut 4 Byte Kopf (Anfrage leer, Antwort mit Adresse und Maske je 4 Byte)
+  if (m.cfg) inner += 4 + 4 + (m.cfg.type === 'CFG_REPLY' ? 2 * (4 + 4) : 2 * 4);
+  if (m.childSpi) inner += 36;
+  if (m.tsLocal) inner += 24;
+  if (m.tsRemote) inner += 24;
   return 28 + 4 + 8 + inner + 1 + 16;
+}
+
+/** Größe des Gateway-Zertifikats (X.509, DER, RSA 2048 Bit) */
+export const CERT_BYTES = 812;
+
+/** EAP-MSCHAPv2 (RFC 2759 / draft-kamath): Kopf 4 + Typ 1 + MSCHAPv2-Kopf 4, dann je nach Nachricht */
+export function eapLength(e: EapPayload): number {
+  if (e.code === 'Success' || e.code === 'Failure') return 4;
+  // Challenge: Länge 1 + 16 Byte + Servername; Response: Länge 1 + 49 Byte (Peer-Challenge, NT-Response, Flags) + Benutzername
+  if (e.code === 'Request') return 4 + 1 + 4 + 1 + 16 + byteLength('vpn');
+  return 4 + 1 + 4 + 1 + 49 + byteLength(e.user ?? '');
 }
 
 /**

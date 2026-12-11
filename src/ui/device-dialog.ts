@@ -8,6 +8,7 @@ import {
   setWlanMode,
   defaultFirewall,
   defaultVpn,
+  defaultRemoteAccess,
   defaultPool6,
   newFirewallRule,
   isValidVlan,
@@ -55,6 +56,12 @@ interface FieldOpts {
   validate?: (v: string) => boolean;
   placeholder?: string;
   disabled?: boolean;
+}
+
+/** Eigenes Netz (erste LAN-Schnittstelle mit Adresse) als Vorschlag, z. B. 192.168.1.0/24 */
+function lanNet(cfg: DeviceConfig): string {
+  const lan = cfg.ports.find((p, i) => i !== 2 && p.ip && isValidMask(p.mask));
+  return lan ? `${networkAddress(lan.ip, lan.mask)}/${prefixLength(lan.mask)}` : '';
 }
 
 function textField(label: string, value: string, onCommit: (v: string) => void, opts: FieldOpts = {}): HTMLElement {
@@ -764,7 +771,7 @@ export class DeviceDialog {
         this.relayFields(cfg),
       ),
       this.section('router.firewall', t('dialog.firewall'), fw?.enabled ? t('dialog.secRules', { n: fw.rules.length }) : off, this.firewallFields(cfg)),
-      this.section('router.vpn', 'VPN (IPsec)', cfg.vpn?.enabled ? (cfg.vpn.peer ? `${on} → ${cfg.vpn.peer}` : on) : off, this.vpnFields(cfg)),
+      this.section('router.vpn', 'VPN (IPsec)', this.vpnInfo(cfg, on, off), this.vpnFields(cfg), this.remoteAccessFields(cfg)),
     ];
   }
 
@@ -780,13 +787,13 @@ export class DeviceDialog {
       this.commit();
     };
     return h(
-      'div',
+      'fieldset',
       {},
+      h('legend', {}, 'Site-to-Site'),
       checkField(t('dialog.active'), v.enabled, (x) => {
         v.enabled = x;
         // Beim Einschalten das eigene Netz vorschlagen (erste LAN-Schnittstelle)
-        const lan = cfg.ports.find((p, i) => i !== 2 && p.ip && isValidMask(p.mask));
-        if (x && !v.localNet && lan) v.localNet = `${networkAddress(lan.ip, lan.mask)}/${prefixLength(lan.mask)}`;
+        if (x && !v.localNet) v.localNet = lanNet(cfg);
         redraw();
       }),
       v.enabled
@@ -802,6 +809,63 @@ export class DeviceDialog {
               textField(t('dialog.vpnLocal'), v.localNet, set('localNet'), { validate: isValidNet, placeholder: '192.168.1.0/24' }),
               textField(t('dialog.vpnRemote'), v.remoteNet, set('remoteNet'), { validate: isValidNet, placeholder: '192.168.2.0/24' }),
             ),
+          )
+        : null,
+    );
+  }
+
+  /** Kurzinfo im Abschnittskopf: Site-to-Site und/oder Einwahl */
+  private vpnInfo(cfg: DeviceConfig, on: string, off: string): string {
+    const parts: string[] = [];
+    if (cfg.vpn?.enabled) parts.push(cfg.vpn.peer ? `→ ${cfg.vpn.peer}` : 'Site-to-Site');
+    if (cfg.remoteAccess?.enabled) parts.push(t('dialog.raShort'));
+    return parts.length ? `${on} · ${parts.join(' · ')}` : off;
+  }
+
+  /** VPN-Einwahl (End-to-Site): Adresspool, erreichbares Netz, Benutzer */
+  private remoteAccessFields(cfg: DeviceConfig): HTMLElement {
+    const ra = (cfg.remoteAccess ??= defaultRemoteAccess());
+    const redraw = () => {
+      this.commit();
+      this.renderTab();
+    };
+    const users = ra.users;
+    const rows = users.map((u, i) =>
+      h(
+        'tr',
+        {},
+        h('td', {}, inlineInput(u.user, (x) => ((u.user = x.trim()), this.commit()), (x) => x.trim() !== '', 'anna')),
+        h('td', {}, inlineInput(u.password, (x) => ((u.password = x), this.commit()), undefined, t('dialog.raPassword'))),
+        h('td', {}, h('button', { class: 'mini-btn', title: t('dialog.raDelete'), onClick: () => (users.splice(i, 1), redraw()) }, '✕')),
+      ),
+    );
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, t('dialog.raTitle')),
+      checkField(t('dialog.active'), ra.enabled, (x) => {
+        ra.enabled = x;
+        if (x && !ra.nets) ra.nets = lanNet(cfg);
+        redraw();
+      }),
+      ra.enabled
+        ? h(
+            'div',
+            {},
+            h('p', { class: 'muted' }, t('dialog.raInfo', { wan: cfg.ports[2]?.ip || 'WAN' })),
+            h(
+              'div',
+              { class: 'grid2' },
+              textField(t('dialog.raPool'), ra.pool, (x) => ((ra.pool = x.trim()), this.commit()), { validate: isValidNet, placeholder: '10.10.10.0/24' }),
+              textField(t('dialog.raNets'), ra.nets, (x) => ((ra.nets = x.trim()), this.commit()), { validate: isValidNet, placeholder: '192.168.1.0/24' }),
+            ),
+            h(
+              'table',
+              { class: 'tbl form' },
+              h('thead', {}, h('tr', {}, h('th', {}, t('dialog.raUser')), h('th', {}, t('dialog.raPassword')), h('th', {}, ''))),
+              h('tbody', {}, ...rows),
+            ),
+            h('div', { class: 'task-actions' }, h('button', { onClick: () => (users.push({ user: '', password: '' }), redraw()) }, t('dialog.raAdd'))),
           )
         : null,
     );

@@ -124,6 +124,26 @@ export interface VpnConfig {
   psk: string;
 }
 
+/** Ein Benutzer, der sich per VPN einwählen darf (End-to-Site) */
+export interface VpnUser {
+  user: string;
+  password: string;
+}
+
+/** VPN-Einwahl (End-to-Site, „Remote Access“): Clients wählen sich mit Benutzer und Passwort ein */
+export interface RemoteAccessConfig {
+  enabled: boolean;
+  /** Adressbereich für die Clients, z. B. 10.10.10.0/24 (jeder bekommt daraus eine eigene Adresse) */
+  pool: string;
+  /** Netz, das die Clients durch den Tunnel erreichen, z. B. 192.168.1.0/24 – 0.0.0.0/0 = alles (Full Tunnel) */
+  nets: string;
+  users: VpnUser[];
+}
+
+export function defaultRemoteAccess(): RemoteAccessConfig {
+  return { enabled: false, pool: '10.10.10.0/24', nets: '', users: [{ user: 'anna', password: '' }] };
+}
+
 export function defaultVpn(): VpnConfig {
   return { enabled: false, peer: '', localNet: '', remoteNet: '', psk: '' };
 }
@@ -166,6 +186,8 @@ export interface DeviceConfig {
   portForwards?: PortForward[];
   /** Router: VPN-Tunnel (IPsec Site-to-Site mit IKEv2) zur Gegenstelle */
   vpn?: VpnConfig;
+  /** Router: VPN-Einwahl für einzelne Geräte (End-to-Site) */
+  remoteAccess?: RemoteAccessConfig;
   dhcpPool?: DhcpPoolConfig;
   /** Switch: Spanning Tree aktiv (Standard: an) */
   stp?: boolean;

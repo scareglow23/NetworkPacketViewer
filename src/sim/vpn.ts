@@ -39,7 +39,7 @@ export function modPow(base: bigint, exp: bigint, mod: bigint): bigint {
   return r;
 }
 
-const toHex = (n: bigint, bytes: number): string => n.toString(16).toUpperCase().padStart(bytes * 2, '0');
+export const toHex = (n: bigint, bytes: number): string => n.toString(16).toUpperCase().padStart(bytes * 2, '0');
 
 // ---------- Zufall (reproduzierbar je Router) und Prüfsummen ----------
 
@@ -62,7 +62,7 @@ export function prfHex(bytes: number, ...parts: string[]): string {
 }
 
 /** Reproduzierbarer Zufall (mulberry32), damit Abläufe und Tests stabil sind */
-class Rng {
+export class Rng {
   private s: number;
   constructor(seed: string) {
     this.s = fnv(seed);

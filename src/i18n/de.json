@@ -149,7 +149,12 @@
     },
     "waitingVpn": "{summary} – wartet, bis der VPN-Tunnel zu {hop} steht",
     "encryptedAt": "{device}: verschlüsselt und in ein ESP-Paket zur Gegenstelle gepackt",
-    "decryptedAt": "{device}: ESP-Paket entschlüsselt, das innere Paket geht weiter"
+    "decryptedAt": "{device}: ESP-Paket entschlüsselt, das innere Paket geht weiter",
+    "tunnelRa": {
+      "up": "VPN {a} → {b}: verbunden, VPN-Adresse {ip}",
+      "building": "VPN {a} → {b}: wird aufgebaut (IKEv2)",
+      "failed": "VPN {a} → {b}: fehlgeschlagen – Terminal oder Status ansehen"
+    }
   },
   "checker": {
     "notFound": "Gerät „{ref}“ nicht gefunden",
@@ -261,7 +266,7 @@
     "raOff": "aus",
     "raSlaacDhcp": "SLAAC + DNS per DHCPv6",
     "raDhcp": "DHCPv6 (Adresse)",
-    "raInfo": "Router Advertisements (RA) teilen den Endgeräten das Präfix mit. SLAAC: Die Geräte bilden ihre Adresse selbst. DHCPv6: Das RA verweist auf einen DHCPv6-Server (M-/O-Flag). Die Link-Local-Adresse (fe80::) entsteht automatisch aus der MAC.",
+    "raInfo": "Notebooks wählen sich mit „vpn connect {wan} <Benutzer> <Passwort>“ ein (IKEv2, EAP-MSCHAPv2) und bekommen eine Adresse aus dem Pool.",
     "colIfaceLl": "Schnittstelle / Link-Local",
     "colPrefix": "Präfix",
     "routes6": "Statische IPv6-Routen – eine pro Zeile: Präfix/Länge NextHop  (Default-Route: ::/0 NextHop)",
@@ -378,7 +383,15 @@
     "vpnPsk": "Schlüssel (Pre-Shared Key)",
     "vpnPskHint": "gleich auf beiden Seiten",
     "vpnLocal": "Eigenes Netz",
-    "vpnRemote": "Entferntes Netz"
+    "vpnRemote": "Entferntes Netz",
+    "raTitle": "Einwahl (End-to-Site)",
+    "raShort": "Einwahl",
+    "raPool": "Adresspool",
+    "raNets": "Erreichbares Netz (0.0.0.0/0 = alles)",
+    "raUser": "Benutzer",
+    "raPassword": "Passwort",
+    "raAdd": "+ Benutzer",
+    "raDelete": "Benutzer löschen"
   },
   "examples": {
     "dnsServerName": "Schul-DNS",
@@ -470,7 +483,8 @@
     "vpnHq": "Zentrale",
     "vpnBranch": "Filiale",
     "vpnServer": "Intranet",
-    "vpnPage": "Intranet der Zentrale (192.168.1.20). Von der Filiale aus nur über den VPN-Tunnel erreichbar."
+    "vpnPage": "Intranet der Zentrale (192.168.1.20). Von der Filiale aus nur über den VPN-Tunnel erreichbar.",
+    "raHome": "Heimrouter"
   },
   "file": {
     "invalidJson": "Die Datei ist kein gültiges JSON.",
@@ -518,7 +532,21 @@
     "stGateway": "Standard-Gateway",
     "stDns": "DNS-Server",
     "stWlanState": "Verbindung",
-    "stWlanConnected": "verbunden mit {ap}"
+    "stWlanConnected": "verbunden mit {ap}",
+    "vpnTitle": "VPN-Verbindung",
+    "vpnServer": "VPN-Server",
+    "vpnUser": "Benutzer",
+    "vpnAddress": "VPN-Adresse",
+    "vpnNatYes": "ja – NAT erkannt, UDP 4500",
+    "vpnNatNo": "nein – ESP direkt",
+    "vpnState": {
+      "down": "getrennt",
+      "connecting": "Aufbau: IKE_SA_INIT",
+      "eap": "Aufbau: Anmeldung (EAP)",
+      "auth": "Aufbau: Adresse anfordern",
+      "up": "🔒 verbunden",
+      "failed": "fehlgeschlagen"
+    }
   },
   "l3": {
     "taggedNoSubif": "getaggter Frame (VLAN {vlan}) – kein Subinterface für dieses VLAN",
@@ -660,7 +688,13 @@
       "espDecrypt": "IPsec: SPI 0x{spi} gehört zum Tunnel mit {peer}, Prüfwert (ICV) stimmt → entschlüsseln",
       "espForward": "Inneres Paket {src} → {dst} wird ins eigene Netz weitergeleitet",
       "ike": "IKEv2 {exchange}: Schlüsselaustausch für den VPN-Tunnel",
-      "vpnOut": "VPN: Ziel liegt im Netz hinter {peer} → verschlüsseln und als ESP durch den Tunnel (kein NAT)"
+      "vpnOut": "VPN: Ziel liegt im Netz hinter {peer} → verschlüsseln und als ESP durch den Tunnel (kein NAT)",
+      "espNatt": "UDP-Port {port}: NAT-Traversal, darin steckt ein ESP-Paket",
+      "espDecryptRa": "IPsec: SPI 0x{spi} gehört zur Einwahl von {user}, Prüfwert (ICV) stimmt → entschlüsseln",
+      "espDecryptHost": "VPN-Client: SPI 0x{spi} gehört zur eigenen Verbindung, Prüfwert (ICV) stimmt → entschlüsseln",
+      "espHost": "Inneres Paket {src} → {dst} an die eigene VPN-Adresse → weiter wie ein normal empfangenes Paket",
+      "ikeRa": "IKEv2 {exchange}: Einwahl eines VPN-Clients",
+      "vpnOutRa": "VPN: Ziel ist die VPN-Adresse von {user} → verschlüsseln und als ESP an {ip} (kein NAT)"
     },
     "field": {
       "srcMac": "Quell-MAC",
@@ -693,21 +727,24 @@
         "ttl": "VPN: Der äußere Header hat eine eigene TTL. Die TTL des inneren Pakets wurde vorher um 1 verringert.",
         "proto": "VPN: Der IP-Header enthält jetzt ESP (Protokoll 50) statt des ursprünglichen Protokolls.",
         "spi": "VPN: Die SPI sagt der Gegenstelle, mit welchem Schlüssel sie entschlüsseln muss.",
-        "l4": "VPN: Ports und IDs liegen im verschlüsselten Teil – unterwegs kann sie niemand lesen."
+        "l4": "VPN: Ports und IDs liegen im verschlüsselten Teil – unterwegs kann sie niemand lesen.",
+        "natt": "VPN mit NAT-Traversal: Die Ports gehören zum äußeren UDP-Kopf (4500). Die echten Ports liegen verschlüsselt im Paket."
       },
       "unwrap": {
         "ip": "VPN: Äußerer Header entfernt, das entschlüsselte innere Paket trägt wieder die echten Adressen.",
         "ttl": "VPN: Jetzt gilt wieder die TTL des inneren Pakets, um 1 verringert.",
         "proto": "VPN: Nach dem Auspacken wieder das ursprüngliche Protokoll.",
         "spi": "VPN: Kein ESP mehr – das Paket ist ausgepackt.",
-        "l4": "VPN: Nach dem Entschlüsseln wieder lesbar."
+        "l4": "VPN: Nach dem Entschlüsseln wieder lesbar.",
+        "natt": "VPN: Äußerer UDP-Kopf (4500) entfernt, nach dem Entschlüsseln wieder die echten Ports."
       }
     },
     "ripRoutes": "Update mit {n} Netz(en)",
     "espHeader": "ESP-Header",
     "espInner": "🔒 inneres IP-Paket (verschlüsselt)",
     "espTrailer": "ESP-Trailer",
-    "espNote": "VPN (Tunnelmodus): Das ganze innere Paket wird verschlüsselt und bekommt einen neuen IP-Header von der eigenen WAN-Adresse zur Gegenstelle {peer}."
+    "espNote": "VPN (Tunnelmodus): Das ganze innere Paket wird verschlüsselt und bekommt einen neuen IP-Header von der eigenen WAN-Adresse zur Gegenstelle {peer}.",
+    "espNattNote": "NAT-Traversal: Weil unterwegs ein NAT ist, steckt das ESP-Paket in UDP 4500. So kann der NAT-Router es über den Port zuordnen."
   },
   "pdu": {
     "preamble": "Präambel",
@@ -855,7 +892,21 @@
     "vpnUnwrapped": "VPN: Das Paket kam verschlüsselt im ESP-Paket {src} → {dst} an und wurde ausgepackt.",
     "vpnEncrypts": "{who} (VPN): packt bis Schicht 3 aus, verschlüsselt das ganze Paket und packt es in ein neues IP-Paket zur Gegenstelle.",
     "vpnDecrypts": "{who} (VPN): packt das ESP-Paket aus, entschlüsselt das innere Paket und leitet es ins eigene Netz weiter.",
-    "vpnSummary": "Merke: Im Tunnel stehen nur die WAN-Adressen der beiden Router im Header. Die echten Adressen, Ports und Daten reisen verschlüsselt mit und kommen am anderen Ende unverändert wieder heraus."
+    "vpnSummary": "Merke: Im Tunnel stehen nur die WAN-Adressen der beiden Router im Header. Die echten Adressen, Ports und Daten reisen verschlüsselt mit und kommen am anderen Ende unverändert wieder heraus.",
+    "nonEspTitle": "Non-ESP Marker",
+    "nonEspContent": "4 Nullbytes: Auf Port 4500 ist das eine IKE-Nachricht und kein ESP-Paket.",
+    "ikeCert": "  CERT (X.509): {cert}",
+    "ikeAuthCert": "  AUTH (RSA-Signatur mit dem Zertifikat): {auth}",
+    "ikeAuthEap": "  AUTH (aus dem EAP-Schlüssel MSK): {auth}",
+    "eapChallenge": "  EAP Request: MSCHAPv2 Challenge {c}",
+    "eapResponse": "  EAP Response: Benutzer „{user}“, MSCHAPv2-Antwort {r} (Passwort selbst wird nicht übertragen)",
+    "eapSuccess": "  EAP Success: Anmeldung erfolgreich",
+    "eapFailure": "  EAP Failure: Benutzer oder Passwort falsch",
+    "cfgRequest": "  CP (CFG_REQUEST): Bitte eine interne IPv4-Adresse",
+    "cfgReply": "  CP (CFG_REPLY): Adresse {ip}, Maske {mask}",
+    "eapAnnounce": "  (kein AUTH: Anmeldung per EAP)",
+    "ikeDelete": "  DELETE: IKE-SA beenden (Verbindung trennen)",
+    "ikeDeleteAck": "  (leer – Trennen bestätigt)"
   },
   "pkt": {
     "icmp": {
@@ -951,7 +1002,9 @@
     "ripMetric": "Metrik {n} (Hops)",
     "esp": "ESP (IPsec) {src} → {dst} · SPI 0x{spi} · 🔒 {inner}",
     "ikeRequest": "Anfrage",
-    "ikeResponse": "Antwort"
+    "ikeResponse": "Antwort",
+    "ikeCfg": "Adresse {ip}",
+    "espUdp": "ESP in UDP 4500 {src} → {dst} · SPI 0x{spi} · 🔒 {inner}"
   },
   "sim": {
     "common": {
@@ -1180,6 +1233,44 @@
       "role": {
         "initiator": "Initiator",
         "responder": "Responder"
+      }
+    },
+    "ra": {
+      "encrypt": "VPN-Einwahl: {src} → {dst} verschlüsselt an {user} ({peer})",
+      "wrongSource": "VPN-Einwahl: Absender {src} passt nicht zur zugeteilten Adresse {ip} – verworfen",
+      "decrypt": "VPN-Einwahl: Paket von {user} entschlüsselt: {src} → {dst}",
+      "off": "VPN-Einwahl ist hier nicht eingerichtet",
+      "deleted": "VPN-Einwahl: {user} hat sich abgemeldet, {ip} ist wieder frei",
+      "init": "VPN-Einwahl von {peer}: Diffie-Hellman (Gruppe 14), kein NAT",
+      "initNat": "VPN-Einwahl von {peer}: Diffie-Hellman (Gruppe 14) – Client sitzt hinter einem NAT, weiter über UDP 4500",
+      "eapStart": "VPN-Einwahl: Benutzer {user}, Zertifikat gesendet, EAP-Challenge gestellt",
+      "badLogin": "VPN-Einwahl: Anmeldung von {user} abgelehnt (Benutzer oder Passwort falsch)",
+      "eapOk": "VPN-Einwahl: Passwort von {user} stimmt (EAP-MSCHAPv2)",
+      "poolFull": "VPN-Einwahl: keine freie Adresse mehr in {pool}",
+      "up": "VPN-Einwahl: {user} ist verbunden und hat die Adresse {ip}",
+      "clientStart": "VPN: Verbindung zu {gw} wird aufgebaut (IKE_SA_INIT)",
+      "noAnswer": "VPN: keine Antwort von {gw}",
+      "clientDown": "VPN: Verbindung zu {gw} getrennt (Delete)",
+      "clientEncrypt": "VPN: {src} → {dst} verschlüsselt an {gw}",
+      "natDetected": "VPN: NAT erkannt (Adresse/Port unterwegs geändert) – weiter über UDP 4500",
+      "noNat": "VPN: kein NAT unterwegs – ESP direkt",
+      "gwRejected": "VPN: Das Gateway hat die Anmeldung abgelehnt",
+      "loginRejected": "VPN: Benutzer {user} oder Passwort falsch",
+      "noAddress": "VPN: Das Gateway hat keine freie Adresse",
+      "clientUp": "VPN verbunden: Adresse {ip}, durch den Tunnel: {nets}",
+      "clientDecrypt": "VPN: Paket entschlüsselt: {src} → {dst}",
+      "title": "VPN-Einwahl",
+      "note": "Pool {pool}, erreichbar {nets}, Gateway-ID {gw}",
+      "incomplete": "Einwahl unvollständig: Pool, erreichbares Netz und WAN-Adresse nötig.",
+      "colUser": "Benutzer",
+      "colPublic": "Öffentlich (IP:Port)",
+      "colIp": "VPN-Adresse",
+      "state": {
+        "init": "Aufbau: IKE_SA_INIT",
+        "eap": "Aufbau: Anmeldung (EAP)",
+        "auth": "Aufbau: Adresse vergeben",
+        "up": "🔒 verbunden",
+        "failed": "fehlgeschlagen"
       }
     }
   },
@@ -1466,6 +1557,8 @@
     "exVpn": "VPN (Site-to-Site)",
     "exVpnTitle": "Zentrale und Filiale über einen IPsec-Tunnel (IKEv2). Filiale → http://192.168.1.20 baut den Tunnel auf.",
     "showMacs": "MAC-Adressen anzeigen",
-    "showMacsTitle": "MAC-Adressen unter den IP-Adressen und beim Überfahren mit der Maus"
+    "showMacsTitle": "MAC-Adressen unter den IP-Adressen und beim Überfahren mit der Maus",
+    "exVpnRa": "VPN (End-to-Site)",
+    "exVpnRaTitle": "Anna (Homeoffice, hinter NAT) und Ben (unterwegs) wählen sich in die Zentrale ein: Terminal → vpn connect 203.0.113.2 anna Homeoffice1"
   }
 }

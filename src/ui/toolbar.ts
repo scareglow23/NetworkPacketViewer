@@ -234,6 +234,7 @@ export class Toolbar {
       this.item(t('toolbar.exDmz'), () => app.loadExample('dmz'), t('toolbar.exDmzTitle')),
       this.item(t('toolbar.exDmzNat'), () => app.loadExample('dmzNat'), t('toolbar.exDmzNatTitle')),
       this.item(t('toolbar.exVpn'), () => app.loadExample('vpn'), t('toolbar.exVpnTitle')),
+      this.item(t('toolbar.exVpnRa'), () => app.loadExample('vpnRa'), t('toolbar.exVpnRaTitle')),
     ]);
   }
 

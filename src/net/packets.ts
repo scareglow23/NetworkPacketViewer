@@ -93,8 +93,28 @@ export const RIP_INFINITY = 16;
 
 /** IKEv2-Port (UDP 500) */
 export const IKE_PORT = 500;
+/** NAT-Traversal (RFC 3948): Liegt ein NAT dazwischen, laufen IKE und ESP über UDP 4500 */
+export const NATT_PORT = 4500;
 /** Fehlermeldungen (Notify) im IKE_AUTH */
-export type IkeNotify = 'AUTHENTICATION_FAILED' | 'TS_UNACCEPTABLE';
+export type IkeNotify = 'AUTHENTICATION_FAILED' | 'TS_UNACCEPTABLE' | 'INTERNAL_ADDRESS_FAILURE';
+
+/** EAP im IKE_AUTH (End-to-Site): Benutzer-Anmeldung per EAP-MSCHAPv2 */
+export interface EapPayload {
+  code: 'Request' | 'Response' | 'Success' | 'Failure';
+  /** Request: Zufalls-Challenge des Servers */
+  challenge?: string;
+  /** Response: Benutzername und Antwort (aus Passwort und Challenge berechnet – das Passwort selbst geht nie übers Netz) */
+  user?: string;
+  response?: string;
+}
+
+/** Configuration Payload (End-to-Site): Client fragt nach einer Adresse, das Gateway teilt sie zu */
+export interface CfgPayload {
+  type: 'CFG_REQUEST' | 'CFG_REPLY';
+  /** INTERNAL_IP4_ADDRESS / INTERNAL_IP4_NETMASK (nur in der Antwort) */
+  ip?: string;
+  mask?: string;
+}
 
 /**
  * IKEv2 (RFC 7296), Schlüsselaustausch für den IPsec-Tunnel in 4 Nachrichten:
@@ -102,7 +122,8 @@ export type IkeNotify = 'AUTHENTICATION_FAILED' | 'TS_UNACCEPTABLE';
  */
 export interface IkeMessage {
   kind: 'IKE';
-  exchange: 'IKE_SA_INIT' | 'IKE_AUTH';
+  /** INFORMATIONAL: z. B. Abbau der Verbindung (Delete) */
+  exchange: 'IKE_SA_INIT' | 'IKE_AUTH' | 'INFORMATIONAL';
   response: boolean;
   /** SPIs der IKE SA (je 8 Byte, hex) */
   spiI: string;
@@ -125,6 +146,18 @@ export interface IkeMessage {
   childSpi?: string;
   /** IKE_AUTH-Antwort: Fehler */
   notify?: IkeNotify;
+  /**
+   * IKE_SA_INIT: NAT_DETECTION_SOURCE_IP / _DESTINATION_IP – Prüfsummen über Adresse und Port, wie der Absender sie kennt.
+   * Weicht die Prüfsumme über das tatsächlich empfangene Paket ab, hat unterwegs ein NAT umgeschrieben.
+   */
+  natSrc?: string;
+  natDst?: string;
+  /** IKE_AUTH (End-to-Site): Zertifikat, mit dem sich das Gateway ausweist */
+  cert?: string;
+  eap?: EapPayload;
+  cfg?: CfgPayload;
+  /** INFORMATIONAL: Delete-Payload – die IKE SA (und damit der Tunnel) wird abgebaut */
+  del?: boolean;
 }
 
 /** ESP im Tunnelmodus: das ganze innere IP-Paket ist verschlüsselt (hier nur markiert) */
@@ -139,7 +172,28 @@ export interface UdpDatagram {
   kind: 'UDP';
   srcPort: number;
   dstPort: number;
-  payload: DhcpMessage | DnsMessage | Dhcp6Message | RipMessage | IkeMessage;
+  /** ESP in UDP 4500 = NAT-Traversal (das NAT braucht Ports zum Übersetzen, ESP selbst hat keine) */
+  payload: DhcpMessage | DnsMessage | Dhcp6Message | RipMessage | IkeMessage | EspPacket;
+}
+
+/** ESP-Teil eines IP-Pakets: direkt (Protokoll 50) oder bei NAT-Traversal in UDP 4500 */
+export function espOf(p: IpPacket | ArpPacket | BpduPacket): EspPacket | null {
+  if (p.kind !== 'IPv4') return null;
+  const x = p.payload;
+  if (x.kind === 'ESP') return x;
+  if (x.kind === 'UDP' && x.payload.kind === 'ESP') return x.payload;
+  return null;
+}
+
+/** Wie espOf, für einen Frame */
+export function frameEsp(f: Frame): EspPacket | null {
+  return espOf(f.payload);
+}
+
+/** IKE-Nachricht in einem IP-Paket (UDP 500 oder 4500) */
+export function ikeOf(p: IpPacket | ArpPacket | BpduPacket): IkeMessage | null {
+  if (p.kind !== 'IPv4' || p.payload.kind !== 'UDP') return null;
+  return p.payload.payload.kind === 'IKE' ? p.payload.payload : null;
 }
 
 export type TcpFlag = 'SYN' | 'ACK' | 'PSH' | 'FIN' | 'RST';
@@ -283,6 +337,7 @@ export function isReply(f: Frame): boolean {
   if (l4.kind === 'ESP') return false;
   if (l4.kind === 'UDP') {
     const m = l4.payload;
+    if (m.kind === 'ESP') return false;
     if (m.kind === 'DHCP') return m.op === 'OFFER' || m.op === 'ACK';
     if (m.kind === 'DHCPv6') return m.op === 'ADVERTISE' || m.op === 'REPLY';
     if (m.kind === 'RIP') return false;
@@ -298,8 +353,8 @@ export function isReply(f: Frame): boolean {
  */
 export function shownBy(filters: ReadonlySet<Proto>, frame: Frame): boolean {
   if (filters.has(protoOf(frame))) return true;
-  const p = frame.payload;
-  return p.kind === 'IPv4' && p.payload.kind === 'ESP' && shownBy(filters, { ...frame, payload: p.payload.inner });
+  const esp = frameEsp(frame);
+  return !!esp && shownBy(filters, { ...frame, payload: esp.inner });
 }
 
 export function protoOf(f: Frame): Proto {
@@ -310,7 +365,7 @@ export function protoOf(f: Frame): Proto {
   if (l4.kind === 'ICMPv6') return isNdp(l4) ? 'NDP' : 'ICMPv6';
   if (l4.kind === 'ICMP') return 'ICMP';
   if (l4.kind === 'ESP') return 'VPN';
-  if (l4.kind === 'UDP') return l4.payload.kind === 'IKE' ? 'VPN' : l4.payload.kind;
+  if (l4.kind === 'UDP') return l4.payload.kind === 'IKE' || l4.payload.kind === 'ESP' ? 'VPN' : l4.payload.kind;
   return l4.http ? 'HTTP' : 'TCP';
 }
 
@@ -346,7 +401,15 @@ function summarizeIcmp6(p: Ipv6Packet, m: Icmp6Message): string {
 
 function summarizeIke(m: IkeMessage): string {
   const dir = m.response ? t('pkt.ikeResponse') : t('pkt.ikeRequest');
-  return `IKEv2 ${m.exchange} ${dir}${m.notify ? ` – ${m.notify}` : ''}`;
+  // End-to-Site: Was gerade passiert (EAP-Anmeldung, zugeteilte Adresse) gleich mit anzeigen
+  const extra = m.notify
+    ? ` – ${m.notify}`
+    : m.eap
+      ? ` – EAP ${m.eap.code}${m.eap.user ? ` (${m.eap.user})` : ''}`
+      : m.cfg?.ip
+        ? ` – ${t('pkt.ikeCfg', { ip: m.cfg.ip })}`
+        : '';
+  return `IKEv2 ${m.exchange} ${dir}${extra}`;
 }
 
 function summarizePayload(f: Frame): string {
@@ -365,6 +428,7 @@ function summarizePayload(f: Frame): string {
   if (l4.kind === 'UDP') {
     const m = l4.payload;
     if (m.kind === 'IKE') return summarizeIke(m);
+    if (m.kind === 'ESP') return t('pkt.espUdp', { src: p.src, dst: p.dst, spi: m.spi, inner: summarizePayload({ ...f, payload: m.inner }) });
     if (m.kind === 'DHCP') return `DHCP ${m.op}${m.yourIp ? ' ' + m.yourIp : ''}${m.relayIp ? t('pkt.viaRelay', { relay: m.relayIp }) : ''}`;
     if (m.kind === 'DHCPv6') return `DHCPv6 ${m.op}${m.address ? ' ' + m.address : ''}${m.dns && !m.address && m.op === 'REPLY' ? ` (DNS ${m.dns})` : ''}`;
     if (m.kind === 'RIP') return t('pkt.rip', { n: m.routes.length, routes: m.routes.map((r) => `${r.network}/${maskBits(r.mask)} (${r.metric})`).join(', ') });
@@ -508,6 +572,8 @@ export function layers(f: Frame): Layer[] {
       out.push({ title: t('pkt.l7rip'), fields });
     } else if (m.kind === 'IKE') {
       out.push({ title: 'IKEv2', fields: [['Exchange', m.exchange], [t('pkt.kind'), m.response ? t('pkt.reply') : t('pkt.query')]] });
+    } else if (m.kind === 'ESP') {
+      out.push({ title: 'ESP', fields: [['SPI', m.spi], [t('pkt.seq'), String(m.seq)]] });
     } else {
       const fields: [string, string][] = [
         [t('pkt.kind'), m.response ? t('pkt.reply') : t('pkt.query')],
