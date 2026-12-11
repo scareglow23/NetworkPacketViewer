@@ -1,7 +1,7 @@
 // Längen der PDUs in Byte, so wie sie auf der Leitung stehen würden.
 // Gezählt werden genau die Felder und Optionen, die die Header-Ansicht zeigt.
 // Reine Logik (ohne DOM) – testbar.
-import type { DhcpMessage, Dhcp6Message, DnsMessage, Frame, IpPacket } from '../net/packets';
+import type { DhcpMessage, Dhcp6Message, DnsMessage, EspPacket, Frame, IkeMessage, IpPacket } from '../net/packets';
 
 /** Länge eines Textes in Byte (UTF-8, Umlaute zählen doppelt) */
 export const byteLength = (s: string): number => new TextEncoder().encode(s).length;
@@ -86,11 +86,35 @@ export function l4Length(p: IpPacket, f: Frame): number {
     }
   }
   if (l4.kind === 'TCP') return 20 + byteLength(appText(f));
+  if (l4.kind === 'ESP') return espLength(l4, f).total;
   const m = l4.payload;
+  if (m.kind === 'IKE') return 8 + ikeLength(m);
   if (m.kind === 'DHCP') return 8 + dhcpLength(m).length;
   if (m.kind === 'DHCPv6') return 8 + dhcp6Length(m);
   if (m.kind === 'RIP') return 8 + 4 + 20 * m.routes.length;
   return 8 + dnsLength(m);
+}
+
+/**
+ * IKEv2-Nachricht (ohne UDP): 28 Byte Kopf plus Payloads.
+ * IKE_SA_INIT: SA (Vorschlag mit 3 Verfahren) 40, KE (DH-Gruppe 14) 4+4+256, Nonce 4+32, 2× NAT_DETECTION je 28.
+ * IKE_AUTH: alles im verschlüsselten SK-Payload (4 + IV 8 + Inhalt + 1 Byte Pad-Länge + ICV 16);
+ * Inhalt: ID 12, AUTH 4+4+32, SA der Child SA 36, TSi 24, TSr 24 – bei einem Fehler nur Notify 8.
+ */
+export function ikeLength(m: IkeMessage): number {
+  if (m.exchange === 'IKE_SA_INIT') return 28 + 40 + (4 + 4 + 256) + (4 + 32) + 2 * 28;
+  const inner = m.notify ? 8 : 12 + 40 + 36 + 24 + 24;
+  return 28 + 4 + 8 + inner + 1 + 16;
+}
+
+/**
+ * ESP im Tunnelmodus: SPI + Sequenznummer 8, IV 8 (AES-GCM), inneres IP-Paket, Padding auf 4 Byte,
+ * Pad-Länge + Next Header 2, ICV 16.
+ */
+export function espLength(esp: EspPacket, f: Frame): { inner: number; padding: number; total: number } {
+  const inner = 20 + l4Length(esp.inner, { ...f, payload: esp.inner });
+  const padding = (4 - ((inner + 2) % 4)) % 4;
+  return { inner, padding, total: 8 + 8 + inner + padding + 2 + 16 };
 }
 
 /** Länge des IP-Pakets bzw. der ARP-/BPDU-Nachricht (Nutzdaten des Ethernet-Frames) */

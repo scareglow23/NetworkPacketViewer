@@ -9,7 +9,8 @@ import { frameColor, summarize, type Frame } from '../net/packets';
 import { isValidMask, prefixLength } from '../net/addr';
 import type { Delivery } from '../sim/engine';
 import { ROLE_LABELS, STATE_LABELS, SwitchDevice } from '../sim/devices/switch';
-import { t } from '../i18n';
+import { RouterDevice } from '../sim/devices/router';
+import { t, tDyn } from '../i18n';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -244,7 +245,7 @@ export class Canvas {
     this.svg.classList.toggle('mode-delete', tool.kind === 'delete');
     this.svg.classList.toggle('mode-place', tool.kind === 'place');
 
-    let s = this.wlanSvg(byId);
+    let s = this.wlanSvg(byId) + this.tunnelSvg();
     for (const l of topo.links) {
       const a = byId.get(l.a.device);
       const b = byId.get(l.b.device);
@@ -322,6 +323,60 @@ export class Canvas {
       const b = byId.get(l.b.device);
       if (!a || !b) continue;
       s += `<g class="link wireless"><line class="wave" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"><title>${esc(t('canvas.wlanLink', { a: a.name, b: b.name, ssid: b.wlan?.ssid ?? '' }))}</title></line></g>`;
+    }
+    return s;
+  }
+
+  /**
+   * VPN-Tunnel zwischen zwei Routern: gebogene „Röhre“ über den Kabeln, mit Schloss in der Mitte.
+   * Grau gestrichelt = eingerichtet, Aufbau läuft bzw. noch kein Verkehr; farbig = steht; rot = fehlgeschlagen.
+   */
+  private tunnelSvg(): string {
+    const { topo, engine } = this.app;
+    const wanOf = (d: DeviceConfig) => d.ports[2]?.ip ?? '';
+    const routers = topo.devices.filter((d) => d.type === 'router');
+    const done = new Set<string>();
+    let s = '';
+    for (const a of routers) {
+      if (!a.vpn?.enabled || !a.vpn.peer) continue;
+      const b = routers.find((r) => r !== a && wanOf(r) === a.vpn!.peer);
+      if (!b) continue;
+      const key = [a.id, b.id].sort().join('|');
+      if (done.has(key)) continue;
+      done.add(key);
+      const ta = engine.device(a.id);
+      const tb = engine.device(b.id);
+      const states = [ta, tb].map((x) => (x instanceof RouterDevice ? x.tunnel.state : 'down'));
+      const state = states.includes('up') && states.every((x) => x === 'up' || !b.vpn?.enabled) ? 'up' : states.includes('failed') ? 'failed' : states.some((x) => x === 'connecting' || x === 'authenticating') ? 'building' : 'down';
+      // Quadratische Kurve, leicht nach unten gebogen (senkrecht zur Verbindungslinie)
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const bend = Math.min(70, len * 0.15);
+      let nx = -dy / len;
+      let ny = dx / len;
+      if (ny < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      const cx = mx + nx * bend * 2;
+      const cy = my + ny * bend * 2;
+      const path = `M${a.x},${a.y} Q${cx.toFixed(1)},${cy.toFixed(1)} ${b.x},${b.y}`;
+      // Scheitel der Kurve (t = 0.5) für Schloss und Beschriftung
+      const px = 0.25 * a.x + 0.5 * cx + 0.25 * b.x;
+      const py = 0.25 * a.y + 0.5 * cy + 0.25 * b.y;
+      const icon = state === 'up' ? '🔒' : state === 'failed' ? '⚠' : '🔓';
+      const title = tDyn(`canvas.tunnel.${state}`, { a: a.name, b: b.name });
+      s += `<g class="tunnel ${state}">
+        <title>${esc(title)}</title>
+        <path class="tube" d="${path}"/>
+        <path class="core" d="${path}"/>
+        <circle class="lock-bg" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="11"/>
+        <text class="lock" x="${px.toFixed(1)}" y="${(py + 4.5).toFixed(1)}">${icon}</text>
+        <text class="tunnel-label" x="${px.toFixed(1)}" y="${(py + 26).toFixed(1)}">IPsec</text>
+      </g>`;
     }
     return s;
   }
@@ -857,8 +912,11 @@ const ARRIVE_MS = 2500;
 
 /** Umschlag in der Protokollfarbe */
 export function envelope(frame: Frame): string {
+  const p = frame.payload;
+  // ESP: verschlüsselt – Schloss auf dem Umschlag
+  const esp = p.kind === 'IPv4' && p.payload.kind === 'ESP' ? `<text class="pkt-lock" x="9" y="-6">🔒</text>` : '';
   return `<rect x="-12" y="-8" width="24" height="16" rx="2" fill="${frameColor(frame)}"/>
-    <path d="M-12 -8 L0 1 L12 -8" fill="none" stroke="#fff" stroke-width="1.5"/>`;
+    <path d="M-12 -8 L0 1 L12 -8" fill="none" stroke="#fff" stroke-width="1.5"/>${esp}`;
 }
 
 /** Beschriftungszeilen unter einem Gerät (IP-Adressen). */

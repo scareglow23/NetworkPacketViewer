@@ -65,6 +65,9 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
     "portForwards": [ {"proto":"tcp","port":80,"to":"172.16.0.10:80"} ] (mit "nat": Destination NAT/Portweiterleitung –
                  Pakete an WAN-Adresse:port gehen an den inneren Server, Antworten bekommen die WAN-Adresse; die Firewall
                  prüft danach, Regeln also mit der inneren Adresse)
+    "vpn": {"peer":"203.0.113.3","local":"192.168.1.0/24","remote":"192.168.2.0/24","psk":"geheim"}
+                 (IPsec Site-to-Site mit IKEv2: an beiden Routern spiegelbildlich, gleicher psk; der Tunnel entsteht beim
+                  ersten Paket ins entfernte Netz; Zustand in "status", Pakete als IKE/ESP im Protokoll)
     "rip": true (dynamisches Routing, RIPv2 vereinfacht: meldet alle eigenen Netze an Nachbarrouter, lernt deren Netze;
                  an allen beteiligten Routern einschalten; statische Routen haben Vorrang; gelernte Routen in "status" mit R)
     "ripDefault": true (mit "rip": eigene defaultRoute per RIP an die anderen Router weitergeben, dort als R* 0.0.0.0/0)

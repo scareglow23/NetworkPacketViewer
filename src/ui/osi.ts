@@ -8,6 +8,7 @@ import { eq6, isMulticast6 } from '../net/ipv6';
 import { L3Device } from '../sim/l3';
 import { SwitchDevice } from '../sim/devices/switch';
 import { RouterDevice } from '../sim/devices/router';
+import { vpnConfigured } from '../sim/vpn';
 import type { Topology } from '../model/topology';
 import { t, tDyn } from '../i18n';
 
@@ -78,6 +79,7 @@ function appData(f: Frame): { label: string; detail: string } | null {
     if (m.kind === 'DHCP') return { label: 'DHCP', detail: m.op };
     if (m.kind === 'DHCPv6') return { label: 'DHCPv6', detail: m.op };
     if (m.kind === 'RIP') return { label: 'RIP', detail: t('osi.ripRoutes', { n: m.routes.length }) };
+    if (m.kind === 'IKE') return { label: 'IKEv2', detail: `${m.exchange} ${m.response ? t('osi.reply') : t('osi.query')}` };
     return { label: 'DNS', detail: `${m.response ? t('osi.reply') : t('osi.query')} ${m.qtype ?? 'A'} ${m.name}` };
   }
   if (x.kind === 'TCP') {
@@ -170,6 +172,13 @@ export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[
       role === 'router'
         ? t('osi.routerL3Note', { field: ip.kind === 'IPv4' ? t('osi.theTtl') : t('osi.theHopLimit') })
         : t('osi.l3Note');
+    if (role === 'origin' && x.kind === 'ESP') {
+      // Tunnelmodus: neuer IP-Header (WAN → Gegenstelle), ESP-Header, verschlüsseltes inneres Paket, Trailer + ICV
+      add.push({ layer: 3, label: t('osi.espHeader'), detail: `SPI 0x${x.spi}, Seq ${x.seq}` });
+      add.push({ layer: 3, label: t('osi.espInner'), detail: summarize({ ...f, vlan: undefined, payload: x.inner }), kept: true });
+      add.push({ layer: 3, label: t('osi.espTrailer'), detail: 'ICV', trailer: true });
+      note = t('osi.espNote', { peer: ip.dst });
+    }
     if (role === 'origin' && (x.kind === 'ICMP' || x.kind === 'ICMPv6')) {
       const ndp = x.kind === 'ICMPv6' && isNdp(x);
       add.push({ layer: 3, label: ndp ? 'NDP' : t('osi.headerOf', { kind: x.kind }), detail: summarize({ ...f, vlan: undefined }).split(':')[0] });
@@ -350,6 +359,22 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
     return steps;
   }
   if (dev instanceof RouterDevice) {
+    // VPN: IKE und ESP an die eigene WAN-Adresse übernimmt der Tunnel (an NAT und Firewall vorbei)
+    const pl = p.payload;
+    if (vpnConfigured(cfg.vpn) && to.port === 2 && p.dst === port?.ip) {
+      if (pl.kind === 'ESP') {
+        s(3, t('osi.in.espMine', { dst: p.dst }), 'up');
+        s(3, t('osi.in.espDecrypt', { spi: pl.spi, peer: p.src }));
+        s(3, t('osi.in.espForward', { src: pl.inner.src, dst: pl.inner.dst }), 'forward');
+        return steps;
+      }
+      if (pl.kind === 'UDP' && pl.payload.kind === 'IKE') {
+        s(3, t('osi.in.v4Mine', { dst: p.dst, what: t('osi.in.belongsToMe'), kind: 'UDP' }), 'up');
+        s(4, t('osi.in.l4', { kind: 'UDP', port: pl.dstPort }), 'up');
+        s(7, t('osi.in.ike', { exchange: pl.payload.exchange }), 'deliver');
+        return steps;
+      }
+    }
     const fw = dev.firewallPreview(p, to.port);
     const rule = fw && fw.rule >= 0 ? cfg.firewall?.rules[fw.rule] : undefined;
     // Regeln mit Port oder TCP/UDP schauen bis in Schicht 4
@@ -364,7 +389,8 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
   if (!local) {
     if (cfg.type === 'router') {
       s(3, t('osi.in.v4Forward', { dst: p.dst }), 'forward');
-      if (cfg.nat && to.port !== 2) s(3, t('osi.in.natOut'), 'forward');
+      if (dev instanceof RouterDevice && to.port !== 2 && dev.tunnel.matches(p)) s(3, t('osi.in.vpnOut', { peer: cfg.vpn?.peer ?? '' }), 'forward');
+      else if (cfg.nat && to.port !== 2) s(3, t('osi.in.natOut'), 'forward');
     } else if (cfg.type === 'internet') {
       s(3, t('osi.in.internetDrop', { dst: p.dst }), 'drop');
     } else {
@@ -372,7 +398,7 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
     }
     return steps;
   }
-  if (cfg.type === 'router' && cfg.nat && to.port === 2 && p.dst === port.ip && p.payload.kind !== 'ICMP') {
+  if (cfg.type === 'router' && cfg.nat && to.port === 2 && p.dst === port.ip && p.payload.kind !== 'ICMP' && p.payload.kind !== 'ESP') {
     const l4 = p.payload;
     const fwd = cfg.portForwards?.find((x) => x.proto.toUpperCase() === l4.kind && x.port === l4.dstPort);
     if (fwd) s(3, t('osi.in.dnat', { from: `${p.dst}:${l4.dstPort}`, to: `${fwd.insideIp}:${fwd.insidePort}` }), 'forward');
@@ -384,6 +410,8 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
   if (x.kind === 'ICMP') {
     if (x.type === 'echo-request') s(3, t('osi.in.echo'), 'deliver');
     else s(3, t('osi.in.icmpResult', { summary: summarize(f) }), 'deliver');
+  } else if (x.kind === 'ESP') {
+    s(3, t('l3.noEsp'), 'drop');
   } else {
     s(4, t('osi.in.l4', { kind: x.kind, port: x.dstPort }), 'up');
     s(7, summarize(f), 'deliver');
@@ -436,7 +464,26 @@ export function isResponse(req: Frame, res: Frame): boolean {
   return false;
 }
 
-export function samePacket(a: Frame, b: Frame): boolean {
+/** ESP im Tunnel: das innere Paket als eigener Frame (mit den MAC-Adressen des äußeren) */
+function espInner(f: Frame): Frame | null {
+  const p = f.payload;
+  return p.kind === 'IPv4' && p.payload.kind === 'ESP' ? { ...f, payload: p.payload.inner } : null;
+}
+
+/**
+ * Für den Vergleich über einen VPN-Router: Ist genau einer der Frames ESP, wird dessen inneres Paket verglichen
+ * (LAN-Paket rein → ESP raus bzw. ESP rein → inneres Paket raus).
+ */
+export function unwrapTunnel(a: Frame, b: Frame): [Frame, Frame] {
+  const ia = espInner(a);
+  const ib = espInner(b);
+  if (ia && !ib) return [ia, b];
+  if (ib && !ia) return [a, ib];
+  return [a, b];
+}
+
+export function samePacket(a0: Frame, b0: Frame): boolean {
+  const [a, b] = unwrapTunnel(a0, b0);
   const x = a.payload;
   const y = b.payload;
   if (x.kind === 'ARP' && y.kind === 'ARP') return x.op === y.op && x.senderIp === y.senderIp && x.targetIp === y.targetIp && x.senderMac === y.senderMac;

@@ -89,11 +89,57 @@ export const RIP_MAC = '01:00:5E:00:00:09';
 export const RIP_PORT = 520;
 export const RIP_INFINITY = 16;
 
+// ---------- VPN: IKEv2 und IPsec ESP (Tunnelmodus) ----------
+
+/** IKEv2-Port (UDP 500) */
+export const IKE_PORT = 500;
+/** Fehlermeldungen (Notify) im IKE_AUTH */
+export type IkeNotify = 'AUTHENTICATION_FAILED' | 'TS_UNACCEPTABLE';
+
+/**
+ * IKEv2 (RFC 7296), Schlüsselaustausch für den IPsec-Tunnel in 4 Nachrichten:
+ * IKE_SA_INIT (Verfahren, Diffie-Hellman, Nonces) und IKE_AUTH (verschlüsselt: Identität, AUTH, Netze, Child SA).
+ */
+export interface IkeMessage {
+  kind: 'IKE';
+  exchange: 'IKE_SA_INIT' | 'IKE_AUTH';
+  response: boolean;
+  /** SPIs der IKE SA (je 8 Byte, hex) */
+  spiI: string;
+  spiR: string;
+  msgId: number;
+  /** IKE_SA_INIT: Verfahren (Verschlüsselung / PRF / DH-Gruppe) */
+  proposal?: string;
+  /** IKE_SA_INIT: öffentlicher Diffie-Hellman-Wert (hex, 256 Byte bei Gruppe 14) */
+  ke?: string;
+  /** IKE_SA_INIT: Zufallszahl (Nonce, hex) */
+  nonce?: string;
+  /** IKE_AUTH: Identität (WAN-Adresse) */
+  id?: string;
+  /** IKE_AUTH: Authentifizierung über den gemeinsamen Schlüssel (PSK) */
+  auth?: string;
+  /** IKE_AUTH: Traffic Selectors – welche Netze durch den Tunnel dürfen */
+  tsLocal?: string;
+  tsRemote?: string;
+  /** IKE_AUTH: SPI der Child SA (ESP) des Absenders */
+  childSpi?: string;
+  /** IKE_AUTH-Antwort: Fehler */
+  notify?: IkeNotify;
+}
+
+/** ESP im Tunnelmodus: das ganze innere IP-Paket ist verschlüsselt (hier nur markiert) */
+export interface EspPacket {
+  kind: 'ESP';
+  spi: string;
+  seq: number;
+  inner: Ipv4Packet;
+}
+
 export interface UdpDatagram {
   kind: 'UDP';
   srcPort: number;
   dstPort: number;
-  payload: DhcpMessage | DnsMessage | Dhcp6Message | RipMessage;
+  payload: DhcpMessage | DnsMessage | Dhcp6Message | RipMessage | IkeMessage;
 }
 
 export type TcpFlag = 'SYN' | 'ACK' | 'PSH' | 'FIN' | 'RST';
@@ -122,7 +168,7 @@ export interface Ipv4Packet {
   src: string;
   dst: string;
   ttl: number;
-  payload: IcmpMessage | UdpDatagram | TcpSegment;
+  payload: IcmpMessage | UdpDatagram | TcpSegment | EspPacket;
 }
 
 // ---------- IPv6 ----------
@@ -183,14 +229,17 @@ export interface Frame {
   payload: ArpPacket | Ipv4Packet | BpduPacket | Ipv6Packet;
 }
 
-export type Proto = 'ARP' | 'STP' | 'ICMP' | 'DHCP' | 'DNS' | 'TCP' | 'HTTP' | 'RIP' | 'ICMPv6' | 'NDP' | 'DHCPv6';
-export const PROTOS: Proto[] = ['ARP', 'STP', 'ICMP', 'DHCP', 'DNS', 'TCP', 'HTTP', 'RIP', 'ICMPv6', 'NDP', 'DHCPv6'];
+/** VPN = IKEv2 (Schlüsselaustausch) und ESP (Tunnel) zusammen – ein Filterknopf */
+export type Proto = 'ARP' | 'STP' | 'ICMP' | 'DHCP' | 'DNS' | 'TCP' | 'HTTP' | 'RIP' | 'ICMPv6' | 'NDP' | 'DHCPv6' | 'VPN';
+export const PROTOS: Proto[] = ['ARP', 'STP', 'ICMP', 'DHCP', 'DNS', 'TCP', 'HTTP', 'RIP', 'ICMPv6', 'NDP', 'DHCPv6', 'VPN'];
 /** Protokolle mit Filterknopf – STP-BPDUs werden nie animiert oder gelistet (laufen im Hintergrund) */
 export const FILTER_PROTOS: Proto[] = PROTOS.filter((p) => p !== 'STP');
 /** Protokolle, die nur bei eingeschaltetem IPv6 vorkommen (Filter nur dann anzeigen) */
 export const IPV6_PROTOS: Proto[] = ['ICMPv6', 'NDP', 'DHCPv6'];
 /** Filterknopf nur zeigen, wenn mindestens ein Router RIP spricht */
 export const RIP_PROTOS: Proto[] = ['RIP'];
+/** Filterknopf nur zeigen, wenn mindestens ein Router einen VPN-Tunnel hat */
+export const VPN_PROTOS: Proto[] = ['VPN'];
 
 export const PROTO_COLORS: Record<Proto, string> = {
   DHCPv6: '#c2410c',
@@ -204,6 +253,7 @@ export const PROTO_COLORS: Record<Proto, string> = {
   TCP: '#6c757d',
   HTTP: '#198754',
   RIP: '#5c940d',
+  VPN: '#0b7285',
 };
 
 /** Kurzform einer Bridge-ID "32768.00:1A:…" → "32768/00:1A:…" */
@@ -230,6 +280,7 @@ export function isReply(f: Frame): boolean {
   const l4 = p.payload;
   if (l4.kind === 'ICMPv6') return l4.type === 'echo-reply' || l4.type === 'na' || l4.type === 'ra';
   if (l4.kind === 'ICMP') return l4.type !== 'echo-request';
+  if (l4.kind === 'ESP') return false;
   if (l4.kind === 'UDP') {
     const m = l4.payload;
     if (m.kind === 'DHCP') return m.op === 'OFFER' || m.op === 'ACK';
@@ -248,7 +299,8 @@ export function protoOf(f: Frame): Proto {
   const l4 = p.payload;
   if (l4.kind === 'ICMPv6') return isNdp(l4) ? 'NDP' : 'ICMPv6';
   if (l4.kind === 'ICMP') return 'ICMP';
-  if (l4.kind === 'UDP') return l4.payload.kind;
+  if (l4.kind === 'ESP') return 'VPN';
+  if (l4.kind === 'UDP') return l4.payload.kind === 'IKE' ? 'VPN' : l4.payload.kind;
   return l4.http ? 'HTTP' : 'TCP';
 }
 
@@ -282,6 +334,11 @@ function summarizeIcmp6(p: Ipv6Packet, m: Icmp6Message): string {
   }
 }
 
+function summarizeIke(m: IkeMessage): string {
+  const dir = m.response ? t('pkt.ikeResponse') : t('pkt.ikeRequest');
+  return `IKEv2 ${m.exchange} ${dir}${m.notify ? ` – ${m.notify}` : ''}`;
+}
+
 function summarizePayload(f: Frame): string {
   const p = f.payload;
   if (p.kind === 'BPDU') return t('pkt.bpdu', { root: shortBridge(p.root), cost: p.cost, bridge: shortBridge(p.bridge), port: p.portName });
@@ -294,8 +351,10 @@ function summarizePayload(f: Frame): string {
   const l4 = p.payload;
   if (l4.kind === 'ICMPv6') return summarizeIcmp6(p as Ipv6Packet, l4);
   if (l4.kind === 'ICMP') return `ICMP ${ICMP_LABEL[l4.type]} ${p.src} → ${p.dst}`;
+  if (l4.kind === 'ESP') return t('pkt.esp', { src: p.src, dst: p.dst, spi: l4.spi, inner: summarizePayload({ ...f, payload: l4.inner }) });
   if (l4.kind === 'UDP') {
     const m = l4.payload;
+    if (m.kind === 'IKE') return summarizeIke(m);
     if (m.kind === 'DHCP') return `DHCP ${m.op}${m.yourIp ? ' ' + m.yourIp : ''}${m.relayIp ? t('pkt.viaRelay', { relay: m.relayIp }) : ''}`;
     if (m.kind === 'DHCPv6') return `DHCPv6 ${m.op}${m.address ? ' ' + m.address : ''}${m.dns && !m.address && m.op === 'REPLY' ? ` (DNS ${m.dns})` : ''}`;
     if (m.kind === 'RIP') return t('pkt.rip', { n: m.routes.length, routes: m.routes.map((r) => `${r.network}/${maskBits(r.mask)} (${r.metric})`).join(', ') });
@@ -353,6 +412,11 @@ export function layers(f: Frame): Layer[] {
     return out;
   }
   const l4 = p.payload;
+  if (l4.kind === 'ESP') {
+    out.push({ title: t('pkt.l3v4'), fields: [[t('pkt.srcIp'), p.src], [t('pkt.dstIp'), p.dst], [t('pkt.protocol'), 'ESP (50)']] });
+    out.push({ title: 'ESP', fields: [['SPI', l4.spi], [t('pkt.seq'), String(l4.seq)]] });
+    return out;
+  }
   const protoName =
     l4.kind === 'ICMP' ? 'ICMP (1)' : l4.kind === 'ICMPv6' ? 'ICMPv6 (58)' : l4.kind === 'TCP' ? 'TCP (6)' : 'UDP (17)';
   if (p.kind === 'IPv6') {
@@ -432,6 +496,8 @@ export function layers(f: Frame): Layer[] {
         ...m.routes.map((r): [string, string] => [`${r.network}/${maskBits(r.mask)}`, t('pkt.ripMetric', { n: r.metric })]),
       ];
       out.push({ title: t('pkt.l7rip'), fields });
+    } else if (m.kind === 'IKE') {
+      out.push({ title: 'IKEv2', fields: [['Exchange', m.exchange], [t('pkt.kind'), m.response ? t('pkt.reply') : t('pkt.query')]] });
     } else {
       const fields: [string, string][] = [
         [t('pkt.kind'), m.response ? t('pkt.reply') : t('pkt.query')],

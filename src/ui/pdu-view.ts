@@ -2,14 +2,15 @@
 import type { App } from './app';
 import { h, makeResizable } from './dom';
 import type { Endpoint } from '../sim/engine';
-import type { Frame, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
+import type { EspPacket, Frame, IkeMessage, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
 import { isNdp, shortBridge, summarize } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
-import { encapsulation, hopChanges, inbound, isResponse, layerLabel, relabel, type LayerModel, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
+import { encapsulation, hopChanges, inbound, unwrapTunnel, isResponse, layerLabel, relabel, type LayerModel, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
 import { L3Device } from '../sim/l3';
 import { DEVICE_LABELS } from '../model/topology';
 import { t } from '../i18n';
-import { appText, dhcpLength, ethernetData, l4Length } from './pdu-length';
+import { appText, dhcpLength, espLength, ethernetData, ikeLength, l4Length } from './pdu-length';
+import { prfHex } from '../sim/vpn';
 
 interface Cell {
   label: string;
@@ -19,6 +20,8 @@ interface Cell {
 
 interface Header {
   title: string;
+  /** Teil des verschlüsselten Inhalts (ESP) – wird nur auf Wunsch entschlüsselt gezeigt */
+  decrypted?: boolean;
   /** Breite einer Zeile in Bit (32 bei IP-Headern) */
   width: number;
   rows: Cell[][];
@@ -88,7 +91,7 @@ function headers(f: Frame): Header[] {
   }
   const l4 = p.payload;
   const protoNum =
-    l4.kind === 'ICMP' ? '0x01 (ICMP)' : l4.kind === 'ICMPv6' ? '58 (ICMPv6)' : l4.kind === 'TCP' ? '6 (TCP)' : '17 (UDP)';
+    l4.kind === 'ICMP' ? '0x01 (ICMP)' : l4.kind === 'ICMPv6' ? '58 (ICMPv6)' : l4.kind === 'TCP' ? '6 (TCP)' : l4.kind === 'ESP' ? '50 (ESP)' : '17 (UDP)';
   if (p.kind === 'IPv6') {
     out.push({
       title: 'IPv6',
@@ -147,10 +150,14 @@ function headers(f: Frame): Header[] {
         ? t('pdu.errorForIcmp', { dst: l4.original.dst, id: l4.original.id, seq: l4.original.seq })
         : t('pdu.testDataIcmp'),
     });
+  } else if (l4.kind === 'ESP') {
+    out.push(...espHeaders(l4, f));
   } else if (l4.kind === 'UDP') {
     out.push(udpHeader(l4, p, f));
     const m = l4.payload;
-    if (m.kind === 'DHCP') {
+    if (m.kind === 'IKE') {
+      out.push(ikeHeader(m));
+    } else if (m.kind === 'DHCP') {
       const server = m.op === 'OFFER' || m.op === 'ACK';
       out.push({
         title: 'DHCP',
@@ -227,6 +234,75 @@ function headers(f: Frame): Header[] {
     if (text) out.push({ title: 'HTTP', width: 0, rows: [], content: text.replace(/\r\n/g, '\n') });
   }
   return out;
+}
+
+const isEsp = (f: Frame) => f.payload.kind === 'IPv4' && f.payload.payload.kind === 'ESP';
+
+/** Lange Hex-Werte kürzen: 3F9A21C0…8812C21E */
+const shortHex = (s: string) => (s.length > 20 ? `${s.slice(0, 8)}…${s.slice(-8)}` : s);
+
+/** ESP im Tunnelmodus: Kopf, verschlüsseltes inneres Paket (auf Wunsch entschlüsselt), Trailer und ICV */
+function espHeaders(esp: EspPacket, f: Frame): Header[] {
+  const len = espLength(esp, f);
+  const iv = prfHex(8, 'iv', esp.spi, String(esp.seq));
+  const inner = headers({ ...f, payload: esp.inner })
+    .slice(1) // ohne Ethernet
+    .map((hd): Header => ({ ...hd, title: `🔓 ${hd.title}`, decrypted: true }));
+  return [
+    {
+      title: t('pdu.espTitle'),
+      width: 32,
+      rows: [[c('SPI', `0x${esp.spi}`, 32)], [c(t('pdu.seqNo'), esp.seq, 32)], [c('IV (8 Byte)', iv, 32)]],
+      content: t('pdu.espContent', { n: len.inner }),
+    },
+    ...inner,
+    {
+      title: t('pdu.espTrailer'),
+      width: 32,
+      rows: [
+        [c('Padding', t('pdu.bytes', { n: len.padding }), 16), c('Pad Length', len.padding, 8), c('Next Header', '4 (IPv4)', 8)],
+        [c('ICV (16 Byte)', shortHex(prfHex(16, 'icv', esp.spi, String(esp.seq))), 32)],
+      ],
+    },
+  ];
+}
+
+/** IKEv2-Kopf und Payloads */
+function ikeHeader(m: IkeMessage): Header {
+  const init = m.exchange === 'IKE_SA_INIT';
+  const lines = init
+    ? [
+        t('pdu.ikePayloads'),
+        `  SA: ${m.proposal ?? ''}`,
+        t('pdu.ikeKe', { ke: shortHex(m.ke ?? '') }),
+        `  Nonce: ${shortHex(m.nonce ?? '')} (32 Byte)`,
+        '  N(NAT_DETECTION_SOURCE_IP), N(NAT_DETECTION_DESTINATION_IP)',
+        '',
+        t('pdu.dhExplain'),
+      ]
+    : [
+        t('pdu.ikeSk'),
+        ...(m.notify
+          ? [`  N(${m.notify})`]
+          : [
+              `  ${m.response ? 'IDr' : 'IDi'}: ${m.id ?? ''} (IPv4)`,
+              `  AUTH (Pre-Shared Key): ${shortHex(m.auth ?? '')}`,
+              t('pdu.ikeChild', { spi: m.childSpi ?? '' }),
+              `  TSi: ${m.response ? m.tsRemote : m.tsLocal} · TSr: ${m.response ? m.tsLocal : m.tsRemote}`,
+            ]),
+      ];
+  return {
+    title: 'IKEv2',
+    width: 32,
+    rows: [
+      [c('Initiator SPI (8 Byte)', m.spiI, 32)],
+      [c('Responder SPI (8 Byte)', m.spiR, 32)],
+      [c('Next Payload', init ? '33 (SA)' : '46 (SK)', 8), c('Version', '2.0', 8), c('Exchange Type', `${init ? 34 : 35} (${m.exchange})`, 8), c('Flags', m.response ? 'Response' : 'Initiator', 8)],
+      [c('Message ID', m.msgId, 32)],
+      [c(t('pdu.length'), ikeLength(m), 32)],
+    ],
+    content: lines.join('\n'),
+  };
 }
 
 function udpHeader(u: UdpDatagram, p: IpPacket, f: Frame): Header {
@@ -493,7 +569,9 @@ export class PduWindow {
     const first = Math.min(...cands.map((c) => c.sentAt));
     const now = cands.filter((c) => c.sentAt === first);
     const cfg = this.app.topo.devices.find((d) => d.id === device);
-    const role: SenderRole = reply ? 'origin' : cfg?.type === 'switch' || cfg?.type === 'ap' ? 'switch' : cfg?.type === 'hub' ? 'hub' : 'router';
+    // Ein VPN-Router packt das Paket in ESP: er erzeugt ein neues (äußeres) Paket
+    const tunneled = isEsp(now[0].frame) && !isEsp(inFrame);
+    const role: SenderRole = reply || tunneled ? 'origin' : cfg?.type === 'switch' || cfg?.type === 'ap' ? 'switch' : cfg?.type === 'hub' ? 'hub' : 'router';
     return {
       reply,
       frame: now[0].frame,
@@ -526,7 +604,8 @@ export class PduWindow {
       role,
       ports: info.link ? [this.portName(device, info.link.from.port)] : [],
     };
-    if (role !== 'origin' && prev?.frame && prev.link) {
+    // Auch ein ESP-Paket des VPN-Routers hat einen Vorgänger: das LAN-Paket, das er eingepackt hat
+    if ((role !== 'origin' || (prev && isEsp(info.frame))) && prev?.frame && prev.link) {
       return { kind: 'through', device, in: this.inPart(prev.frame, prev.link), out };
     }
     // Antwort auf ein empfangenes Paket? Dann In (die Anfrage) + Out (diese Antwort)
@@ -546,6 +625,7 @@ export class PduWindow {
     const cfg = this.app.topo.devices.find((d) => d.id === id);
     if (cfg?.type === 'switch' || cfg?.type === 'ap') return 'switch';
     if (cfg?.type === 'hub') return 'hub';
+    if (isEsp(info.frame) && cfg?.type === 'router') return 'origin'; // neues äußeres Paket (Tunnel)
     if (prev) return 'router';
     // Paket wartet am Router (ARP) oder Vorgänger nicht mehr im Protokoll: fremde Quell-IP = weitergeleitet
     const p = info.frame.payload;
@@ -606,9 +686,8 @@ export class PduWindow {
   }
 
   private renderHeaders(f: Frame): HTMLElement[] {
-    return [
-      h('p', { class: 'muted' }, summarize(f)),
-      ...headers(f).map((hd) =>
+    const all = headers(f);
+    const section = (hd: Header) =>
         h(
           'section',
           { class: 'pdu-header' },
@@ -634,10 +713,23 @@ export class PduWindow {
               )
             : null,
           hd.content ? h('pre', { class: 'pdu-content' }, hd.content) : null,
-        ),
-      ),
-      h('p', { class: 'muted' }, t('pdu.simplified')),
-    ];
+        );
+    // Verschlüsselter Inhalt (ESP): nur auf Wunsch entschlüsselt zeigen – ein Lauscher sähe ihn nicht
+    const out: HTMLElement[] = [h('p', { class: 'muted' }, summarize(f))];
+    let secret: HTMLElement | null = null;
+    for (const hd of all) {
+      if (hd.decrypted) {
+        if (!secret) {
+          secret = h('details', { class: 'pdu-secret' }, h('summary', {}, t('pdu.showDecrypted')));
+          out.push(secret);
+        }
+        secret.append(section(hd));
+      } else {
+        out.push(section(hd));
+      }
+    }
+    out.push(h('p', { class: 'muted' }, t('pdu.simplified')));
+    return out;
   }
 
   /** Steuerung: von Hand durchschalten */
@@ -850,7 +942,11 @@ export class PduWindow {
         {},
         isReply
           ? t('pdu.answers1', { who, stop: p.stop })
-          : t('pdu.forwards', { who, stop: p.stop }),
+          : f.out && isEsp(f.out.frame) && !isEsp(p.frame)
+            ? t('pdu.vpnEncrypts', { who })
+            : isEsp(p.frame) && f.out && !isEsp(f.out.frame)
+              ? t('pdu.vpnDecrypts', { who })
+              : t('pdu.forwards', { who, stop: p.stop }),
       ),
       this.controls(total),
     );
@@ -892,10 +988,11 @@ export class PduWindow {
 
   // ---------- Vergleich mit dem vorigen Hop ----------
 
-  private renderHop(info: PduInfo, prev: LogEntry | null): HTMLElement[] {
+  private renderHop(info: PduInfo, prev: LogEntry | null): (HTMLElement | null)[] {
     if (!prev?.frame || !prev.link || !info.link) return [];
     const sender = this.app.topo.devices.find((d) => d.id === info.link?.from.device);
-    const changes = hopChanges(prev.frame, info.frame, sender?.type ?? '');
+    const [prevF, thisF] = unwrapTunnel(prev.frame, info.frame);
+    const changes = hopChanges(prevF, thisF, sender?.type ?? '');
     const any = changes.some((c) => c.changed);
     const before = `${this.deviceName(prev.link.from.device)} → ${this.deviceName(prev.link.to.device)}`;
     const now = `${this.deviceName(info.link.from.device)} → ${this.deviceName(info.link.to.device)}`;
@@ -907,8 +1004,18 @@ export class PduWindow {
           ? t('pdu.switchVlan')
           : t('pdu.switchSame')
         : t('pdu.routerSummary');
+    // VPN: Das verglichene innere Paket steckt jetzt verschlüsselt in einem neuen äußeren (oder wurde ausgepackt)
+    const outer = (f: Frame) => (f.payload.kind === 'IPv4' && f.payload.payload.kind === 'ESP' ? f.payload : null);
+    const wrapped = outer(info.frame);
+    const unwrapped = outer(prev.frame);
+    const vpn = wrapped && !unwrapped
+      ? t('pdu.vpnWrapped', { src: wrapped.src, dst: wrapped.dst })
+      : unwrapped && !wrapped
+        ? t('pdu.vpnUnwrapped', { src: unwrapped.src, dst: unwrapped.dst })
+        : '';
     return [
       h('p', {}, t('pdu.compare', { name: sender?.name ?? t('pdu.middleDevice') })),
+      vpn ? h('p', { class: 'hint' }, `🔒 ${vpn}`) : null,
       h(
         'table',
         { class: 'tbl hop-diff' },

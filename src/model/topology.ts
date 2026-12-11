@@ -108,6 +108,26 @@ export interface PortForward {
   insidePort: number;
 }
 
+/**
+ * IPsec-VPN Site-to-Site (IKEv2, PSK, Tunnelmodus): Pakete aus localNet nach remoteNet gehen verschlüsselt
+ * über die WAN-Adressen zur Gegenstelle. Cisco: crypto ikev2 profile … / crypto map … match address …
+ */
+export interface VpnConfig {
+  enabled: boolean;
+  /** WAN-Adresse der Gegenstelle */
+  peer: string;
+  /** Eigenes Netz, z. B. 192.168.1.0/24 */
+  localNet: string;
+  /** Netz hinter der Gegenstelle, z. B. 192.168.2.0/24 */
+  remoteNet: string;
+  /** Gemeinsamer Schlüssel (Pre-Shared Key) */
+  psk: string;
+}
+
+export function defaultVpn(): VpnConfig {
+  return { enabled: false, peer: '', localNet: '', remoteNet: '', psk: '' };
+}
+
 export interface RouteConfig {
   network: string;
   mask: string;
@@ -144,6 +164,8 @@ export interface DeviceConfig {
   nat?: boolean;
   /** Router mit NAT: Portweiterleitungen (Destination NAT) von der WAN-Adresse zu inneren Servern */
   portForwards?: PortForward[];
+  /** Router: VPN-Tunnel (IPsec Site-to-Site mit IKEv2) zur Gegenstelle */
+  vpn?: VpnConfig;
   dhcpPool?: DhcpPoolConfig;
   /** Switch: Spanning Tree aktiv (Standard: an) */
   stp?: boolean;

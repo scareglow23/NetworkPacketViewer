@@ -1,13 +1,14 @@
 // Router: Weiterleitung zwischen Netzen, statische Routen, Default-Route, NAT (PAT) und Portweiterleitung am WAN-Port, DHCP-Server.
 import { L3Device, type EchoResult } from '../l3';
 import type { StatusTable } from '../device';
-import { RIP_INFINITY, RIP_IP, RIP_MAC, RIP_PORT, type DhcpMessage, type IcmpType, type IpPacket, type Ipv4Packet, type Ipv6Packet, type RipEntry, type RipMessage, type TcpSegment, type UdpDatagram } from '../../net/packets';
+import { RIP_INFINITY, RIP_IP, RIP_MAC, RIP_PORT, type DhcpMessage, type IcmpType, type IpPacket, type Ipv4Packet, type Ipv6Packet, type RipEntry, type RipMessage, type TcpSegment, type UdpDatagram, type EspPacket, IKE_PORT } from '../../net/packets';
 import { defaultRouteOf, type PortForward, type Route6Config, type RouteConfig } from '../../model/topology';
 import { ALL_NODES, eq6, isLinkLocal, isValidIp6, network6, norm6, sameNet6 } from '../../net/ipv6';
-import { BROADCAST_IP, isPrivateIp, isValidIp, isValidMask, networkAddress, prefixLength, sameSubnet } from '../../net/addr';
+import { BROADCAST_IP, isPrivateIp, isValidIp, isValidMask, networkAddress, prefixLength, prefixToMask, sameSubnet } from '../../net/addr';
 import { DhcpServer, Dhcp6Server, serveDhcp, serveDhcp6 } from '../services';
 import { decide, describeRule, flowKey, type FirewallDecision } from '../firewall';
-import { t } from '../../i18n';
+import { DH_GROUP, IpsecTunnel, normNet, PROPOSAL, vpnConfigured } from '../vpn';
+import { t, tDyn } from '../../i18n';
 
 type Print = (line: string) => void;
 /** Wie viele Hops traceroute höchstens verfolgt */
@@ -56,9 +57,25 @@ export class RouterDevice extends L3Device {
   /** Firewall: erlaubte Verbindungen (Hinrichtung) und Trefferzähler je Regel */
   private fwFlows = new Set<string>();
   readonly fwHits = new Map<number, number>();
+  /** IPsec-Tunnel (Site-to-Site) – Zustand des IKEv2-Aufbaus und der ESP-Verbindung */
+  readonly tunnel = new IpsecTunnel(
+    {
+      wanIp: () => this.cfg.ports[WAN]?.ip ?? '',
+      vpn: () => this.cfg.vpn,
+      sendIp: (pkt) => this.sendIp(pkt),
+      deliverInner: (pkt) => this.forward(pkt, WAN),
+      note: (text) => this.note(text),
+      drop: (reason) => this.drop(reason),
+      setTimer: (delay, fn) => this.engine.setTimer(delay, fn),
+      clearTimer: (id) => this.engine.clearTimer(id),
+    },
+    this.cfg.id,
+  );
+  private vpnSig = '';
 
   reset(): void {
     this.ripFlush();
+    this.tunnel.reset();
     this.fwFlows.clear();
     this.fwHits.clear();
     super.reset();
@@ -324,6 +341,9 @@ export class RouterDevice extends L3Device {
       this.deliver(pkt, port);
       return;
     }
+    // VPN: IKE (UDP 500) und ESP an die eigene WAN-Adresse übernimmt der Tunnel – an NAT und Firewall vorbei
+    // (wie „sysopt connection permit-vpn“ bei Cisco: Tunnelverkehr gilt als erlaubt)
+    if (this.vpnFor(pkt)) return;
     // NAT zuerst (Rückweg → innere Adresse), dann Firewall: Regeln sehen die echten Ziel-Adressen im LAN
     const natted = this.natEnabled && port === WAN && pkt.dst === this.cfg.ports[WAN].ip && this.natInbound(pkt);
     const fw = this.firewallDecision(pkt, port);
@@ -339,6 +359,36 @@ export class RouterDevice extends L3Device {
       return;
     }
     super.handleIp(pkt, port);
+  }
+
+  /** VPN-Paket (IKE oder ESP) an die eigene WAN-Adresse an den Tunnel geben */
+  private vpnFor(pkt: Ipv4Packet): boolean {
+    if (!vpnConfigured(this.cfg.vpn) || pkt.dst !== this.cfg.ports[WAN]?.ip) return false;
+    const pl = pkt.payload;
+    if (pl.kind === 'ESP') {
+      this.tunnel.receiveEsp(pkt, pl);
+      return true;
+    }
+    if (pl.kind === 'UDP' && pl.dstPort === IKE_PORT && pl.payload.kind === 'IKE') {
+      this.tunnel.receiveIke(pkt, pl.payload);
+      return true;
+    }
+    return false;
+  }
+
+  protected onEsp(_pkt: Ipv4Packet, esp: EspPacket): void {
+    this.drop(t('sim.vpn.noTunnel', { spi: esp.spi }));
+  }
+
+  /** Neue VPN-Einstellungen: Tunnel neu aufbauen lassen */
+  configUpdated(): void {
+    const v = this.cfg.vpn;
+    const sig = v ? JSON.stringify(v) + (this.cfg.ports[WAN]?.ip ?? '') : '';
+    if (sig !== this.vpnSig) {
+      this.vpnSig = sig;
+      this.tunnel.reset();
+    }
+    super.configUpdated();
   }
 
   /** Firewall-Entscheidung für ein eingehendes IPv4-Paket (null = Firewall aus) – ohne Nebenwirkungen */
@@ -369,6 +419,11 @@ export class RouterDevice extends L3Device {
       this.noRoute(pkt.dst);
       this.drop(t('sim.router.noRoute', { dst: pkt.dst }));
       this.icmpError(pkt, inPort, 'unreachable');
+      return;
+    }
+    // VPN: Pakete vom eigenen ins entfernte Netz gehen verschlüsselt durch den Tunnel (ohne NAT)
+    if (r.port === WAN && inPort !== WAN && this.tunnel.matches(pkt)) {
+      this.tunnel.send(pkt);
       return;
     }
     // Stateful: weitergeleitete Verbindung merken (vor NAT – mit den inneren Adressen)
@@ -544,6 +599,41 @@ export class RouterDevice extends L3Device {
       for (const [ip, e] of this.arp) lines.push(row(ip, '0', e.mac, ports[e.port]?.name ?? '?'));
       return lines;
     }
+    if (/^cry(p(to?)?)? ikev2 sa$/.test(w)) {
+      const tu = this.tunnel;
+      if (!this.cfg.vpn?.enabled) return ['% No IKEv2 profile configured.'];
+      if (!tu.spiI) return ['IKEv2 SAs: none'];
+      const st = tu.state === 'up' ? 'READY' : tu.state === 'failed' ? 'DELETE' : 'IN-NEG';
+      return [
+        ' IPv4 Crypto IKEv2  SA',
+        '',
+        'Tunnel-id Local                 Remote                fvrf/ivrf            Status',
+        `1         ${`${ports[WAN]?.ip}/500`.padEnd(22)}${`${this.cfg.vpn.peer}/500`.padEnd(22)}none/none            ${st}`,
+        `      Encr: AES-GCM, keysize: 256, PRF: SHA256, Hash: None, DH Grp:${DH_GROUP}, Auth sign: PSK, Auth verify: PSK`,
+        `      SPI ${tu.spiI}/${tu.spiR}, Role: ${tu.role === 'initiator' ? 'Initiator' : 'Responder'}`,
+      ];
+    }
+    if (/^cry(p(to?)?)? ipsec sa$/.test(w)) {
+      const tu = this.tunnel;
+      const v = this.cfg.vpn;
+      if (!v?.enabled) return ['% No IPsec SAs configured.'];
+      // Cisco-Schreibweise: (Netz/Maske/Protokoll/Port)
+      const ident = (net: string) => {
+        const [ip, len] = normNet(net).split('/');
+        return ip ? `${ip}/${prefixToMask(Number(len))}/0/0` : '?';
+      };
+      return [
+        'interface: WAN',
+        `   local  ident (addr/mask/prot/port): (${ident(v.localNet)})`,
+        `   remote ident (addr/mask/prot/port): (${ident(v.remoteNet)})`,
+        `   current_peer ${v.peer} port 500`,
+        `    #pkts encaps: ${tu.packetsOut}, #pkts encrypt: ${tu.packetsOut}`,
+        `    #pkts decaps: ${tu.packetsIn}, #pkts decrypt: ${tu.packetsIn}`,
+        '',
+        `     inbound esp sas:  spi: 0x${tu.childIn || '0'}  ${tu.state === 'up' ? 'Status: ACTIVE' : ''}`,
+        `     outbound esp sas: spi: 0x${tu.childOut || '0'}  ${tu.state === 'up' ? 'Status: ACTIVE' : ''}`,
+      ];
+    }
     if (/^ip nat tr(a(n(s(l(a(t(i(o(ns?)?)?)?)?)?)?)?)?)?$/.test(w)) {
       if (!this.cfg.nat) return ['% NAT is not configured on this router.'];
       const wan = ports[WAN]?.ip || '?';
@@ -569,6 +659,7 @@ export class RouterDevice extends L3Device {
     const pl = pkt.payload;
     let proto: string;
     let insidePort: number;
+    if (pl.kind === 'ESP') return; // ESP hat keine Ports (VPN-Pakete gehen ohnehin unübersetzt hinaus)
     if (pl.kind === 'ICMP') {
       if (pl.type !== 'echo-request') return;
       proto = 'ICMP';
@@ -605,6 +696,7 @@ export class RouterDevice extends L3Device {
   private natInbound(pkt: Ipv4Packet, count = true): boolean {
     const pl = pkt.payload;
     let key: string;
+    if (pl.kind === 'ESP') return false;
     if (pl.kind === 'ICMP') {
       if (pl.type === 'echo-reply') key = `ICMP:${pl.id}`;
       else if (pl.original) key = `ICMP:${pl.original.id}`;
@@ -638,7 +730,7 @@ export class RouterDevice extends L3Device {
   /** Portweiterleitung, hinter der der Absender (Server:Port) steht – für dessen Antworten */
   private forwardFrom(pkt: Ipv4Packet): PortForward | undefined {
     const pl = pkt.payload;
-    if (pl.kind === 'ICMP') return undefined;
+    if (pl.kind === 'ICMP' || pl.kind === 'ESP') return undefined;
     return this.forwards().find((f) => f.proto.toUpperCase() === pl.kind && f.insideIp === pkt.src && f.insidePort === pl.srcPort);
   }
 
@@ -767,6 +859,27 @@ export class RouterDevice extends L3Device {
     ];
   }
 
+  /** VPN-Tunnel: Zustand, IKE SA, gemeinsamer Schlüssel, Child SA (ESP) */
+  private vpnStatus(): StatusTable {
+    const v = this.cfg.vpn!;
+    const tu = this.tunnel;
+    const state = tDyn(`sim.vpn.state.${tu.state}`) + (tu.error ? ` – ${tu.error}` : '');
+    const dash = (x: string) => x || '–';
+    const rows: string[][] = [
+      [t('sim.vpn.colState'), state],
+      [t('sim.vpn.colPeer'), dash(v.peer)],
+      [t('sim.vpn.colNets'), `${dash(normNet(v.localNet))} ↔ ${dash(normNet(v.remoteNet))}`],
+      [t('sim.vpn.colRole'), tu.role ? tDyn(`sim.vpn.role.${tu.role}`) : '–'],
+      ['IKE SA (SPI i / r)', tu.spiI ? `${tu.spiI} / ${tu.spiR}` : '–'],
+      [t('sim.vpn.colProposal'), PROPOSAL],
+      [t('sim.vpn.colKey', { group: DH_GROUP }), dash(tu.keyFingerprint)],
+      ['Child SA ESP (SPI ein / aus)', tu.childIn ? `0x${tu.childIn} / 0x${dash(tu.childOut)}` : '–'],
+      [t('sim.vpn.colPackets'), `${tu.packetsOut} / ${tu.packetsIn}`],
+    ];
+    if (!vpnConfigured(v)) rows.unshift([t('sim.vpn.colState'), t('sim.vpn.incomplete')]);
+    return { title: t('sim.vpn.title'), note: t('sim.vpn.note'), head: [t('sim.vpn.colWhat'), t('sim.vpn.colValue')], rows };
+  }
+
   /** Firewall-Regeln mit Trefferzähler */
   private firewallStatus(): StatusTable[] {
     const fw = this.cfg.firewall;
@@ -815,6 +928,7 @@ export class RouterDevice extends L3Device {
       });
     }
     if (this.cfg.nat) tables.push(...this.natStatus());
+    if (this.cfg.vpn?.enabled) tables.push(this.vpnStatus());
     if (this.v6) {
       const rows6: string[][] = [];
       ports.forEach((p, i) => {

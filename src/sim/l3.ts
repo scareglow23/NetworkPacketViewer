@@ -1,7 +1,7 @@
 // Gemeinsame Schicht-3-Logik für alle Geräte mit IP-Adressen (Endgeräte, Server, Router, Internet):
 // ARP, Routing-Entscheidung, Versand, lokale Zustellung, Echo-Antworten.
 import { SimDevice, type StatusTable } from './device';
-import type { ArpPacket, Frame, Icmp6Message, IcmpMessage, IpPacket, Ipv4Packet, Ipv6Packet, TcpSegment, UdpDatagram } from '../net/packets';
+import type { ArpPacket, EspPacket, Frame, Icmp6Message, IcmpMessage, IpPacket, Ipv4Packet, Ipv6Packet, TcpSegment, UdpDatagram } from '../net/packets';
 import {
   ALL_DHCP6_SERVERS,
   ALL_NODES,
@@ -646,9 +646,16 @@ export abstract class L3Device extends SimDevice {
       }
     } else if (pl.kind === 'UDP') {
       this.onUdp(pkt, pl, port);
+    } else if (pl.kind === 'ESP') {
+      this.onEsp(pkt, pl, port);
     } else {
       this.onTcp(pkt, pl, port);
     }
+  }
+
+  /** IPsec ESP: nur Router mit VPN-Tunnel verstehen es */
+  protected onEsp(_pkt: Ipv4Packet, _esp: EspPacket, _port: number): void {
+    this.drop(t('l3.noEsp'));
   }
 
   protected onIcmp(pkt: Ipv4Packet, msg: IcmpMessage, _port: number): void {

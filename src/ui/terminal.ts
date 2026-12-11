@@ -25,6 +25,8 @@ const ROUTER_HELP = [
   '  show ip route                 IP routing table',
   '  show arp                      ARP table',
   '  show ip nat translations      NAT translations',
+  '  show crypto ikev2 sa          VPN: IKEv2 security association',
+  '  show crypto ipsec sa          VPN: IPsec (ESP) counters',
   '  clear                         Clear the screen',
 ];
 
@@ -228,7 +230,7 @@ function routerCommand(
     case 'sh': {
       const out = dev.show(args.join(' '));
       if (out) out.forEach(print);
-      else print('% Incomplete or unknown command. Try: show ip route | show arp | show ip nat translations');
+      else print('% Incomplete or unknown command. Try: show ip route | show arp | show ip nat translations | show crypto ipsec sa');
       break;
     }
     default:

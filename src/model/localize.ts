@@ -4,10 +4,10 @@
 // Gerätenamen bleiben bewusst, wie sie sind.
 import { getLang, inLang, LANGUAGES, type Lang } from '../i18n';
 import { defaultPage, type Topology } from './topology';
-import { dmzNatPage, dmzPage, schoolPage } from './example';
+import { dmzNatPage, dmzPage, schoolPage, vpnPage } from './example';
 
 /** Webseiten, die PacketViewer selbst erzeugt */
-const PAGES: (() => string)[] = [defaultPage, schoolPage, dmzPage, dmzNatPage];
+const PAGES: (() => string)[] = [defaultPage, schoolPage, dmzPage, dmzNatPage, vpnPage];
 
 /** Gibt true zurück, wenn etwas übersetzt wurde. */
 export function localizeDefaults(topo: Topology): boolean {

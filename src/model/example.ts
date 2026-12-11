@@ -386,6 +386,62 @@ export function createDmzNatDemo(): Topology {
   return topo;
 }
 
+/**
+ * VPN Site-to-Site: Zentrale und Filiale sind über das Internet verbunden. Die Router bauen per IKEv2 einen
+ * IPsec-Tunnel auf (sobald Verkehr zwischen den beiden LANs anfällt) und schicken die Pakete verschlüsselt als ESP.
+ * Ins Internet geht es wie gewohnt per NAT.
+ *
+ *            Internet ─ Switch (Provider 203.0.113.0/24)
+ *        WAN .2 /                         \ WAN .3
+ *   [Zentrale] ════ IPsec-Tunnel (ESP) ════ [Filiale]
+ *   192.168.1.0/24                          192.168.2.0/24
+ */
+export const VPN_PSK = 'Schluessel2026';
+
+export function createVpnDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const inet = add('internet', 460, 40);
+  const isp = add('switch', 460, 200);
+  const site = (name: string, x: number, wan: string, peer: string, local: string, remote: string) =>
+    add('router', x, 330, (d) => {
+      d.name = name;
+      Object.assign(d.ports[0], { ip: local.replace('0/24', '1'), mask: '255.255.255.0' });
+      Object.assign(d.ports[2], { ip: wan, mask: '255.255.255.0' });
+      setDefaultRoute(d, '203.0.113.1');
+      d.nat = true;
+      d.vpn = { enabled: true, peer, localNet: local, remoteNet: remote, psk: VPN_PSK };
+    });
+  const hq = site(t('examples.vpnHq'), 180, '203.0.113.2', '203.0.113.3', '192.168.1.0/24', '192.168.2.0/24');
+  const br = site(t('examples.vpnBranch'), 740, '203.0.113.3', '203.0.113.2', '192.168.2.0/24', '192.168.1.0/24');
+  const swA = add('switch', 180, 470);
+  const pcA = host('pc', 60, 610, '192.168.1.10', '192.168.1.1');
+  const srv = host('server', 300, 610, '192.168.1.20', '192.168.1.1');
+  srv.name = t('examples.vpnServer');
+  if (srv.services) srv.services.http.page = vpnPage();
+  const swB = add('switch', 740, 470);
+  const pcB = host('pc', 620, 610, '192.168.2.10', '192.168.2.1');
+  const nbB = host('laptop', 860, 610, '192.168.2.11', '192.168.2.1');
+  for (const d of [pcA, srv, pcB, nbB]) d.dns = '8.8.8.8';
+  link(inet, 0, isp, 0);
+  link(hq, 2, isp, 1);
+  link(br, 2, isp, 2);
+  link(hq, 0, swA, 0);
+  link(pcA, 0, swA, 1);
+  link(srv, 0, swA, 2);
+  link(br, 0, swB, 0);
+  link(pcB, 0, swB, 1);
+  link(nbB, 0, swB, 2);
+  return topo;
+}
+
+export const vpnPage = (): string => `<!doctype html>
+<html>
+<body style="font-family: sans-serif">
+  <h1>${t('examples.vpnServer')}</h1>
+  <p>${t('examples.vpnPage')}</p>
+</body>
+</html>`;
+
 export const dmzNatPage = (): string => `<!doctype html>
 <html>
 <body style="font-family: sans-serif">

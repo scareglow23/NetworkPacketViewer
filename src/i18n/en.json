@@ -138,7 +138,13 @@
     "wlanLink": "Wi-Fi: {a} ↔ {b} (SSID “{ssid}”)",
     "arrivedAt": "Arrived at {device} – click for details",
     "quickIp": "🔢 Free IP from {net}",
-    "quickIpMany": "🔢 Free IPs from {net} ({n} devices)"
+    "quickIpMany": "🔢 Free IPs from {net} ({n} devices)",
+    "tunnel": {
+      "up": "VPN tunnel {a} ↔ {b}: up (IPsec, encrypted)",
+      "building": "VPN tunnel {a} ↔ {b}: being built (IKEv2)",
+      "failed": "VPN tunnel {a} ↔ {b}: failed – see router status",
+      "down": "VPN tunnel {a} ↔ {b}: configured, built with the first packet to the other network"
+    }
   },
   "checker": {
     "notFound": "Device “{ref}” not found",
@@ -361,7 +367,13 @@
     "fwdInsidePort": "Inside port",
     "fwdAdd": "+ Forward",
     "fwdDelete": "Delete forward",
-    "secFwd": "{n} forward(s)"
+    "secFwd": "{n} forward(s)",
+    "vpnInfo": "IKEv2 + IPsec ESP. Packets to the remote network go encrypted to the peer. Configure the mirror image there, same key.",
+    "vpnPeer": "Peer (WAN IP)",
+    "vpnPsk": "Key (pre-shared key)",
+    "vpnPskHint": "same on both sides",
+    "vpnLocal": "Own network",
+    "vpnRemote": "Remote network"
   },
   "examples": {
     "dnsServerName": "School DNS",
@@ -449,7 +461,11 @@
       "h2": "Ping (ICMP) to the server must be blocked.",
       "h3": "Does a rule block too much? Only the network 192.168.2.0/24 should be blocked."
     },
-    "dmzNatPage": "Web server in the DMZ (172.16.0.10), reached via the WAN address 203.0.113.2 by port forwarding."
+    "dmzNatPage": "Web server in the DMZ (172.16.0.10), reached via the WAN address 203.0.113.2 by port forwarding.",
+    "vpnHq": "HQ",
+    "vpnBranch": "Branch",
+    "vpnServer": "Intranet",
+    "vpnPage": "Intranet of the HQ (192.168.1.20). Reachable from the branch only through the VPN tunnel."
   },
   "file": {
     "invalidJson": "The file is not valid JSON.",
@@ -521,7 +537,8 @@
     "colIp6": "IPv6 address",
     "colMac": "MAC address",
     "colIface": "Interface",
-    "storm": "Broadcast storm! More than {max} frames in transit at once – a loop without Spanning Tree? Further frames are dropped."
+    "storm": "Broadcast storm! More than {max} frames in transit at once – a loop without Spanning Tree? Further frames are dropped.",
+    "noEsp": "ESP (IPsec) received, but there is no VPN tunnel here"
   },
   "osi": {
     "layer": {
@@ -633,7 +650,12 @@
       "icmpResult": "ICMP: {summary} → the result is reported to ping/tracert.",
       "apFlood": "Broadcast or unknown destination: the access point forwards the frame to cable and radio.",
       "apBridge": "The access point only translates between radio and cable – layers 3 to 7 stay unchanged.",
-      "dnat": "Destination NAT: destination {from} → {to}, then forward."
+      "dnat": "Destination NAT: destination {from} → {to}, then forward.",
+      "espMine": "IPv4 to my WAN address {dst}, protocol 50 (ESP)",
+      "espDecrypt": "IPsec: SPI 0x{spi} belongs to the tunnel with {peer}, integrity check (ICV) OK → decrypt",
+      "espForward": "Inner packet {src} → {dst} is forwarded into the own network",
+      "ike": "IKEv2 {exchange}: key exchange for the VPN tunnel",
+      "vpnOut": "VPN: destination is in the network behind {peer} → encrypt and send as ESP through the tunnel (no NAT)"
     },
     "field": {
       "srcMac": "Source MAC",
@@ -659,7 +681,11 @@
       "pat": "PAT: port or ID are rewritten so several devices can share one public address.",
       "relay": "DHCP relay: the router sends the DHCP message as unicast to the server or as broadcast back into the client network."
     },
-    "ripRoutes": "update with {n} network(s)"
+    "ripRoutes": "update with {n} network(s)",
+    "espHeader": "ESP header",
+    "espInner": "🔒 inner IP packet (encrypted)",
+    "espTrailer": "ESP trailer",
+    "espNote": "VPN (tunnel mode): the whole inner packet is encrypted and gets a new IP header from the own WAN address to the peer {peer}."
   },
   "pdu": {
     "preamble": "Preamble",
@@ -792,7 +818,21 @@
     "now": "now ({hop})",
     "ripEmpty": "(no entries)",
     "ripEntry": "Network {net}  Mask {mask}  Metric {metric}",
-    "ripZero": "unused"
+    "ripZero": "unused",
+    "espTitle": "ESP (IPsec, tunnel mode)",
+    "espContent": "🔒 Encrypted (AES-GCM): a complete IP packet, {n} bytes. Only SPI and sequence number are visible on the Internet.",
+    "espTrailer": "ESP trailer and ICV (encrypted / integrity check)",
+    "bytes": "{n} bytes",
+    "showDecrypted": "🔓 Show decrypted content (an eavesdropper cannot)",
+    "ikePayloads": "Payloads (not encrypted):",
+    "ikeKe": "  KE: DH group 14, public value {ke} (256 bytes)",
+    "dhExplain": "Diffie-Hellman with small numbers: g = 5, p = 23. A picks a = 6 and sends 5⁶ mod 23 = 8. B picks b = 15 and sends 5¹⁵ mod 23 = 19. A computes 19⁶ mod 23 = 2, B computes 8¹⁵ mod 23 = 2. Same key, never sent. Here with a 2048-bit prime.",
+    "ikeSk": "SK (encrypted with the DH key), content:",
+    "ikeChild": "  SA (child SA, ESP): SPI 0x{spi}, AES-GCM-256",
+    "vpnWrapped": "VPN: the packet was encrypted and packed into a new IP packet {src} → {dst} (ESP). The inner packet is compared.",
+    "vpnUnwrapped": "VPN: the packet arrived encrypted in the ESP packet {src} → {dst} and was unpacked. The inner packet is compared.",
+    "vpnEncrypts": "{who} (VPN): unpacks up to layer 3, encrypts the whole packet and packs it into a new IP packet to the peer.",
+    "vpnDecrypts": "{who} (VPN): unpacks the ESP packet, decrypts the inner packet and forwards it into the own network."
   },
   "pkt": {
     "icmp": {
@@ -885,7 +925,10 @@
     "rip": "RIPv2 update: {routes}",
     "ripCommand": "Command",
     "ripVersion": "Version",
-    "ripMetric": "metric {n} (hops)"
+    "ripMetric": "metric {n} (hops)",
+    "esp": "ESP (IPsec) {src} → {dst} · SPI 0x{spi} · 🔒 {inner}",
+    "ikeRequest": "request",
+    "ikeResponse": "response"
   },
   "sim": {
     "common": {
@@ -1072,6 +1115,49 @@
       "hops": "{n} hops",
       "neighbors": "RIP neighbors",
       "neighbor": "Neighbor"
+    },
+    "vpn": {
+      "noTunnel": "ESP with SPI 0x{spi} received, but no VPN tunnel configured",
+      "encrypt": "VPN: packet {src} → {dst} encrypted and sent as ESP to {peer}",
+      "queueDropped": "VPN: tunnel is not up – {n} waiting packet(s) dropped",
+      "start": "VPN: building tunnel to {peer} (IKEv2, IKE_SA_INIT)",
+      "noAnswer": "No answer from {peer}",
+      "unknownPeer": "IKE/ESP from {peer}: not a VPN peer",
+      "collision": "IKE_SA_INIT started simultaneously – own request takes precedence",
+      "initResponder": "VPN: IKE_SA_INIT answered – shared key computed via Diffie-Hellman",
+      "unexpected": "IKE message does not match the current state",
+      "keyReady": "VPN: shared key computed (fingerprint {key}), IKE_AUTH follows encrypted",
+      "authFailed": "Authentication failed: pre-shared key does not match",
+      "authFailedPeer": "Peer reports AUTHENTICATION_FAILED: pre-shared key does not match",
+      "tsMismatch": "Networks do not match: peer wants {local} ↔ {remote}",
+      "tsRejected": "Peer reports TS_UNACCEPTABLE: the networks do not match",
+      "up": "VPN: tunnel to {peer} is up",
+      "unknownSpi": "ESP with unknown SPI 0x{spi} dropped",
+      "innerMismatch": "ESP: inner packet {src} → {dst} does not belong to the tunnel",
+      "decrypt": "VPN: ESP decrypted, inner packet {src} → {dst} is forwarded",
+      "title": "VPN tunnel (IPsec)",
+      "note": "The tunnel is built with the first packet to the remote network. The key is derived via Diffie-Hellman on both sides, never transmitted.",
+      "colWhat": "Property",
+      "colValue": "Value",
+      "colState": "State",
+      "colPeer": "Peer",
+      "colNets": "Networks",
+      "colRole": "Role",
+      "colProposal": "Algorithms",
+      "colKey": "Key (DH group {group}, fingerprint)",
+      "colPackets": "Packets encrypted / decrypted",
+      "incomplete": "incomplete (set peer and networks)",
+      "state": {
+        "down": "not established",
+        "connecting": "building: IKE_SA_INIT",
+        "authenticating": "building: IKE_AUTH",
+        "up": "🔒 up",
+        "failed": "failed"
+      },
+      "role": {
+        "initiator": "initiator",
+        "responder": "responder"
+      }
     }
   },
   "simPanel": {
@@ -1353,6 +1439,8 @@
     "exDns": "DNS",
     "exDnsTitle": "PC0 asks the school DNS (knows www.schule.lan and forwards everything else to 8.8.8.8), Laptop0 asks 8.8.8.8 directly (cannot find www.schule.lan), PC1 has no DNS server (only IP addresses work). Try it with nslookup or in the browser",
     "exDmzNat": "DMZ with destination NAT",
-    "exDmzNatTitle": "LAN and DMZ private, router with only one public address. Port forward TCP 80 → web server 172.16.0.10. Visitor → http://www.firma.example"
+    "exDmzNatTitle": "LAN and DMZ private, router with only one public address. Port forward TCP 80 → web server 172.16.0.10. Visitor → http://www.firma.example",
+    "exVpn": "VPN (site-to-site)",
+    "exVpnTitle": "HQ and branch over an IPsec tunnel (IKEv2). Branch → http://192.168.1.20 builds the tunnel."
   }
 }

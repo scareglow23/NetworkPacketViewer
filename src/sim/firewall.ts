@@ -42,13 +42,15 @@ export function isValidPortSpec(s: string): boolean {
   return Number.isInteger(n) && n >= 1 && n <= 65535;
 }
 
-function protoOf(pkt: Ipv4Packet): 'icmp' | 'tcp' | 'udp' {
-  return pkt.payload.kind === 'ICMP' ? 'icmp' : pkt.payload.kind === 'TCP' ? 'tcp' : 'udp';
+/** ESP (IPsec) passt nur auf Regeln mit Protokoll „alle“ */
+function protoOf(pkt: Ipv4Packet): 'icmp' | 'tcp' | 'udp' | 'esp' {
+  const k = pkt.payload.kind;
+  return k === 'ICMP' ? 'icmp' : k === 'TCP' ? 'tcp' : k === 'ESP' ? 'esp' : 'udp';
 }
 
 function dstPort(pkt: Ipv4Packet): number | null {
   const l4 = pkt.payload;
-  return l4.kind === 'ICMP' ? null : l4.dstPort;
+  return l4.kind === 'ICMP' || l4.kind === 'ESP' ? null : l4.dstPort;
 }
 
 export function ruleMatches(r: FirewallRule, pkt: Ipv4Packet, ifaceName: string): boolean {
@@ -75,6 +77,7 @@ export function describeRule(r: FirewallRule): string {
 export function flowKey(pkt: Ipv4Packet): string | null {
   const l4 = pkt.payload;
   if (l4.kind === 'ICMP') return l4.type === 'echo-request' ? `icmp|${pkt.src}|${pkt.dst}|${l4.id}` : null;
+  if (l4.kind === 'ESP') return null;
   return `${l4.kind}|${pkt.src}:${l4.srcPort}|${pkt.dst}:${l4.dstPort}`;
 }
 
@@ -86,6 +89,7 @@ export function reverseKey(pkt: Ipv4Packet): string | null {
     if (l4.original) return `icmp|${pkt.dst}|${l4.original.dst}|${l4.original.id}`;
     return null;
   }
+  if (l4.kind === 'ESP') return null;
   return `${l4.kind}|${pkt.dst}:${l4.dstPort}|${pkt.src}:${l4.srcPort}`;
 }
 

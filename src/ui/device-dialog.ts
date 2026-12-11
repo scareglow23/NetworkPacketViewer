@@ -7,6 +7,7 @@ import {
   canUseWlan,
   setWlanMode,
   defaultFirewall,
+  defaultVpn,
   defaultPool6,
   newFirewallRule,
   isValidVlan,
@@ -21,7 +22,8 @@ import {
   type RouteConfig,
   defaultRouteOf,
 } from '../model/topology';
-import { isValidIp, isValidMask, prefixToMask } from '../net/addr';
+import { isValidIp, isValidMask, networkAddress, prefixLength, prefixToMask } from '../net/addr';
+import { isValidNet } from '../sim/vpn';
 import { isValidIp6, isValidPrefixLen, linkLocal } from '../net/ipv6';
 import type { StatusTable } from '../sim/device';
 import { PUBLIC_DNS } from '../sim/devices/internet';
@@ -762,7 +764,47 @@ export class DeviceDialog {
         this.relayFields(cfg),
       ),
       this.section('router.firewall', t('dialog.firewall'), fw?.enabled ? t('dialog.secRules', { n: fw.rules.length }) : off, this.firewallFields(cfg)),
+      this.section('router.vpn', 'VPN (IPsec)', cfg.vpn?.enabled ? (cfg.vpn.peer ? `${on} → ${cfg.vpn.peer}` : on) : off, this.vpnFields(cfg)),
     ];
+  }
+
+  /** VPN Site-to-Site: Gegenstelle, Netze, Pre-Shared Key */
+  private vpnFields(cfg: DeviceConfig): HTMLElement {
+    const v = (cfg.vpn ??= defaultVpn());
+    const redraw = () => {
+      this.commit();
+      this.renderTab();
+    };
+    const set = (k: 'peer' | 'localNet' | 'remoteNet' | 'psk') => (x: string) => {
+      v[k] = x.trim();
+      this.commit();
+    };
+    return h(
+      'div',
+      {},
+      checkField(t('dialog.active'), v.enabled, (x) => {
+        v.enabled = x;
+        // Beim Einschalten das eigene Netz vorschlagen (erste LAN-Schnittstelle)
+        const lan = cfg.ports.find((p, i) => i !== 2 && p.ip && isValidMask(p.mask));
+        if (x && !v.localNet && lan) v.localNet = `${networkAddress(lan.ip, lan.mask)}/${prefixLength(lan.mask)}`;
+        redraw();
+      }),
+      v.enabled
+        ? h(
+            'div',
+            {},
+            h('p', { class: 'muted' }, t('dialog.vpnInfo')),
+            h(
+              'div',
+              { class: 'grid2' },
+              textField(t('dialog.vpnPeer'), v.peer, set('peer'), { validate: isValidIp, placeholder: '203.0.113.3' }),
+              textField(t('dialog.vpnPsk'), v.psk, set('psk'), { placeholder: t('dialog.vpnPskHint') }),
+              textField(t('dialog.vpnLocal'), v.localNet, set('localNet'), { validate: isValidNet, placeholder: '192.168.1.0/24' }),
+              textField(t('dialog.vpnRemote'), v.remoteNet, set('remoteNet'), { validate: isValidNet, placeholder: '192.168.2.0/24' }),
+            ),
+          )
+        : null,
+    );
   }
 
   /** Destination NAT: Portweiterleitungen von der WAN-Adresse zu inneren Servern */
