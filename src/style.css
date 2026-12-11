@@ -141,20 +141,16 @@ svg.net.panning { cursor: grabbing; }
 .link .hit { stroke: transparent; stroke-width: 14; }
 /* VPN-Tunnel zwischen zwei Routern */
 .tunnel { pointer-events: visibleStroke; }
-.tunnel .tube { fill: none; stroke: #94a3b8; stroke-width: 12; stroke-linecap: round; opacity: 0.18; }
-.tunnel .core { fill: none; stroke: #64748b; stroke-width: 2; stroke-dasharray: 6 6; }
-.tunnel.up .tube { stroke: #0b7285; opacity: 0.25; }
-.tunnel.up .core { stroke: #0b7285; stroke-dasharray: none; }
-.tunnel.building .core { stroke: #0b7285; animation: tunnel-dash 0.8s linear infinite; }
-.tunnel.failed .tube { stroke: var(--danger); opacity: 0.15; }
-.tunnel.failed .core { stroke: var(--danger); }
-.tunnel .lock-bg { fill: var(--surface); stroke: currentColor; stroke-width: 1.5; color: #64748b; }
+/* Röhre um die Kabel: breiter, halbtransparenter Streifen unter den Kabeln und Geräten */
+.tunnel .tube { fill: none; stroke: #94a3b8; stroke-width: 20; stroke-linecap: round; stroke-linejoin: round; opacity: 0.25; }
+.tunnel.up .tube { stroke: #0b7285; opacity: 0.28; }
+.tunnel.building .tube { stroke: #0b7285; opacity: 0.3; stroke-dasharray: 14 10; animation: tunnel-dash 0.8s linear infinite; }
+.tunnel.failed .tube { stroke: var(--danger); opacity: 0.2; }
+.tunnel .lock-bg { fill: var(--surface); stroke: currentColor; stroke-width: 1.5; color: #64748b; pointer-events: all; }
 .tunnel.up .lock-bg { color: #0b7285; }
 .tunnel.failed .lock-bg { color: var(--danger); }
 .tunnel .lock { font-size: 12px; text-anchor: middle; pointer-events: none; }
-.tunnel-label { font-size: 10px; font-weight: 600; text-anchor: middle; fill: var(--muted); pointer-events: none; }
-.tunnel.up .tunnel-label { fill: #0b7285; }
-@keyframes tunnel-dash { to { stroke-dashoffset: -12; } }
+@keyframes tunnel-dash { to { stroke-dashoffset: -24; } }
 .pkt-lock { font-size: 9px; pointer-events: none; }
 .pkt.arrived .vpn-badge { fill: #fff; stroke: #0b7285; stroke-width: 1.4; }
 .pkt.arrived .vpn-icon { font-size: 8.5px; pointer-events: none; }

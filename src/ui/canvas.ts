@@ -2,7 +2,7 @@
 import type { App, WaitingPacket } from './app';
 import { deviceIcon } from './icons';
 import { esc, h, storageGet, storageSet } from './dom';
-import { WLAN_RANGE, freePorts, type DeviceConfig } from '../model/topology';
+import { WLAN_RANGE, freePorts, type DeviceConfig, type Topology } from '../model/topology';
 import { computeWlan } from '../model/wireless';
 import { QUICK_PREFIX } from '../model/quick-ip';
 import { frameColor, frameEsp, summarize, type Frame } from '../net/packets';
@@ -354,7 +354,7 @@ export class Canvas {
       done.add(key);
       const states = [engine.device(a.id), engine.device(b.id)].map((x) => (x instanceof RouterDevice ? x.tunnel.state : 'down'));
       const state = states.includes('up') && states.every((x) => x === 'up' || !b.vpn?.enabled) ? 'up' : states.includes('failed') ? 'failed' : states.some((x) => x === 'connecting' || x === 'authenticating') ? 'building' : 'down';
-      s += tunnelTube(a, b, state, tDyn(`canvas.tunnel.${state}`, { a: a.name, b: b.name }));
+      s += tunnelTube(cablePath(topo, a, b), state, tDyn(`canvas.tunnel.${state}`, { a: a.name, b: b.name }));
     }
     // End-to-Site: vom eingewählten Gerät zum Gateway (nur solange verbunden, im Aufbau oder gescheitert)
     for (const h of topo.devices) {
@@ -365,7 +365,7 @@ export class Canvas {
       const gw = routers.find((r) => wanOf(r) === c.gateway);
       if (!gw) continue;
       const state = c.state === 'up' ? 'up' : c.state === 'failed' ? 'failed' : 'building';
-      s += tunnelTube(h, gw, state, tDyn(`canvas.tunnelRa.${state}`, { a: h.name, b: gw.name, ip: c.virtIp }));
+      s += tunnelTube(cablePath(topo, h, gw), state, tDyn(`canvas.tunnelRa.${state}`, { a: h.name, b: gw.name, ip: c.virtIp }));
     }
     return s;
   }
@@ -907,44 +907,52 @@ const DROP_MS = 1200;
 const ARRIVE_MS = 2500;
 
 /** Umschlag in der Protokollfarbe */
-/**
- * VPN-Tunnel als gebogene „Röhre“ mit Schloss in der Mitte.
- * Grau gestrichelt = eingerichtet, animiert = Aufbau, farbig = steht, rot = fehlgeschlagen.
- * Die Röhre beginnt am Rand der Symbole und ist flach gebogen, damit sie die Beschriftungen darunter nicht verdeckt.
- */
-function tunnelTube(a: DeviceConfig, b: DeviceConfig, state: string, title: string): string {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
-  const off = Math.min(38, len / 4);
-  const ax = a.x + ux * off;
-  const ay = a.y + uy * off;
-  const bx = b.x - ux * off;
-  const by = b.y - uy * off;
-  // Senkrecht zur Verbindung, nach unten gebogen
-  let nx = -uy;
-  let ny = ux;
-  if (ny < 0) {
-    nx = -nx;
-    ny = -ny;
+/** Weg über die Kabel von a nach b (Breitensuche); ohne Verbindung nur die beiden Endpunkte */
+function cablePath(topo: Topology, a: DeviceConfig, b: DeviceConfig): DeviceConfig[] {
+  const byId = new Map(topo.devices.map((d) => [d.id, d]));
+  const prev = new Map<string, string>([[a.id, '']]);
+  const queue = [a.id];
+  while (queue.length) {
+    const cur = queue.shift()!;
+    if (cur === b.id) break;
+    for (const l of topo.links) {
+      const next = l.a.device === cur ? l.b.device : l.b.device === cur ? l.a.device : null;
+      if (next && !prev.has(next)) {
+        prev.set(next, cur);
+        queue.push(next);
+      }
+    }
   }
-  const bend = Math.min(45, len * 0.1);
-  const cx = (ax + bx) / 2 + nx * bend * 2;
-  const cy = (ay + by) / 2 + ny * bend * 2;
-  const path = `M${ax.toFixed(1)},${ay.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${bx.toFixed(1)},${by.toFixed(1)}`;
-  // Scheitel der Kurve (t = 0.5) für Schloss und Beschriftung
-  const px = 0.25 * ax + 0.5 * cx + 0.25 * bx;
-  const py = 0.25 * ay + 0.5 * cy + 0.25 * by;
+  if (!prev.has(b.id)) return [a, b];
+  const path: DeviceConfig[] = [];
+  for (let id = b.id; id; id = prev.get(id)!) path.unshift(byId.get(id)!);
+  return path;
+}
+
+/**
+ * VPN-Tunnel als „Röhre“ um die Kabel, über die er läuft – die Geräte dazwischen (Switch, NAT-Router, Internet)
+ * reichen das verschlüsselte Paket nur weiter. Schloss in der Mitte des längsten Abschnitts.
+ * Grau = eingerichtet, animiert = Aufbau, farbig = steht, rot = fehlgeschlagen.
+ */
+function tunnelTube(path: DeviceConfig[], state: string, title: string): string {
+  const pts = path.map((d) => `${d.x},${d.y}`).join(' ');
+  let best = 0;
+  let mx = path[0].x;
+  let my = path[0].y;
+  for (let i = 1; i < path.length; i++) {
+    const len = Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    if (len > best + 1) {
+      best = len;
+      mx = (path[i].x + path[i - 1].x) / 2;
+      my = (path[i].y + path[i - 1].y) / 2;
+    }
+  }
   const icon = state === 'up' ? '🔒' : state === 'failed' ? '⚠' : '🔓';
   return `<g class="tunnel ${state}">
         <title>${esc(title)}</title>
-        <path class="tube" d="${path}"/>
-        <path class="core" d="${path}"/>
-        <circle class="lock-bg" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="11"/>
-        <text class="lock" x="${px.toFixed(1)}" y="${(py + 4.5).toFixed(1)}">${icon}</text>
-        <text class="tunnel-label" x="${px.toFixed(1)}" y="${(py + 26).toFixed(1)}">IPsec</text>
+        <polyline class="tube" points="${pts}"/>
+        <circle class="lock-bg" cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="11"/>
+        <text class="lock" x="${mx.toFixed(1)}" y="${(my + 4.5).toFixed(1)}">${icon}</text>
       </g>`;
 }
 

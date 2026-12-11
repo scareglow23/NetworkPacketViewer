@@ -1559,6 +1559,6 @@
     "showMacs": "MAC-Adressen anzeigen",
     "showMacsTitle": "MAC-Adressen unter den IP-Adressen und beim Überfahren mit der Maus",
     "exVpnRa": "VPN (End-to-Site)",
-    "exVpnRaTitle": "Anna (Homeoffice, hinter NAT) und Ben (unterwegs) wählen sich in die Zentrale ein: Terminal → vpn connect 203.0.113.2 anna Homeoffice1"
+    "exVpnRaTitle": "Anna im Homeoffice (hinter NAT) wählt sich in die Zentrale ein: Terminal → vpn connect 203.0.113.2 anna Homeoffice1"
   }
 }

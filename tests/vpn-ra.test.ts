@@ -12,7 +12,7 @@ import { runCommands } from '../src/sim/headless';
 import { inbound } from '../src/ui/osi';
 
 const HQ = t('examples.vpnHq');
-const [ANNA, BEN] = RA_USERS;
+const [ANNA] = RA_USERS;
 
 function setup(change?: (topo: Topology) => void) {
   const topo = createVpnRaDemo();
@@ -27,7 +27,7 @@ function setup(change?: (topo: Topology) => void) {
     engine.runUntilIdle();
     return lines;
   };
-  const connect = (name: string, user = name === 'Anna' ? ANNA : BEN, password = user.password) =>
+  const connect = (name: string, user = ANNA, password = user.password) =>
     run((p, d) => dev<HostDevice>(name).vpnConnect('203.0.113.2', user.user, password, p, d));
   const ping = (from: string, to: string, n = 2) =>
     run((p, d) => dev<HostDevice>(from).ping(to, p, d, n)).filter((l) => l.includes('Bytes=')).length;
@@ -79,16 +79,19 @@ describe('VPN End-to-Site (Einwahl)', () => {
     expect(esp.every((f) => f.payload.kind === 'IPv4' && f.payload.src.startsWith('203.0.113.') && f.payload.dst.startsWith('203.0.113.'))).toBe(true);
   });
 
-  it('Ben (öffentliche Adresse, kein NAT) nutzt ESP direkt und bekommt die nächste Adresse', () => {
-    const { connect, ping, dev, on } = setup();
+  it('Ohne NAT unterwegs (Heimrouter routet nur): kein NAT erkannt → ESP direkt, ohne UDP', () => {
+    const { connect, ping, dev, on } = setup((topo) => {
+      topo.devices.find((d) => d.name === t('examples.raHome'))!.nat = false;
+      // Rückweg zum Heimnetz für die Zentrale (sonst ginge die Antwort an die private Adresse ins Internet)
+      const hq = topo.devices.find((d) => d.name === HQ)!;
+      hq.routes = [...(hq.routes ?? []), { network: '192.168.178.0', mask: '255.255.255.0', nextHop: '203.0.113.10' }];
+    });
     connect('Anna');
-    connect('Ben');
-    const c = dev<HostDevice>('Ben').vpnClient;
+    const c = dev<HostDevice>('Anna').vpnClient;
     expect(c.state).toBe('up');
     expect(c.natT).toBe(false);
-    expect(c.virtIp).toBe('10.10.10.11');
-    expect(ping('Ben', '192.168.1.10')).toBe(2);
-    const esp = on('Ben', 'Switch0').filter((f) => frameEsp(f));
+    expect(ping('Anna', '192.168.1.10')).toBe(2);
+    const esp = on(HQ, 'Switch0').filter((f) => frameEsp(f));
     expect(esp.length).toBeGreaterThan(0);
     expect(esp.every((f) => f.payload.kind === 'IPv4' && f.payload.payload.kind === 'ESP')).toBe(true);
   });
@@ -146,13 +149,13 @@ describe('VPN End-to-Site (Einwahl)', () => {
     expect(hq.remoteAccess).toEqual({ pool: '10.10.10.0/24', nets: '192.168.1.0/24', users: RA_USERS });
     const back = specToTopology(spec).topo.devices.find((d) => d.name === HQ)!;
     expect(back.remoteAccess?.enabled).toBe(true);
-    expect(back.remoteAccess?.users.map((u) => u.user)).toEqual(['anna', 'ben']);
+    expect(back.remoteAccess?.users.map((u) => u.user)).toEqual(['anna']);
   });
 
   it('MCP/headless: vpn connect im Terminal, danach Ping ins Intranet', () => {
     const r = runCommands(createVpnRaDemo(), [
-      { device: 'Ben', command: `vpn connect 203.0.113.2 ben ${BEN.password}` },
-      { device: 'Ben', command: 'ping -n 1 192.168.1.20' },
+      { device: 'Anna', command: `vpn connect 203.0.113.2 anna ${ANNA.password}` },
+      { device: 'Anna', command: 'ping -n 1 192.168.1.20' },
     ]);
     expect(r.results[0].output.join('\n')).toContain('erfolgreich');
     expect(r.results[1].output.join('\n')).toContain('Bytes=');

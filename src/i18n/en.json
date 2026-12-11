@@ -1559,6 +1559,6 @@
     "showMacs": "Show MAC addresses",
     "showMacsTitle": "MAC addresses below the IP addresses and on mouse hover",
     "exVpnRa": "VPN (end-to-site)",
-    "exVpnRaTitle": "Anna (home office, behind NAT) and Ben (on the road) dial in to HQ: Terminal → vpn connect 203.0.113.2 anna Homeoffice1"
+    "exVpnRaTitle": "Anna (home office, behind NAT) dials in to HQ: Terminal → vpn connect 203.0.113.2 anna Homeoffice1"
   }
 }

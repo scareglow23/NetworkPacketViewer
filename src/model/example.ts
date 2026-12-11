@@ -435,15 +435,11 @@ export function createVpnDemo(): Topology {
 }
 
 /** Zugangsdaten der Einwahl im Beispiel „VPN (End-to-Site)“ */
-export const RA_USERS = [
-  { user: 'anna', password: 'Homeoffice1' },
-  { user: 'ben', password: 'Unterwegs2' },
-];
+export const RA_USERS = [{ user: 'anna', password: 'Homeoffice1' }];
 
 /**
- * VPN End-to-Site: Anna im Homeoffice (hinter dem NAT ihres Heimrouters) und Ben unterwegs (mit öffentlicher Adresse)
- * wählen sich per „vpn connect 203.0.113.2 …“ in die Zentrale ein und bekommen eine Adresse aus 10.10.10.0/24.
- * Anna: NAT erkannt → IKE und ESP über UDP 4500. Ben: kein NAT → ESP direkt.
+ * VPN End-to-Site: Anna im Homeoffice wählt sich per „vpn connect 203.0.113.2 anna Homeoffice1“ in die Zentrale ein
+ * und bekommt eine Adresse aus 10.10.10.0/24. Ihr Heimrouter macht NAT → IKE und ESP laufen über UDP 4500.
  */
 export function createVpnRaDemo(): Topology {
   const { topo, add, host, link } = builder();
@@ -471,13 +467,10 @@ export function createVpnRaDemo(): Topology {
   });
   const anna = host('laptop', 740, 500, '192.168.178.20', '192.168.178.1');
   anna.name = 'Anna';
-  const ben = host('laptop', 860, 120, '203.0.113.20', '203.0.113.1');
-  ben.name = 'Ben';
-  for (const d of [pcA, srv, anna, ben]) d.dns = '8.8.8.8';
+  for (const d of [pcA, srv, anna]) d.dns = '8.8.8.8';
   link(inet, 0, isp, 0);
   link(hq, 2, isp, 1);
   link(home, 2, isp, 2);
-  link(ben, 0, isp, 3);
   link(hq, 0, swA, 0);
   link(pcA, 0, swA, 1);
   link(srv, 0, swA, 2);
