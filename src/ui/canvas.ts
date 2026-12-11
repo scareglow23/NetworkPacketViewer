@@ -4,7 +4,7 @@ import { deviceIcon } from './icons';
 import { esc, h, storageGet, storageSet } from './dom';
 import { WLAN_RANGE, freePorts, type DeviceConfig } from '../model/topology';
 import { computeWlan } from '../model/wireless';
-import { PROTO_COLORS, frameColor, protoOf, summarize, type Frame } from '../net/packets';
+import { frameColor, summarize, type Frame } from '../net/packets';
 import { isValidMask, prefixLength } from '../net/addr';
 import type { Delivery } from '../sim/engine';
 import { ROLE_LABELS, STATE_LABELS, SwitchDevice } from '../sim/devices/switch';
@@ -271,7 +271,6 @@ export class Canvas {
     let d = '';
     for (const dev of topo.devices) {
       const lines = view.showIps ? ipLines(dev, !!topo.ipv6) : [];
-      const sim = this.app.engine.device(dev.id);
       const title = [dev.name, ...dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}/${p.mask}`)].join('\n');
       const source = tool.kind === 'pdu' && tool.from === dev.id;
       const first = tool.kind === 'cable' && tool.first?.device === dev.id;

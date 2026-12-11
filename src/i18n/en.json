@@ -166,18 +166,8 @@
     "dragToMove": "Drag to move",
     "close": "Close",
     "closeEsc": "Close (Esc)",
-    "ok": "OK",
     "cancel": "Cancel",
-    "apply": "Apply",
-    "delete": "Delete",
-    "add": "Add",
-    "save": "Save",
-    "on": "on",
-    "off": "off",
-    "yes": "yes",
-    "no": "no",
-    "none": "none",
-    "any": "any"
+    "apply": "Apply"
   },
   "devices": {
     "label": {
@@ -203,7 +193,6 @@
       "ap": "AP"
     },
     "trunk": "Trunk",
-    "vlan": "VLAN {id}",
     "errSelf": "A device cannot be connected to itself.",
     "errPortUsed": "The port is already in use.",
     "defaultPageTitle": "Welcome!",

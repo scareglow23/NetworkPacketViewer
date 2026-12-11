@@ -139,11 +139,3 @@ export function multicastMac(ip: string): string {
 export function isMulticastMac(mac: string): boolean {
   return mac.toUpperCase().startsWith('33:33:');
 }
-
-/** Präfix-Angabe "2001:db8::/32" → { prefix, len } */
-export function parsePrefix6(s: string): { prefix: string; len: number } | null {
-  const [a, l] = s.trim().split('/');
-  const len = Number(l);
-  if (!isValidIp6(a) || !isValidPrefixLen(len)) return null;
-  return { prefix: network6(a, len), len };
-}

@@ -1,6 +1,6 @@
 // Gerätedialog mit Reitern: Konfiguration, Dienste, Eingabeaufforderung, Browser, Status.
 import type { App } from './app';
-import { h, makeDraggable, placeBeside, placeInView, storageGet, storageSet } from './dom';
+import { h, makeDraggable, placeBeside, placeInView, select, storageGet, storageSet } from './dom';
 import { abortCommand, executeCommand } from './terminal';
 import {
   DEVICE_LABELS,
@@ -53,20 +53,12 @@ interface FieldOpts {
 }
 
 function textField(label: string, value: string, onCommit: (v: string) => void, opts: FieldOpts = {}): HTMLElement {
-  const input = h('input', { type: 'text', value, placeholder: opts.placeholder, disabled: opts.disabled, spellcheck: 'false' });
-  const check = () => {
-    const v = input.value.trim();
-    input.classList.toggle('invalid', !!opts.validate && v !== '' && !opts.validate(v));
-  };
-  input.addEventListener('input', check);
-  input.addEventListener('change', () => {
-    check();
-    onCommit(input.value.trim());
-  });
-  check();
+  const input = inlineInput(value, onCommit, opts.validate, opts.placeholder);
+  input.disabled = !!opts.disabled;
   return h('label', { class: 'field' }, h('span', {}, label), input);
 }
 
+/** Textfeld ohne Beschriftung: markiert ungültige Eingaben rot, übernimmt den Wert beim Verlassen */
 function inlineInput(value: string, onCommit: (v: string) => void, validate?: (v: string) => boolean, placeholder?: string): HTMLInputElement {
   const input = h('input', { type: 'text', value, placeholder, spellcheck: 'false' });
   const check = () => {
@@ -80,13 +72,6 @@ function inlineInput(value: string, onCommit: (v: string) => void, validate?: (v
   });
   check();
   return input;
-}
-
-function select(options: [string, string][], value: string, onChange: (v: string) => void): HTMLSelectElement {
-  const s = h('select', {}, ...options.map(([v, l]) => h('option', { value: v }, l)));
-  s.value = value;
-  s.addEventListener('change', () => onChange(s.value));
-  return s;
 }
 
 function checkField(label: string, checked: boolean, onChange: (v: boolean) => void): HTMLElement {

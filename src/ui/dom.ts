@@ -23,6 +23,14 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+/** Auswahlliste aus [Wert, Beschriftung]-Paaren */
+export function select(options: [string, string][], value: string, onChange: (v: string) => void): HTMLSelectElement {
+  const s = h('select', {}, ...options.map(([v, l]) => h('option', { value: v }, l)));
+  s.value = value;
+  s.addEventListener('change', () => onChange(s.value));
+  return s;
+}
+
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 export function esc(s: string): string {

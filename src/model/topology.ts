@@ -419,11 +419,6 @@ export function isValidVlan(v: number): boolean {
   return Number.isInteger(v) && v >= 1 && v <= 4094;
 }
 
-/** Kurzbeschreibung eines Switch-Ports: "VLAN 10" bzw. "Trunk" */
-export function switchPortLabel(p: PortConfig): string {
-  return p.mode === 'trunk' ? t('devices.trunk') : t('devices.vlan', { id: p.vlan ?? 1 });
-}
-
 /** Verbindet zwei Ports. Gibt eine Fehlermeldung zurück oder null bei Erfolg. */
 export function connect(topo: Topology, a: LinkEnd, b: LinkEnd): string | null {
   if (a.device === b.device) return t('devices.errSelf');

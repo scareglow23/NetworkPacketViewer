@@ -166,18 +166,8 @@
     "dragToMove": "Zum Verschieben ziehen",
     "close": "Schließen",
     "closeEsc": "Schließen (Esc)",
-    "ok": "OK",
     "cancel": "Abbrechen",
-    "apply": "Übernehmen",
-    "delete": "Löschen",
-    "add": "Hinzufügen",
-    "save": "Speichern",
-    "on": "an",
-    "off": "aus",
-    "yes": "ja",
-    "no": "nein",
-    "none": "keine",
-    "any": "beliebig"
+    "apply": "Übernehmen"
   },
   "devices": {
     "label": {
@@ -203,7 +193,6 @@
       "ap": "AP"
     },
     "trunk": "Trunk",
-    "vlan": "VLAN {id}",
     "errSelf": "Ein Gerät kann nicht mit sich selbst verbunden werden.",
     "errPortUsed": "Der Port ist bereits belegt.",
     "defaultPageTitle": "Willkommen!",

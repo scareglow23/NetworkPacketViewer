@@ -1,6 +1,6 @@
 // Aufgabenbereich: Schüleransicht mit Live-Checkliste, Editor für Lehrkräfte, Regel-Editor, Vorschläge.
 import type { App } from './app';
-import { h } from './dom';
+import { h, select } from './dom';
 import { openModal } from './modal';
 import {
   BOOLEAN_FIELDS,
@@ -47,13 +47,6 @@ function defaultCheck(type: CheckType, topo: Topology): Check {
 
 function row(label: string, control: HTMLElement): HTMLElement {
   return h('label', { class: 'field' }, h('span', {}, label), control);
-}
-
-function select(options: [string, string][], value: string, onChange: (v: string) => void): HTMLSelectElement {
-  const s = h('select', {}, ...options.map(([v, l]) => h('option', { value: v }, l)));
-  s.value = value;
-  s.addEventListener('change', () => onChange(s.value));
-  return s;
 }
 
 function input(value: string, onChange: (v: string) => void, placeholder = ''): HTMLInputElement {

@@ -88,8 +88,3 @@ export function tn(key: string, n: number, params?: Params): string {
   const form = new Intl.PluralRules(current).select(n) === 'one' ? 'one' : 'other';
   return tDyn(`${key}.${form}`, { n, ...params });
 }
-
-/** Zahl im Format der aktuellen Sprache */
-export function fmtNumber(n: number, opts?: Intl.NumberFormatOptions): string {
-  return new Intl.NumberFormat(current, opts).format(n);
-}

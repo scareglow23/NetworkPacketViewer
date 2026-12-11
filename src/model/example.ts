@@ -11,26 +11,8 @@ const schoolPage = (): string => `<!doctype html>
 </body>
 </html>`;
 
-/** Kleines Startnetz: ein Switch, zwei PCs und ein Notebook mit festen Adressen – beim Öffnen läuft noch nichts. */
-export function createStarter(): Topology {
-  const topo: Topology = { devices: [], links: [] };
-  const add = (type: DeviceType, x: number, y: number, ip: string): DeviceConfig => {
-    const d = createDevice(type, x, y, topo);
-    d.ports[0].ip = ip;
-    d.dhcpClient = false;
-    topo.devices.push(d);
-    return d;
-  };
-  const sw = createDevice('switch', 420, 170, topo);
-  topo.devices.push(sw);
-  const pc0 = add('pc', 220, 380, '192.168.1.10');
-  const pc1 = add('pc', 420, 400, '192.168.1.11');
-  const nb = add('laptop', 620, 380, '192.168.1.12');
-  [pc0, pc1, nb].forEach((d, i) => connect(topo, { device: d.id, port: 0 }, { device: sw.id, port: i }));
-  return topo;
-}
-
-export function createExample(): Topology {
+/** Baukasten für die Beispielnetze: Geräte anlegen (die Reihenfolge bestimmt die Namen PC0, PC1 …) und verkabeln */
+function builder() {
   const topo: Topology = { devices: [], links: [] };
   const add = (type: DeviceType, x: number, y: number, setup?: (d: DeviceConfig) => void): DeviceConfig => {
     const d = createDevice(type, x, y, topo);
@@ -38,6 +20,30 @@ export function createExample(): Topology {
     topo.devices.push(d);
     return d;
   };
+  /** Endgerät mit fester Adresse (kein DHCP) und optionalem Gateway */
+  const host = (type: DeviceType, x: number, y: number, ip: string, gateway = ''): DeviceConfig =>
+    add(type, x, y, (d) => {
+      d.ports[0].ip = ip;
+      d.gateway = gateway;
+      d.dhcpClient = false;
+    });
+  const link = (a: DeviceConfig, pa: number, b: DeviceConfig, pb: number) => connect(topo, { device: a.id, port: pa }, { device: b.id, port: pb });
+  return { topo, add, host, link };
+}
+
+/** Kleines Startnetz: ein Switch, zwei PCs und ein Notebook mit festen Adressen – beim Öffnen läuft noch nichts. */
+export function createStarter(): Topology {
+  const { topo, add, host, link } = builder();
+  const sw = add('switch', 420, 170);
+  const pc0 = host('pc', 220, 380, '192.168.1.10');
+  const pc1 = host('pc', 420, 400, '192.168.1.11');
+  const nb = host('laptop', 620, 380, '192.168.1.12');
+  [pc0, pc1, nb].forEach((d, i) => link(d, 0, sw, i));
+  return topo;
+}
+
+export function createExample(): Topology {
+  const { topo, add, link } = builder();
 
   const inet = add('internet', 520, 80);
   const router = add('router', 520, 220, (d) => {
@@ -76,9 +82,9 @@ export function createExample(): Topology {
     }
   });
 
-  connect(topo, { device: inet.id, port: 0 }, { device: router.id, port: 2 });
-  connect(topo, { device: router.id, port: 0 }, { device: sw.id, port: 0 });
-  [pc, nb, ph, srv].forEach((d, i) => connect(topo, { device: d.id, port: 0 }, { device: sw.id, port: i + 1 }));
+  link(inet, 0, router, 2);
+  link(router, 0, sw, 0);
+  [pc, nb, ph, srv].forEach((d, i) => link(d, 0, sw, i + 1));
   return topo;
 }
 
@@ -87,13 +93,7 @@ export function createExample(): Topology {
  * Notebook und Handy verbinden sich per Funk; ein zweites Handy hat ein falsches Passwort und bleibt draußen.
  */
 export function createWlanDemo(): Topology {
-  const topo: Topology = { devices: [], links: [] };
-  const add = (type: DeviceType, x: number, y: number, setup?: (d: DeviceConfig) => void): DeviceConfig => {
-    const d = createDevice(type, x, y, topo);
-    setup?.(d);
-    topo.devices.push(d);
-    return d;
-  };
+  const { topo, add, link } = builder();
   const wlan = (ssid: string, key: string) => (d: DeviceConfig) => {
     setWlanMode(topo, d, true);
     d.wlan = { ssid, key };
@@ -112,9 +112,9 @@ export function createWlanDemo(): Topology {
   add('laptop', 540, 500, wlan('Schule', 'geheim123'));
   add('phone', 760, 500, wlan('Schule', 'geheim123'));
   add('phone', 860, 400, wlan('Schule', 'geheim'));
-  connect(topo, { device: router.id, port: 0 }, { device: sw.id, port: 0 });
-  connect(topo, { device: pc.id, port: 0 }, { device: sw.id, port: 1 });
-  connect(topo, { device: ap.id, port: 0 }, { device: sw.id, port: 2 });
+  link(router, 0, sw, 0);
+  link(pc, 0, sw, 1);
+  link(ap, 0, sw, 2);
   return topo;
 }
 
@@ -128,13 +128,7 @@ export function createWlanDemo(): Topology {
  *              Router3
  */
 export function createRipDemo(): Topology {
-  const topo: Topology = { devices: [], links: [] };
-  const add = (type: DeviceType, x: number, y: number, setup?: (d: DeviceConfig) => void): DeviceConfig => {
-    const d = createDevice(type, x, y, topo);
-    setup?.(d);
-    topo.devices.push(d);
-    return d;
-  };
+  const { topo, add, host, link } = builder();
   const net = '255.255.255.252';
   const router = (x: number, y: number, ips: [string, string][]) =>
     add('router', x, y, (d) => {
@@ -152,15 +146,8 @@ export function createRipDemo(): Topology {
   const r3 = router(500, 270, [['10.0.0.10', net], ['10.0.0.13', net]]);
   const swA = add('switch', 240, 340);
   const swB = add('switch', 760, 340);
-  const host = (type: DeviceType, x: number, ip: string, gw: string) =>
-    add(type, x, 490, (d) => {
-      d.ports[0].ip = ip;
-      d.gateway = gw;
-      d.dhcpClient = false;
-    });
-  const lanA = [host('pc', 140, '192.168.1.10', '192.168.1.1'), host('laptop', 340, '192.168.1.11', '192.168.1.1')];
-  const lanB = [host('pc', 660, '192.168.2.10', '192.168.2.1'), host('laptop', 860, '192.168.2.11', '192.168.2.1')];
-  const link = (a: DeviceConfig, pa: number, b: DeviceConfig, pb: number) => connect(topo, { device: a.id, port: pa }, { device: b.id, port: pb });
+  const lanA = [host('pc', 140, 490, '192.168.1.10', '192.168.1.1'), host('laptop', 340, 490, '192.168.1.11', '192.168.1.1')];
+  const lanB = [host('pc', 660, 490, '192.168.2.10', '192.168.2.1'), host('laptop', 860, 490, '192.168.2.11', '192.168.2.1')];
   link(r0, 1, r1, 0);
   link(r1, 1, r2, 1);
   link(r0, 2, r3, 0);
@@ -175,20 +162,13 @@ export function createRipDemo(): Topology {
 
 /** Hub und Switch nebeneinander: Ping im linken Netz erreicht alle Geräte am Hub, rechts nur das Ziel. */
 export function createHubVsSwitch(): Topology {
-  const topo: Topology = { devices: [], links: [] };
-  const add = (type: DeviceType, x: number, y: number, ip = ''): DeviceConfig => {
-    const d = createDevice(type, x, y, topo);
-    if (ip) d.ports[0].ip = ip;
-    d.dhcpClient = false;
-    topo.devices.push(d);
-    return d;
-  };
+  const { topo, add, host, link } = builder();
   const hub = add('hub', 260, 170);
   const sw = add('switch', 700, 170);
-  const left = [add('pc', 120, 370, '192.168.1.10'), add('pc', 260, 390, '192.168.1.11'), add('laptop', 400, 370, '192.168.1.12')];
-  const right = [add('pc', 560, 370, '192.168.1.20'), add('pc', 700, 390, '192.168.1.21'), add('laptop', 840, 370, '192.168.1.22')];
-  left.forEach((d, i) => connect(topo, { device: d.id, port: 0 }, { device: hub.id, port: i }));
-  right.forEach((d, i) => connect(topo, { device: d.id, port: 0 }, { device: sw.id, port: i }));
+  const left = [host('pc', 120, 370, '192.168.1.10'), host('pc', 260, 390, '192.168.1.11'), host('laptop', 400, 370, '192.168.1.12')];
+  const right = [host('pc', 560, 370, '192.168.1.20'), host('pc', 700, 390, '192.168.1.21'), host('laptop', 840, 370, '192.168.1.22')];
+  left.forEach((d, i) => link(d, 0, hub, i));
+  right.forEach((d, i) => link(d, 0, sw, i));
   return topo;
 }
 
@@ -197,18 +177,13 @@ export function createHubVsSwitch(): Topology {
  * Jeder Broadcast (z. B. die ARP-Anfrage beim ersten Ping) vervielfacht sich an jedem Switch.
  */
 export function createStormDemo(): Topology {
-  const topo: Topology = { devices: [], links: [] };
+  const { topo, add, link } = builder();
   const sw = [
     [300, 150],
     [620, 150],
     [300, 380],
     [620, 380],
-  ].map(([x, y]) => {
-    const d = createDevice('switch', x, y, topo);
-    d.stp = false;
-    topo.devices.push(d);
-    return d;
-  });
+  ].map(([x, y]) => add('switch', x, y, (d) => (d.stp = false)));
   const pairs: [number, number][] = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
   const next = new Map<string, number>();
   const port = (d: DeviceConfig) => {
@@ -216,15 +191,11 @@ export function createStormDemo(): Topology {
     next.set(d.id, p + 1);
     return p;
   };
-  for (const [a, b] of pairs) connect(topo, { device: sw[a].id, port: port(sw[a]) }, { device: sw[b].id, port: port(sw[b]) });
-  const pc0 = createDevice('pc', 140, 150, topo);
-  pc0.ports[0].ip = '192.168.1.10';
-  topo.devices.push(pc0);
-  const pc1 = createDevice('pc', 780, 380, topo);
-  pc1.ports[0].ip = '192.168.1.11';
-  topo.devices.push(pc1);
-  connect(topo, { device: pc0.id, port: 0 }, { device: sw[0].id, port: port(sw[0]) });
-  connect(topo, { device: pc1.id, port: 0 }, { device: sw[3].id, port: port(sw[3]) });
+  for (const [a, b] of pairs) link(sw[a], port(sw[a]), sw[b], port(sw[b]));
+  const pc0 = add('pc', 140, 150, (d) => (d.ports[0].ip = '192.168.1.10'));
+  const pc1 = add('pc', 780, 380, (d) => (d.ports[0].ip = '192.168.1.11'));
+  link(pc0, 0, sw[0], port(sw[0]));
+  link(pc1, 0, sw[3], port(sw[3]));
   return topo;
 }
 
@@ -235,13 +206,7 @@ export function createStormDemo(): Topology {
  *   LAN A 192.168.1.0/24 – Router0 –(10.0.0.0/30)– Router1 –(10.0.0.4/30)– Router2 – LAN B 192.168.2.0/24
  */
 export function createStaticRouting(): Topology {
-  const topo: Topology = { devices: [], links: [] };
-  const add = (type: DeviceType, x: number, y: number, setup?: (d: DeviceConfig) => void): DeviceConfig => {
-    const d = createDevice(type, x, y, topo);
-    setup?.(d);
-    topo.devices.push(d);
-    return d;
-  };
+  const { topo, add, host, link } = builder();
   const transfer = '255.255.255.252';
   const r0 = add('router', 240, 140, (d) => {
     Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
@@ -263,15 +228,8 @@ export function createStaticRouting(): Topology {
   });
   const swA = add('switch', 240, 300);
   const swB = add('switch', 760, 300);
-  const host = (type: DeviceType, x: number, ip: string, gw: string) =>
-    add(type, x, 460, (d) => {
-      d.ports[0].ip = ip;
-      d.gateway = gw;
-      d.dhcpClient = false;
-    });
-  const lanA = [host('pc', 140, '192.168.1.10', '192.168.1.1'), host('laptop', 340, '192.168.1.11', '192.168.1.1')];
-  const lanB = [host('pc', 660, '192.168.2.10', '192.168.2.1'), host('laptop', 860, '192.168.2.11', '192.168.2.1')];
-  const link = (a: DeviceConfig, pa: number, b: DeviceConfig, pb: number) => connect(topo, { device: a.id, port: pa }, { device: b.id, port: pb });
+  const lanA = [host('pc', 140, 460, '192.168.1.10', '192.168.1.1'), host('laptop', 340, 460, '192.168.1.11', '192.168.1.1')];
+  const lanB = [host('pc', 660, 460, '192.168.2.10', '192.168.2.1'), host('laptop', 860, 460, '192.168.2.11', '192.168.2.1')];
   link(r0, 1, r1, 0);
   link(r1, 1, r2, 1);
   link(r0, 0, swA, 0);
