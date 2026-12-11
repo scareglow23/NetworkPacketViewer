@@ -197,4 +197,12 @@ describe('VPN End-to-Site (Einwahl)', () => {
     expect(back.length).toBeGreaterThan(0);
     for (const f of back) if (f.payload.kind === 'IPv4') expect(home.natForwards(f.payload, 2)).toBe(true);
   });
+
+  it('Von der Zentrale aus: PC0 erreicht Anna über ihre VPN-Adresse, nicht über die Heimnetz-Adresse', () => {
+    const { connect, ping } = setup();
+    expect(ping('PC0', '10.10.10.10', 1)).toBe(0); // vor dem Verbinden gibt es die Adresse nicht
+    connect('Anna');
+    expect(ping('PC0', '10.10.10.10', 2)).toBe(2);
+    expect(ping('PC0', '192.168.178.20', 1)).toBe(0);
+  });
 });

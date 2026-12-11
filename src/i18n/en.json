@@ -155,7 +155,8 @@
       "building": "VPN {a} → {b}: connecting (IKEv2)",
       "failed": "VPN {a} → {b}: failed – see terminal or status",
       "down": "VPN {a} → {b}: configured, not connected – \"Connect\" in the device dialog or \"vpn connect\" in the terminal"
-    }
+    },
+    "decryptedHost": "{device}: ESP packet decrypted – the inner packet (next to it) has arrived here"
   },
   "checker": {
     "notFound": "Device “{ref}” not found",

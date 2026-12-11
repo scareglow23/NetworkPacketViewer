@@ -1167,6 +1167,13 @@ export class App {
             const esp = this.decryptsHere(d);
             if (!esp) this.canvas.pulse(d.to.device, d.frame);
             this.canvas.markArrived(d.to.device, d.frame, sticky, esp ? 'decrypt' : 'arrived');
+            // VPN-Client: Das ausgepackte innere Paket ist hier am Ziel – daneben mit Haken und Empfangs-Ring zeigen
+            const inner = esp && this.engine.device(d.to.device) instanceof HostDevice ? frameEsp(d.frame)?.inner : undefined;
+            if (inner) {
+              const innerFrame: Frame = { ...d.frame, payload: inner };
+              this.canvas.pulse(d.to.device, innerFrame);
+              this.canvas.markArrived(d.to.device, innerFrame, sticky, 'arrived', true);
+            }
           } else if (this.entersTunnel(d)) {
             this.canvas.markArrived(d.to.device, d.frame, sticky, 'encrypt');
           }

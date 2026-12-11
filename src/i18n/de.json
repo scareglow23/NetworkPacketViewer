@@ -155,7 +155,8 @@
       "building": "VPN {a} → {b}: wird aufgebaut (IKEv2)",
       "failed": "VPN {a} → {b}: fehlgeschlagen – Terminal oder Status ansehen",
       "down": "VPN {a} → {b}: eingerichtet, nicht verbunden – im Gerätedialog „Verbinden“ oder im Terminal „vpn connect“"
-    }
+    },
+    "decryptedHost": "{device}: ESP-Paket entschlüsselt – das innere Paket (daneben) ist hier am Ziel"
   },
   "checker": {
     "notFound": "Gerät „{ref}“ nicht gefunden",

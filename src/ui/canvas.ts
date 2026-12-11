@@ -484,8 +484,9 @@ export class Canvas {
     for (const ar of this.arrivals) {
       const dev = this.device(ar.device);
       if (!dev) continue;
-      const n = arriveStack.get(ar.device) ?? 0;
-      arriveStack.set(ar.device, n + 1);
+      const stackKey = ar.right ? `${ar.device}|r` : ar.device;
+      const n = arriveStack.get(stackKey) ?? 0;
+      arriveStack.set(stackKey, n + 1);
       // erst voll sichtbar, im letzten Drittel ausblenden
       const age = (now - ar.start) / ARRIVE_MS;
       const fade = ar.sticky ? 1 : Math.min(1, Math.max(0, (1 - age) * 3));
@@ -496,8 +497,8 @@ export class Canvas {
         <path d="M8.8 -8 L11 -5.6 L15.2 -10.4" class="arrive-check"/>`
           : `<circle cx="12" cy="-8" r="7" class="vpn-badge"/>
         <text x="12" y="-4.6" class="vpn-icon" text-anchor="middle">${ar.kind === 'encrypt' ? '🔒' : '🔓'}</text>`;
-      const what = ar.kind === 'arrived' ? t('canvas.arrivedAt', { device: dev.name }) : ar.kind === 'encrypt' ? t('canvas.encryptedAt', { device: dev.name }) : t('canvas.decryptedAt', { device: dev.name });
-      s += `<g class="pkt arrived ${ar.kind}" data-arrive="${ar.key}" opacity="${(0.95 * fade).toFixed(2)}" transform="translate(${dev.x - 20 - n * 5},${dev.y - 20 - n * 5}) scale(0.85)">
+      const what = ar.kind === 'arrived' ? t('canvas.arrivedAt', { device: dev.name }) : ar.kind === 'encrypt' ? t('canvas.encryptedAt', { device: dev.name }) : dev.type === 'router' ? t('canvas.decryptedAt', { device: dev.name }) : t('canvas.decryptedHost', { device: dev.name });
+      s += `<g class="pkt arrived ${ar.kind}" data-arrive="${ar.key}" opacity="${(0.95 * fade).toFixed(2)}" transform="translate(${ar.right ? dev.x + 22 + n * 5 : dev.x - 20 - n * 5},${dev.y - 20 - n * 5}) scale(0.85)">
         <title>${esc(`${what}\n${summarize(ar.frame)}`)}</title>
         ${envelope(ar.frame)}
         ${badge}
@@ -515,12 +516,13 @@ export class Canvas {
   }
 
   private pulses: { device: string; color: string; start: number }[] = [];
-  private arrivals: { key: string; device: string; frame: Frame; logId?: number; start: number; sticky: boolean; kind: ArrivalKind }[] = [];
+  private arrivals: { key: string; device: string; frame: Frame; logId?: number; start: number; sticky: boolean; kind: ArrivalKind; right?: boolean }[] = [];
   private arriveSeq = 0;
 
   /** Paket ist beim eigentlichen Ziel angekommen: noch eine Weile am Gerät zeigen. sticky = bis zum nächsten Schritt. */
-  markArrived(device: string, frame: Frame, sticky: boolean, kind: ArrivalKind = 'arrived'): void {
-    this.arrivals.push({ key: `a${++this.arriveSeq}`, device, frame, start: performance.now(), sticky, kind });
+  /** right: rechts neben dem Gerät (z. B. das ausgepackte innere Paket neben dem ESP-Umschlag am VPN-Client) */
+  markArrived(device: string, frame: Frame, sticky: boolean, kind: ArrivalKind = 'arrived', right = false): void {
+    this.arrivals.push({ key: `a${++this.arriveSeq}`, device, frame, start: performance.now(), sticky, kind, right });
     if (this.arrivals.length > 40) this.arrivals.splice(0, this.arrivals.length - 40);
     this.pktEmpty = false;
   }
