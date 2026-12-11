@@ -32,6 +32,12 @@ interface NatEntry {
   insideIp: string;
   insidePort: number;
   publicPort: number;
+  /** Ziel im Internet (Outside global) */
+  outsideIp: string;
+  outsidePort: number | null;
+  /** übersetzte Pakete: hinaus / zurück */
+  packetsOut: number;
+  packetsIn: number;
 }
 
 export class RouterDevice extends L3Device {
@@ -340,7 +346,7 @@ export class RouterDevice extends L3Device {
   firewallPreview(pkt: Ipv4Packet, port: number): FirewallDecision | null {
     if (!this.cfg.firewall?.enabled) return null;
     const copy = structuredClone(pkt);
-    if (this.natEnabled && port === WAN && copy.dst === this.cfg.ports[WAN].ip) this.natInbound(copy);
+    if (this.natEnabled && port === WAN && copy.dst === this.cfg.ports[WAN].ip) this.natInbound(copy, false);
     return this.firewallDecision(copy, port);
   }
 
@@ -403,20 +409,23 @@ export class RouterDevice extends L3Device {
       proto = pl.kind;
       insidePort = pl.srcPort;
     }
-    const outKey = `${proto}:${pkt.src}:${insidePort}`;
+    const outsidePort = pl.kind === 'ICMP' ? null : pl.dstPort;
+    // Eine Übersetzung je Verbindung (innen → Ziel), wie „show ip nat translations“
+    const outKey = `${proto}:${pkt.src}:${insidePort}:${pkt.dst}:${outsidePort ?? ''}`;
     let e = this.natOut.get(outKey);
     if (!e) {
-      e = { proto, insideIp: pkt.src, insidePort, publicPort: this.natNext++ };
+      e = { proto, insideIp: pkt.src, insidePort, publicPort: this.natNext++, outsideIp: pkt.dst, outsidePort, packetsOut: 0, packetsIn: 0 };
       if (this.natNext > 65000) this.natNext = 1024;
       this.natOut.set(outKey, e);
       this.natIn.set(`${proto}:${e.publicPort}`, e);
     }
+    e.packetsOut++;
     pkt.src = this.cfg.ports[WAN].ip;
     if (pl.kind === 'ICMP') pl.id = e.publicPort;
     else pl.srcPort = e.publicPort;
   }
 
-  private natInbound(pkt: Ipv4Packet): boolean {
+  private natInbound(pkt: Ipv4Packet, count = true): boolean {
     const pl = pkt.payload;
     let key: string;
     if (pl.kind === 'ICMP') {
@@ -428,6 +437,7 @@ export class RouterDevice extends L3Device {
     }
     const e = this.natIn.get(key);
     if (!e) return false;
+    if (count) e.packetsIn++;
     pkt.dst = e.insideIp;
     if (pl.kind === 'ICMP') {
       if (pl.type === 'echo-reply') pl.id = e.insidePort;
@@ -499,6 +509,43 @@ export class RouterDevice extends L3Device {
     this.drop(t('sim.router.noDhcpHere', { op: m.op }));
   }
 
+  /** NAT: Schnittstellen (inside/outside) und Übersetzungstabelle wie „show ip nat translations“ */
+  private natStatus(): StatusTable[] {
+    const ports = this.cfg.ports;
+    const wanIp = ports[WAN]?.ip || '';
+    const sock = (ip: string, port: number | null) => (port === null ? ip : `${ip}:${port}`);
+    const inside = ports.filter((_, i) => i !== WAN && this.portConfigured(i));
+    return [
+      {
+        title: t('sim.router.natIfaces'),
+        head: [t('sim.common.iface'), t('sim.router.colRole'), t('sim.common.address')],
+        rows: [
+          ...inside.map((p) => [p.name, t('sim.router.natInside'), `${networkAddress(p.ip, p.mask)}/${prefixLength(p.mask)}`]),
+          [ports[WAN]?.name ?? 'WAN', t('sim.router.natOutside'), wanIp || '–'],
+        ],
+        ...(this.natEnabled ? {} : { note: t('sim.router.natNoWan') }),
+      },
+      {
+        title: t('sim.router.natTable'),
+        note: t('sim.router.natTableNote', { wan: wanIp || 'WAN' }),
+        head: [
+          t('sim.router.colProto'),
+          t('sim.router.colInsideLocal'),
+          t('sim.router.colInsideGlobal'),
+          t('sim.router.colOutsideGlobal'),
+          t('sim.router.colPackets'),
+        ],
+        rows: [...this.natOut.values()].map((e) => [
+          e.proto,
+          sock(e.insideIp, e.insidePort),
+          sock(wanIp, e.publicPort),
+          sock(e.outsideIp, e.outsidePort),
+          `${e.packetsOut} / ${e.packetsIn}`,
+        ]),
+      },
+    ];
+  }
+
   /** Firewall-Regeln mit Trefferzähler */
   private firewallStatus(): StatusTable[] {
     const fw = this.cfg.firewall;
@@ -546,14 +593,7 @@ export class RouterDevice extends L3Device {
         rows: [...this.ripNeighbors].map(([ip, port]) => [ip, port]),
       });
     }
-    if (this.cfg.nat) {
-      const wan = ports[WAN]?.ip || '?';
-      tables.push({
-        title: t('sim.router.natTable'),
-        head: [t('sim.router.colProto'), t('sim.router.colInside'), t('sim.router.colOutside')],
-        rows: [...this.natOut.values()].map((e) => [e.proto, `${e.insideIp}:${e.insidePort}`, `${wan}:${e.publicPort}`]),
-      });
-    }
+    if (this.cfg.nat) tables.push(...this.natStatus());
     if (this.v6) {
       const rows6: string[][] = [];
       ports.forEach((p, i) => {

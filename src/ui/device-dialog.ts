@@ -127,6 +127,7 @@ function renderTable(tbl: StatusTable): HTMLElement {
     'section',
     {},
     h('h3', {}, tbl.title),
+    tbl.note ? h('p', { class: 'muted' }, tbl.note) : null,
     tbl.rows.length
       ? h(
           'table',

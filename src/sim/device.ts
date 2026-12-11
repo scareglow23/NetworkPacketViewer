@@ -4,6 +4,8 @@ import type { Frame } from '../net/packets';
 
 export interface StatusTable {
   title: string;
+  /** optionaler Erklärtext unter der Überschrift */
+  note?: string;
   head: string[];
   rows: string[][];
 }
