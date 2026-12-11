@@ -60,7 +60,7 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
     "interfaces": { "Gi0/0": {"ip":"192.168.1.1","mask":"255.255.255.0"},
                     "Gi0/1": {"ip":"192.168.2.1","relay":"192.168.1.10"},   // relay = DHCP-Relay → Server-IP
                     "WAN":   {"ip":"203.0.113.2"} },
-    "defaultRoute": "203.0.113.1", "routes": [{"network":"10.0.0.0","mask":"255.0.0.0","nextHop":"192.168.2.2"}],
+    "defaultRoute": "203.0.113.1" (= statische Route 0.0.0.0 0.0.0.0 203.0.113.1), "routes": [{"network":"10.0.0.0","mask":"255.0.0.0","nextHop":"192.168.2.2"}],
     "nat": true (PAT am WAN-Port), "dhcpPool": {start,count,mask,gateway,dns}
     "rip": true (dynamisches Routing, RIPv2 vereinfacht: meldet alle eigenen Netze an Nachbarrouter, lernt deren Netze;
                  an allen beteiligten Routern einschalten; statische Routen haben Vorrang; gelernte Routen in "status" mit R)
@@ -129,7 +129,7 @@ async function main(): Promise<void> {
       description: 'Beschreibt das vereinfachte Netz-Format, alle Gerätefelder und Prüfregel-Typen von PacketViewer. Zuerst aufrufen, bevor Netze oder Aufgaben gebaut werden.',
       inputSchema: {},
     },
-    async () => text(FORMAT_DOC + `\n# Beispiel\n${JSON.stringify(topologyToSpec(EXAMPLE_TASKS[3].solution()), null, 1)}`),
+    async () => text(FORMAT_DOC + `\n# Beispiel\n${JSON.stringify(topologyToSpec(EXAMPLE_TASKS[4].solution()), null, 1)}`),
   );
 
   server.registerTool(

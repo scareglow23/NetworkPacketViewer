@@ -1,5 +1,5 @@
 // Beispielnetz: PC, Notebook, Handy, Server → Switch → Router (NAT, DHCP) → Internet
-import { connect, createDevice, defaultFirewall, setWlanMode, type DeviceConfig, type DeviceType, type Topology } from './topology';
+import { connect, createDevice, defaultFirewall, setDefaultRoute, setWlanMode, type DeviceConfig, type DeviceType, type Topology } from './topology';
 import { t } from '../i18n';
 
 export const schoolPage = (): string => `<!doctype html>
@@ -49,7 +49,7 @@ export function createExample(): Topology {
   const router = add('router', 520, 220, (d) => {
     d.ports[0].ip = '192.168.1.1';
     d.ports[2].ip = '203.0.113.2';
-    d.gateway = '203.0.113.1';
+    setDefaultRoute(d, '203.0.113.1');
     d.nat = true;
     d.dhcpPool = {
       enabled: true,
@@ -138,7 +138,7 @@ export function createRipDemo(): Topology {
   // Ports: 0 = Gi0/0, 1 = Gi0/1, 2 = WAN (hier als normale Schnittstelle genutzt, ohne NAT)
   const r0 = router(240, 170, [['192.168.1.1', '255.255.255.0'], ['10.0.0.1', net], ['10.0.0.9', net]]);
   const r1 = router(500, 70, [['10.0.0.2', net], ['10.0.0.5', net], ['203.0.113.2', '255.255.255.0']]);
-  r1.gateway = '203.0.113.1';
+  setDefaultRoute(r1, '203.0.113.1');
   r1.nat = true;
   r1.rip = { enabled: true, defaultOriginate: true };
   const inet = add('internet', 800, 40);
@@ -257,7 +257,7 @@ export function createDmzDemo(): Topology {
     Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
     Object.assign(d.ports[1], { ip: '198.51.100.1', mask: '255.255.255.0' });
     Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
-    d.gateway = '203.0.113.1';
+    setDefaultRoute(d, '203.0.113.1');
     d.nat = true;
     d.firewall = {
       ...defaultFirewall(),
@@ -301,6 +301,27 @@ export const dmzPage = (): string => `<!doctype html>
 </html>`;
 
 /**
+ * DHCP: Der Router verteilt als DHCP-Server Adressen aus 192.168.1.100–149 an PC, Notebook und Handy.
+ * Im Simulationsmodus lassen sich DISCOVER → OFFER → REQUEST → ACK Schritt für Schritt verfolgen.
+ */
+export function createDhcpDemo(): Topology {
+  const { topo, add, link } = builder();
+  const r = add('router', 460, 110, (d) => {
+    Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
+    d.dhcpPool = { enabled: true, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '' };
+  });
+  const sw = add('switch', 460, 270);
+  const clients = [
+    add('pc', 200, 450, (d) => (d.dhcpClient = true)),
+    add('laptop', 460, 470, (d) => (d.dhcpClient = true)),
+    add('phone', 720, 450, (d) => (d.dhcpClient = true)),
+  ];
+  link(r, 0, sw, 0);
+  clients.forEach((d, i) => link(d, 0, sw, i + 1));
+  return topo;
+}
+
+/**
  * DNS: Drei Clients mit unterschiedlichem DNS-Server zum Vergleichen (nslookup, Browser).
  * - PC0 fragt den Schul-DNS: kennt die internen Namen und leitet alles andere an 8.8.8.8 weiter
  * - Notebook0 fragt direkt 8.8.8.8: Internetseiten ja, www.schule.lan nicht (kennt nur der Schul-DNS)
@@ -312,7 +333,7 @@ export function createDnsDemo(): Topology {
   const r = add('router', 460, 180, (d) => {
     Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
     Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
-    d.gateway = '203.0.113.1';
+    setDefaultRoute(d, '203.0.113.1');
     d.nat = true;
   });
   const sw = add('switch', 460, 330);

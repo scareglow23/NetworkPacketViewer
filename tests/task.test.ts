@@ -151,3 +151,20 @@ describe('Routing über zwei Router', () => {
     expect(res[0].ok).toBe(false);
   });
 });
+
+describe('Default-Route als statische Route', () => {
+  it('„0.0.0.0 0.0.0.0 203.0.113.1“ zählt wie das Feld Default-Route (Aufgabe „Ab ins Internet“)', async () => {
+    const { evaluate: ev, score: sc } = await import('../src/task/checker');
+    const ex = EXAMPLE_TASKS[3];
+    const t = structuredClone(ex.task.start);
+    const r = t.devices.find((d) => d.type === 'router')!;
+    r.ports[2].ip = '203.0.113.2';
+    r.ports[2].mask = '255.255.255.252';
+    r.nat = true;
+    r.routes = [{ network: '0.0.0.0', mask: '0.0.0.0', nextHop: '203.0.113.1' }];
+    expect(sc(ev(ex.task.checks, t))).toEqual({ points: 10, max: 10 });
+    const engine = new Engine(t);
+    const row = engine.device(r.id)!.status()[0].rows.find((x) => x[1] === '0.0.0.0/0');
+    expect(row?.[0]).toBe('S*');
+  });
+});

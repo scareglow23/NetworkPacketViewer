@@ -169,6 +169,8 @@ export class Toolbar {
     const menu = h('div', { class: 'dropdown' }, ...entries);
     menu.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - 300))}px`;
     menu.style.top = `${r.bottom + 4}px`;
+    // Lange Menüs (z. B. Aufgaben) nicht unten aus dem Fenster ragen lassen, sondern scrollen
+    menu.style.maxHeight = `${Math.max(160, window.innerHeight - r.bottom - 12)}px`;
     document.body.append(menu);
     this.menu = menu;
     this.anchor = anchor;
@@ -219,13 +221,14 @@ export class Toolbar {
     this.openMenu(anchor, [
       h('div', { class: 'menu-title' }, t('toolbar.examplesTitle')),
       this.item(t('toolbar.exSmall'), () => app.loadExample('klein'), t('toolbar.exSmallTitle')),
+      this.item(t('toolbar.exDhcp'), () => app.loadExample('dhcp'), t('toolbar.exDhcpTitle')),
+      this.item(t('toolbar.exDns'), () => app.loadExample('dns'), t('toolbar.exDnsTitle')),
       this.item(t('toolbar.exSchool'), () => app.loadExample('schule')),
       this.item(t('toolbar.exRouting'), () => app.loadExample('routing'), t('toolbar.exRoutingTitle')),
       this.item(t('toolbar.exRip'), () => app.loadExample('rip'), t('toolbar.exRipTitle')),
       this.item(t('toolbar.exHub'), () => app.loadExample('hub'), t('toolbar.exHubTitle')),
       this.item(t('toolbar.exStorm'), () => app.loadExample('sturm'), t('toolbar.exStormTitle')),
       this.item(t('toolbar.exWlan'), () => app.loadExample('wlan'), t('toolbar.exWlanTitle')),
-      this.item(t('toolbar.exDns'), () => app.loadExample('dns'), t('toolbar.exDnsTitle')),
       this.item(t('toolbar.exDmz'), () => app.loadExample('dmz'), t('toolbar.exDmzTitle')),
     ]);
   }

@@ -19,6 +19,7 @@ import {
   type DnsRecord,
   type PortConfig,
   type RouteConfig,
+  defaultRouteOf,
 } from '../model/topology';
 import { isValidIp, isValidMask, prefixToMask } from '../net/addr';
 import { isValidIp6, isValidPrefixLen, linkLocal } from '../net/ipv6';
@@ -678,7 +679,7 @@ export class DeviceDialog {
             this.renderTab();
           })
         : null,
-      on && cfg.rip?.defaultOriginate && !cfg.gateway ? h('p', { class: 'muted' }, t('dialog.ripDefaultNoGw')) : null,
+      on && cfg.rip?.defaultOriginate && !defaultRouteOf(cfg) ? h('p', { class: 'muted' }, t('dialog.ripDefaultNoGw')) : null,
     );
   }
 
@@ -703,7 +704,7 @@ export class DeviceDialog {
     const off = t('sim.common.off');
     const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');
     const configured = cfg.ports.filter((p) => p.ip).length;
-    const staticN = (cfg.routes ?? []).length + (cfg.gateway ? 1 : 0);
+    const staticN = (cfg.routes ?? []).length;
     const fw = cfg.firewall;
     return [
       this.nameField(cfg),
@@ -726,10 +727,6 @@ export class DeviceDialog {
         'router.routing',
         t('dialog.routing'),
         join(staticN ? t('dialog.secStatic', { n: staticN }) : t('dialog.secNoStatic'), cfg.rip?.enabled && 'RIP'),
-        textField(t('dialog.defaultRoute'), cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), {
-          validate: isValidIp,
-          placeholder: t('dialog.egIp', { ip: '203.0.113.1' }),
-        }),
         textArea(
           t('dialog.routes'),
           (cfg.routes ?? []).map((r) => `${r.network} ${r.mask} ${r.nextHop}`).join('\n'),
@@ -740,6 +737,7 @@ export class DeviceDialog {
           },
           '192.168.2.0 255.255.255.0 10.0.0.2',
         ),
+        h('p', { class: 'muted' }, t('dialog.routesDefaultHint')),
         this.ripFields(cfg),
       ),
       this.section(

@@ -1,5 +1,5 @@
 // Speichern/Laden der Topologie als JSON.
-import { DEVICE_TYPES, INTERNET_IP6, isWirelessPort, type DeviceConfig, type LinkConfig, type Topology } from './topology';
+import { DEVICE_TYPES, INTERNET_IP6, isWirelessPort, type DeviceConfig, type LinkConfig, type Topology, migrateRouterGateway } from './topology';
 import { t } from '../i18n';
 
 export const FILE_FORMAT = 'packetviewer';
@@ -51,5 +51,7 @@ export function fromJson(text: string): Topology {
   );
   // Kurzzeitig gab es STP fürs ganze Netz ("stp": false oben) → auf alle Switches übertragen
   if (obj.stp === false) for (const d of devices) if (d.type === 'switch') d.stp = false;
-  return { devices, links, ...(obj.ipv6 === true ? { ipv6: true } : {}) };
+  const topo: Topology = { devices, links, ...(obj.ipv6 === true ? { ipv6: true } : {}) };
+  migrateRouterGateway(topo);
+  return topo;
 }

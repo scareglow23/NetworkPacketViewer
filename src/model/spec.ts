@@ -19,6 +19,8 @@ import {
   type DnsRecord,
   type RouteConfig,
   type Topology,
+  defaultRouteOf,
+  setDefaultRoute,
 } from './topology';
 import { isValidIp, isValidMask } from '../net/addr';
 import { isValidIp6 } from '../net/ipv6';
@@ -276,8 +278,9 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
           return { prefix: ip, len, nextHop: r.nextHop };
         });
       }
-      if (s.defaultRoute !== undefined) d.gateway = s.defaultRoute;
       if (s.routes) d.routes = s.routes.map((r) => ({ network: r.network, mask: r.mask, nextHop: r.nextHop }));
+      // Kurzform im vereinfachten Format: "defaultRoute" = statische Route 0.0.0.0 0.0.0.0 <Next Hop>
+      if (s.defaultRoute !== undefined) setDefaultRoute(d, s.defaultRoute);
       if (s.nat !== undefined) d.nat = !!s.nat;
       if (s.rip !== undefined || s.ripDefault !== undefined) d.rip = { enabled: !!s.rip, ...(s.ripDefault ? { defaultOriginate: true } : {}) };
       if (s.dhcpPool) d.dhcpPool = { ...defaultPool(), enabled: true, ...s.dhcpPool };
@@ -436,8 +439,10 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
         };
       }
       if (d.routes6?.length) s.routes6 = d.routes6.map((r) => ({ prefix: `${r.prefix}/${r.len}`, nextHop: r.nextHop }));
-      if (d.gateway) s.defaultRoute = d.gateway;
-      if (d.routes?.length) s.routes = d.routes;
+      const def = defaultRouteOf(d) || d.gateway;
+      if (def) s.defaultRoute = def;
+      const routes = (d.routes ?? []).filter((r) => !(r.network === '0.0.0.0' && r.mask === '0.0.0.0'));
+      if (routes.length) s.routes = routes;
       if (d.nat) s.nat = true;
       if (d.rip?.enabled) s.rip = true;
       if (d.rip?.enabled && d.rip.defaultOriginate) s.ripDefault = true;
@@ -495,7 +500,7 @@ export function describeTopology(topo: Topology): string {
       .join(', ');
     const extra = [
       d.dhcpClient ? 'DHCP-Client' : '',
-      d.gateway ? (d.type === 'router' ? `Default-Route ${d.gateway}` : `GW ${d.gateway}`) : '',
+      d.type === 'router' ? (defaultRouteOf(d) ? `Default-Route ${defaultRouteOf(d)}` : '') : d.gateway ? `GW ${d.gateway}` : '',
       d.dns ? `DNS ${d.dns}` : '',
       d.nat ? 'NAT' : '',
       d.dhcpPool?.enabled ? `DHCP-Pool ab ${d.dhcpPool.start}` : '',

@@ -1,5 +1,5 @@
 // Aufgaben: Startnetz, Aufgabentext, Prüfregeln, Sperren; Dateiformate für Aufgabe (.pva) und Abgabe (.pvr).
-import { DEVICE_LABELS, type DeviceConfig, type DeviceType, type Topology } from './topology';
+import { DEVICE_LABELS, migrateRouterGateway, type DeviceConfig, type DeviceType, type Topology } from './topology';
 import { t, tDyn } from '../i18n';
 
 export type ConfigField =
@@ -195,6 +195,7 @@ export function normalizeTask(task: Task): Task {
   };
   t0.salt ??= newId();
   t0.start ??= { devices: [], links: [] };
+  migrateRouterGateway(t0.start);
   for (const c of t0.checks) {
     c.id ??= newId();
     c.points = Number.isFinite(c.points) && c.points > 0 ? c.points : 1;

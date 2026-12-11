@@ -260,8 +260,8 @@
     "colPort": "Port",
     "colMac": "MAC",
     "routing": "Routing",
-    "defaultRoute": "Default route (next hop, e.g. the provider's gateway)",
     "routes": "Static routes – one per line: network mask next-hop  (or network/prefix next-hop)",
+    "routesDefaultHint": "Default route (e.g. to the Internet): a static route to the network 0.0.0.0/0 – i.e. “0.0.0.0 0.0.0.0 <provider gateway>”. It appears as “S*” in the routing table.",
     "nat": "Enable NAT (PAT): inside addresses are replaced by the WAN address on the way to the Internet",
     "routerPoolNote": "The router assigns addresses on the interface whose network contains the start address.",
     "all": "all",
@@ -337,7 +337,7 @@
     "ripOn": "RIP active – announce own networks to neighbor routers and learn theirs",
     "ripInfo": "With RIP, routers exchange their networks automatically, so static routes are not needed. RIP must be enabled on all routers involved.",
     "ripDefault": "Pass on own default route to the other routers",
-    "ripDefaultNoGw": "Note: This router has no default route yet – enter it under “Default route” first, then it will be passed on via RIP.",
+    "ripDefaultNoGw": "Note: this router has no default route yet – first enter it as static route “0.0.0.0 0.0.0.0 <gateway>”, then it will be passed on via RIP.",
     "ripInfoOn": "The router announces all networks of its interfaces to its neighbors (multicast 224.0.0.9, UDP 520) and takes over their routes with the lowest hop count. Learned routes are listed with “R” in the “Status” tab. Static routes take precedence.",
     "secIfaces": "{n} of {total} with IP",
     "secV6Addr": "addresses",
@@ -360,65 +360,75 @@
     "deviceMissing": "Device {name} is missing",
     "t1": {
       "title": "1 · First network",
-      "text": "Build a small network with two PCs and a switch.\n\n1. Connect both PCs to the switch (“Connect” tool).\n2. Give both PCs an IP address from the network 192.168.10.0/24 (subnet mask 255.255.255.0).\n3. Use “ping” in the command prompt to test whether the PCs can reach each other.\n\nTip: the addresses must be different, but in the same network.",
+      "text": "Build a small network with two PCs and a switch yourself – the workspace is still empty.\n\n1. Place two PCs and a switch (click the icon in the toolbar at the top, then click on the workspace).\n2. Connect both PCs to the switch (“Connect” tool).\n3. Give both PCs an IP address from the network 192.168.10.0/24 (subnet mask 255.255.255.0).\n4. Use “ping” in the command prompt to test whether the PCs can reach each other.\n\nTip: the addresses must be different, but in the same network. The devices are automatically named PC0, PC1 and Switch0 – please do not rename them, otherwise the checklist cannot find them.",
+      "h0": "Have you placed two PCs and a switch?",
       "h1": "Is PC0 connected to the switch with a cable?",
       "h2": "Is PC1 connected to the switch with a cable?",
       "h3": "Are both IP addresses in the same network? Is the subnet mask correct?"
     },
     "t2": {
-      "title": "2 · DHCP and DNS",
-      "page": "Done – DNS and HTTP work!",
-      "text": "The laptop and the phone should get an address automatically and reach the school server by its name.\n\n1. Server: static IP 192.168.1.10 / 255.255.255.0, gateway 192.168.1.1.\n2. Router: enable the DHCP server (start 192.168.1.100, 50 addresses, gateway 192.168.1.1, DNS 192.168.1.10).\n3. Server → Services: enable the DNS server with the record “www.schule.lan 192.168.1.10”.\n4. Open www.schule.lan in the browser on the laptop.",
-      "h1": "Router → Config → DHCP server “active”",
-      "h2": "Is the start address of the pool in the router's network?",
-      "h3": "Does the DHCP server hand out the right DNS address? Is the DNS record correct?"
+      "title": "2 · DHCP",
+      "text": "The PC, laptop and phone should get their IP address automatically from the router.\n\n1. Router → Config → DHCP: switch the DHCP server to “active” (start 192.168.1.100, 50 addresses, gateway 192.168.1.1).\n2. PC0 is still set to a static address: Config → “automatic (DHCP)”.\n3. Use “ipconfig” in the command prompt to check which address the devices received (request a new one: “ipconfig /renew”).\n4. Test with “ping” from the laptop to PC0.",
+      "h1": "Router → Config → DHCP → “active”",
+      "h2": "Is the start address of the range in the router's network (192.168.1.x)?",
+      "h3": "PC0 → Config → IP address “automatic (DHCP)”",
+      "h4": "Do both devices have an address from 192.168.1.0/24? Check with “ipconfig”."
     },
     "t3": {
-      "title": "3 · Off to the Internet",
-      "text": "The school network works internally, but nobody gets onto the Internet.\n\nThe provider gave you the following data:\n  WAN address: 203.0.113.2 / 255.255.255.0\n  Provider gateway: 203.0.113.1\n\nConfigure the router's WAN port, the default route and NAT.\nUse “tracert www.example.com” to check which path the packets take.",
-      "h1": "Without NAT the replies do not come back – private addresses are not routed on the Internet.",
-      "h2": "The internal network must keep working."
+      "title": "3 · DNS",
+      "page": "Done – DNS and HTTP work!",
+      "text": "The laptop and the PC should reach the school server by its name www.schule.lan. DHCP is already running, the server has the static address 192.168.1.10.\n\n1. Server → Services → DNS server: switch it to “active” and add the record “www.schule.lan 192.168.1.10”.\n2. Router → Config → DHCP: enter 192.168.1.10 as DNS server – this way the laptop gets it automatically (then “ipconfig /renew”).\n3. PC0 has a static address: enter the DNS server 192.168.1.10 there by hand.\n4. Test with “nslookup www.schule.lan” and open the page in the laptop’s browser.",
+      "h1": "Server → Services → DNS server “active”, record “www.schule.lan 192.168.1.10”",
+      "h2": "Does the router's DHCP server pass on the DNS server 192.168.1.10? Is the DNS record correct?",
+      "h3": "PC0 → Config → DNS server 192.168.1.10"
     },
     "t4": {
-      "title": "4 · DHCP relay",
+      "title": "4 · Off to the Internet",
+      "text": "The school network works internally, but nobody gets onto the Internet.\n\nThe provider gave you the following data:\n  WAN address: 203.0.113.2 / 255.255.255.252 (/30)\n  Provider gateway: 203.0.113.1\n\nConfigure the router's WAN port, the default route and NAT.\nTip: a default route is a static route to the network 0.0.0.0 with the mask 0.0.0.0 – it matches every destination.\nUse “tracert www.example.com” to check which path the packets take.",
+      "h1": "Without NAT the replies do not come back – private addresses are not routed on the Internet.",
+      "h2": "The internal network must keep working.",
+      "h3": "The provider assigned a /30 network: mask 255.255.255.252. It contains exactly two addresses – 203.0.113.1 (provider) and 203.0.113.2 (your router)."
+    },
+    "t5": {
+      "title": "5 · DHCP relay",
       "office": "Office",
       "classroom": "Classroom",
       "text": "The school has two networks: office (192.168.1.0/24) and classroom (192.168.2.0/24).\nThe DHCP server is in the office network and has two ranges: “Office” and “Classroom” (see Server → Services).\nStill, the laptop and the phone only get APIPA addresses (169.254.x.x).\n\n1. Find out why the DHCP requests do not reach the server.\n2. Turn on the DHCP relay on the router at the right interface.\n3. Request a new address on the laptop and the phone (ipconfig /renew) and follow in\n   simulation mode how DISCOVER and OFFER pass the router (GIADDR!).",
       "h1": "Router → Config → DHCP relay: at the interface towards the classroom network",
       "h2": "DHCP broadcasts do not cross a router – that is what the relay (ip helper-address) is for."
     },
-    "t5": {
-      "title": "5 · Redundancy with Spanning Tree",
+    "t6": {
+      "title": "6 · Redundancy with Spanning Tree",
       "text": "If the connection between Switch0 and Switch1 fails, Switch0 is cut off from the network.\n\n1. Additionally connect Switch0 to Switch2 (redundant connection). This creates a loop!\n2. In simulation mode, send a packet from PC0 to PC1 and watch what happens to the ARP broadcast.\n3. Turn on Spanning Tree on all three switches (Config). A single switch without STP is enough for a storm! Watch the LEDs: one port gets blocked (orange).\n4. As a test, delete a connection between the switches: the blocked port takes over. (Use “Undo” to revert it.)",
       "h1": "“Connect” tool: connect Switch0 to Switch2.",
       "h2": "Switch → Config → Spanning Tree active."
     },
-    "t6": {
-      "title": "6 · Separating VLANs",
+    "t7": {
+      "title": "7 · Separating VLANs",
       "text": "All four PCs are connected to the same switch and reach each other.\nThe office (PC0, PC1) should be separated from the student network (PC2, PC3) – without a second switch.\n\n1. Switch → Config → VLANs: Fa0/1 and Fa0/2 in VLAN 10, Fa0/3 and Fa0/4 in VLAN 20.\n2. Test with ping: within a VLAN it works, between the VLANs it does not.\n3. In simulation mode, watch to which ports the ARP request is flooded.",
       "h1": "Office and student network must be in different VLANs."
     },
-    "t7": {
-      "title": "7 · Router-on-a-stick",
+    "t8": {
+      "title": "8 · Router-on-a-stick",
       "text": "VLAN 10 (192.168.10.0/24) and VLAN 20 (192.168.20.0/24) are already set up on the switch.\nSo that the VLANs can reach each other, the router should route between them over ONE cable.\n\n1. Switch: set port Fa0/8 (towards the router) to trunk.\n2. Router → Config → Subinterfaces: create Gi0/0.10 with 192.168.10.1 and Gi0/0.20 with 192.168.20.1.\n3. Test ping from PC0 (VLAN 10) to PC2 (VLAN 20) and look at the 802.1Q tag on the trunk in the PDU popup.",
       "h1": "Both VLANs must reach the router – so a trunk.",
       "h2": "Does the router have a subinterface for VLAN 10?",
       "h3": "Gateways of the PCs = IP of the subinterface in the respective VLAN."
     },
-    "t8": {
-      "title": "8 · IPv6 with SLAAC",
+    "t9": {
+      "title": "9 · IPv6 with SLAAC",
       "text": "The network should speak IPv6 – without entering anything on the end devices.\nFor IPv6 the end devices are set to “Automatic” and so far only have a link-local address (fe80::…).\n\n1. Router: Gi0/0 gets 2001:db8:1::1/64, Gi0/1 gets 2001:db8:2::1/64.\n2. Set RA to “SLAAC” on both interfaces.\n3. In simulation mode, watch Router Solicitation and Router Advertisement – and how the PCs\n   build their address from prefix + MAC (EUI-64). ipconfig shows the result.\n4. Test ping between the networks with the IPv6 addresses.",
       "h1": "Does PC0 already have an IPv6 address? No Router Advertisement, no SLAAC.",
       "h2": "Both router interfaces need an address and enabled RAs."
     },
-    "t9": {
-      "title": "9 · IPv6 with DHCPv6 and DNS",
+    "t10": {
+      "title": "10 · IPv6 with DHCPv6 and DNS",
       "page": "Reachable via IPv6.",
       "text": "The network runs on IPv6 only. So far the end devices build their address via SLAAC – but they do not know a DNS server. That is why a DHCPv6 server should hand out the addresses and the DNS server.\n\n1. Server0: turn on the DHCPv6 server – prefix 2001:db8:1::/64, DNS server 2001:db8:1::10.\n2. Router: set RA on Gi0/0 to “DHCPv6 (address)” (M flag). Alternatively, “SLAAC + DNS via DHCPv6” (O flag) is enough for the DNS server – try both and compare in simulation mode.\n3. ipconfig on PC0 shows address and DNS server. Open www.schule.lan in the browser.",
       "h1": "Does PC0 know a DNS server (IPv6)? It only gets one via DHCPv6 – check the RA flag on the router."
     },
-    "t10": {
-      "title": "10 · Firewall",
+    "t11": {
+      "title": "11 · Firewall",
       "webserver": "Webserver",
       "text": "The web server is in its own network (192.168.2.0/24). From the student network only the web page should be reachable – everything else to the server is blocked.\n\n1. Turn on the firewall on the router.\n2. Allow TCP port 80 to the web server 192.168.2.10 and then block all other traffic to the network 192.168.2.0/24. The order of the rules matters!\n3. The Internet should keep working.\n4. In simulation mode, watch where a blocked packet is dropped (OSI view at the router).",
       "h1": "The rule “allow TCP port 80” must come before the block.",
@@ -1285,6 +1295,8 @@
     "examplesTitle": "Example networks",
     "exSmall": "Small network – switch, 2 PCs, laptop",
     "exSmallTitle": "Good for getting started: one network, static IP addresses",
+    "exDhcp": "DHCP – assigning addresses automatically",
+    "exDhcpTitle": "As DHCP server, the router hands out addresses from 192.168.1.100–149 to the PC, laptop and phone. Follow DISCOVER, OFFER, REQUEST and ACK step by step in simulation mode; request a new one with “ipconfig /renew”",
     "exSchool": "School network – router, server, DHCP, DNS, Internet",
     "exRouting": "Static routing – 3 routers, 2 networks",
     "exRoutingTitle": "Two LANs (192.168.1.0/24 and 192.168.2.0/24) connected via three routers. Each router only knows the remote networks through static routes – follow the path with tracert, delete a route and watch where the packets are dropped",
@@ -1306,7 +1318,7 @@
     "exRipTitle": "Two LANs, four routers in a ring, no static routes: the routers learn the networks via RIP. Delete a cable between two routers and watch RIP find the other path. Router1 passes on its default route to the internet via RIP",
     "exDmz": "DMZ with firewall – public web server, protected LAN",
     "exDmzTitle": "Router with firewall and three networks: the web server in the DMZ can be reached from the internet via HTTP (Visitor → http://198.51.100.10), the LAN cannot. The web server itself may not access the LAN. Look at the rules and hit counters on the router",
-    "exDns": "DNS – name resolution (three clients compared)",
-    "exDnsTitle": "PC0 asks the school DNS (knows www.schule.lan and forwards everything else to 8.8.8.8), Laptop0 asks 8.8.8.8 directly (cannot find www.schule.lan), PC1 has no DNS server (only IP addresses work). Compare with nslookup or in the browser"
+    "exDns": "DNS – name resolution",
+    "exDnsTitle": "PC0 asks the school DNS (knows www.schule.lan and forwards everything else to 8.8.8.8), Laptop0 asks 8.8.8.8 directly (cannot find www.schule.lan), PC1 has no DNS server (only IP addresses work). Try it with nslookup or in the browser"
   }
 }

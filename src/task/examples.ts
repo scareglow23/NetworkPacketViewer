@@ -1,5 +1,5 @@
 // Mitgelieferte Beispielaufgaben (mit Musterlösung für die Tests).
-import { connect, createDevice, defaultFirewall, defaultPool6, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
+import { connect, createDevice, defaultFirewall, defaultPool6, setDefaultRoute, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { createExample } from '../model/example';
 import { emptyTask, newId, type Check, type CheckDraft, type Task } from '../model/task';
 import { t } from '../i18n';
@@ -33,56 +33,51 @@ const c = (x: CheckDraft): Check => ({ ...x, id: newId() }) as Check;
 
 // ---------- 1: Erstes Netzwerk ----------
 
+// Leeres Startnetz: Die Schüler platzieren die Geräte selbst. Die Regeln sprechen die Geräte deshalb über
+// ihre automatischen Namen an (PC0, PC1, Switch0 – in beiden Sprachen gleich).
 function firstNetwork(): ExampleTask {
-  const { topo, add } = builder();
-  const sw = add('switch', 400, 160);
-  const pc0 = add('pc', 260, 340);
-  const pc1 = add('pc', 540, 340);
-  const task = emptyTask(topo);
+  const task = emptyTask({ devices: [], links: [] });
   task.title = t('examples.t1.title');
   task.text = t('examples.t1.text');
   task.checks = [
-    c({ type: 'link', a: pc0.id, b: sw.id, points: 1, hint: t('examples.t1.h1') }),
-    c({ type: 'link', a: pc1.id, b: sw.id, points: 1, hint: t('examples.t1.h2') }),
-    c({ type: 'ping', from: pc0.id, to: pc1.id, expect: true, points: 2, hint: t('examples.t1.h3') }),
-    c({ type: 'ping', from: pc1.id, to: pc0.id, expect: true, points: 2 }),
+    c({ type: 'devices', deviceType: 'pc', min: 2, points: 1, hint: t('examples.t1.h0') }),
+    c({ type: 'devices', deviceType: 'switch', min: 1, points: 1, hint: t('examples.t1.h0') }),
+    c({ type: 'link', a: 'PC0', b: 'Switch0', points: 1, hint: t('examples.t1.h1') }),
+    c({ type: 'link', a: 'PC1', b: 'Switch0', points: 1, hint: t('examples.t1.h2') }),
+    c({ type: 'ping', from: 'PC0', to: 'PC1', expect: true, points: 2, hint: t('examples.t1.h3') }),
+    c({ type: 'ping', from: 'PC1', to: 'PC0', expect: true, points: 2 }),
   ];
-  task.locks.allowAdd = true;
   return {
     task,
     solution: () => {
-      const t = structuredClone(task.start);
-      const s = byType(t, 'switch', 0);
-      const a = byType(t, 'pc', 0);
-      const b = byType(t, 'pc', 1);
-      a.ports[0].ip = '192.168.10.1';
-      b.ports[0].ip = '192.168.10.2';
-      connect(t, { device: a.id, port: 0 }, { device: s.id, port: 0 });
-      connect(t, { device: b.id, port: 0 }, { device: s.id, port: 1 });
-      return t;
+      const { topo, add, link } = builder();
+      const s = add('switch', 400, 160);
+      const a = add('pc', 260, 340, (d) => (d.ports[0].ip = '192.168.10.1'));
+      const b = add('pc', 540, 340, (d) => (d.ports[0].ip = '192.168.10.2'));
+      link(a, 0, s, 0);
+      link(b, 0, s, 1);
+      return topo;
     },
   };
 }
 
-// ---------- 2: DHCP und DNS ----------
+// ---------- 2: DHCP ----------
 
-function dhcpDns(): ExampleTask {
+function dhcp(): ExampleTask {
   const { topo, add, link } = builder();
   const r = add('router', 420, 90, (d) => {
     d.ports[0].ip = '192.168.1.1';
   });
   const sw = add('switch', 420, 230);
-  const srv = add('server', 700, 380, (d) => {
-    if (d.services) d.services.http.page = `<!doctype html>\n<html><body style="font-family:sans-serif">\n  <h1>${t('examples.schoolServer')}</h1>\n  <p>${t('examples.t2.page')}</p>\n</body></html>`;
-  });
-  const nb = add('laptop', 260, 400, (d) => {
+  const pc = add('pc', 200, 400);
+  const nb = add('laptop', 420, 420, (d) => {
     d.dhcpClient = true;
   });
-  const ph = add('phone', 470, 420, (d) => {
+  const ph = add('phone', 640, 400, (d) => {
     d.dhcpClient = true;
   });
   link(r, 0, sw, 0);
-  link(sw, 1, srv, 0);
+  link(sw, 1, pc, 0);
   link(sw, 2, nb, 0);
   link(sw, 3, ph, 0);
 
@@ -90,12 +85,60 @@ function dhcpDns(): ExampleTask {
   task.title = t('examples.t2.title');
   task.text = t('examples.t2.text');
   task.checks = [
-    c({ type: 'config', device: srv.id, field: 'ip', port: 0, value: '192.168.1.10', points: 1 }),
     c({ type: 'config', device: r.id, field: 'dhcpServer', port: 0, value: 'true', points: 1, hint: t('examples.t2.h1') }),
     c({ type: 'dhcp', device: nb.id, network: '192.168.1.0/24', points: 2, hint: t('examples.t2.h2') }),
     c({ type: 'dhcp', device: ph.id, network: '192.168.1.0/24', points: 1 }),
-    c({ type: 'config', device: srv.id, field: 'dnsServer', port: 0, value: 'true', points: 1 }),
-    c({ type: 'dns', from: nb.id, name: 'www.schule.lan', expectIp: '192.168.1.10', points: 2, hint: t('examples.t2.h3') }),
+    c({ type: 'config', device: pc.id, field: 'dhcpClient', port: 0, value: 'true', points: 1, hint: t('examples.t2.h3') }),
+    c({ type: 'dhcp', device: pc.id, network: '192.168.1.0/24', points: 1 }),
+    c({ type: 'ping', from: nb.id, to: pc.id, expect: true, points: 2, hint: t('examples.t2.h4') }),
+  ];
+  task.locks.allowAdd = false;
+  task.locks.allowDelete = false;
+  return {
+    task,
+    solution: () => {
+      const t = structuredClone(task.start);
+      byType(t, 'router', 0).dhcpPool = { enabled: true, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '' };
+      byType(t, 'pc', 0).dhcpClient = true;
+      return t;
+    },
+  };
+}
+
+// ---------- 3: DNS ----------
+
+function dns(): ExampleTask {
+  const { topo, add, link } = builder();
+  const r = add('router', 420, 90, (d) => {
+    d.ports[0].ip = '192.168.1.1';
+    d.dhcpPool = { enabled: true, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '' };
+  });
+  const sw = add('switch', 420, 230);
+  const srv = add('server', 700, 380, (d) => {
+    d.ports[0].ip = '192.168.1.10';
+    d.gateway = '192.168.1.1';
+    if (d.services) d.services.http.page = `<!doctype html>\n<html><body style="font-family:sans-serif">\n  <h1>${t('examples.schoolServer')}</h1>\n  <p>${t('examples.t3.page')}</p>\n</body></html>`;
+  });
+  const nb = add('laptop', 420, 420, (d) => {
+    d.dhcpClient = true;
+  });
+  const pc = add('pc', 160, 380, (d) => {
+    d.ports[0].ip = '192.168.1.20';
+    d.gateway = '192.168.1.1';
+  });
+  link(r, 0, sw, 0);
+  link(sw, 1, srv, 0);
+  link(sw, 2, nb, 0);
+  link(sw, 3, pc, 0);
+
+  const task = emptyTask(topo);
+  task.title = t('examples.t3.title');
+  task.text = t('examples.t3.text');
+  task.checks = [
+    c({ type: 'config', device: srv.id, field: 'dnsServer', port: 0, value: 'true', points: 1, hint: t('examples.t3.h1') }),
+    c({ type: 'dns', from: nb.id, name: 'www.schule.lan', expectIp: '192.168.1.10', points: 2, hint: t('examples.t3.h2') }),
+    c({ type: 'config', device: pc.id, field: 'dns', port: 0, value: '192.168.1.10', points: 1, hint: t('examples.t3.h3') }),
+    c({ type: 'dns', from: pc.id, name: 'www.schule.lan', expectIp: '192.168.1.10', points: 1 }),
     c({ type: 'http', from: nb.id, url: 'www.schule.lan', contains: t('examples.schoolServer'), expect: true, points: 2 }),
   ];
   task.locks.allowAdd = false;
@@ -105,38 +148,40 @@ function dhcpDns(): ExampleTask {
     solution: () => {
       const t = structuredClone(task.start);
       const s = byType(t, 'server', 0);
-      s.ports[0].ip = '192.168.1.10';
-      s.gateway = '192.168.1.1';
       if (s.services) s.services.dns = { enabled: true, records: [{ name: 'www.schule.lan', ip: '192.168.1.10' }] };
-      const rr = byType(t, 'router', 0);
-      rr.dhcpPool = { enabled: true, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '192.168.1.10' };
+      byType(t, 'router', 0).dhcpPool!.dns = '192.168.1.10';
+      byType(t, 'pc', 0).dns = '192.168.1.10';
       return t;
     },
   };
 }
 
-// ---------- 3: Ab ins Internet ----------
+// ---------- 4: Ab ins Internet ----------
 
 function internet(): ExampleTask {
   const topo = createExample();
   const r = byType(topo, 'router', 0);
   r.ports[2].ip = '';
-  r.gateway = '';
+  setDefaultRoute(r, '');
   r.nat = false;
   const task = emptyTask(topo);
   const pc = byType(topo, 'pc', 0);
   const nb = byType(topo, 'laptop', 0);
   const srv = byType(topo, 'server', 0);
   const inet = byType(topo, 'internet', 0);
-  task.title = t('examples.t3.title');
-  task.text = t('examples.t3.text');
+  // Transfernetz zum Provider: /30 – genau zwei Adressen, .1 für den Provider, .2 für den Router
+  inet.ports[0].mask = '255.255.255.252';
+  task.start = structuredClone(topo);
+  task.title = t('examples.t4.title');
+  task.text = t('examples.t4.text');
   task.checks = [
     c({ type: 'config', device: r.id, field: 'ip', port: 2, value: '203.0.113.2', points: 1 }),
+    c({ type: 'config', device: r.id, field: 'mask', port: 2, value: '255.255.255.252', points: 1, hint: t('examples.t4.h3') }),
     c({ type: 'config', device: r.id, field: 'defaultRoute', port: 0, value: '203.0.113.1', points: 1 }),
-    c({ type: 'ping', from: pc.id, to: inet.id, expect: true, points: 2, hint: t('examples.t3.h1') }),
+    c({ type: 'ping', from: pc.id, to: inet.id, expect: true, points: 2, hint: t('examples.t4.h1') }),
     c({ type: 'http', from: pc.id, url: 'www.example.com', contains: '', expect: true, points: 2 }),
     c({ type: 'ping', from: nb.id, to: 'www.beispiel.de', expect: true, points: 2 }),
-    c({ type: 'ping', from: pc.id, to: srv.id, expect: true, points: 1, hint: t('examples.t3.h2') }),
+    c({ type: 'ping', from: pc.id, to: srv.id, expect: true, points: 1, hint: t('examples.t4.h2') }),
   ];
   task.locks.readonly = [inet.id, srv.id];
   task.locks.allowAdd = false;
@@ -147,15 +192,15 @@ function internet(): ExampleTask {
       const t = structuredClone(task.start);
       const rr = byType(t, 'router', 0);
       rr.ports[2].ip = '203.0.113.2';
-      rr.ports[2].mask = '255.255.255.0';
-      rr.gateway = '203.0.113.1';
+      rr.ports[2].mask = '255.255.255.252';
+      setDefaultRoute(rr, '203.0.113.1');
       rr.nat = true;
       return t;
     },
   };
 }
 
-// ---------- 4: DHCP-Relay ----------
+// ---------- 5: DHCP-Relay ----------
 
 /** Zwei Netze an einem Router; der DHCP-Server steht im Netz A, die Clients im Netz B. */
 export function relayTopology(): Topology {
@@ -172,9 +217,9 @@ export function relayTopology(): Topology {
     d.dns = '192.168.1.10';
     if (d.services) {
       // Zwei Bereiche: Verwaltung (eigenes Netz) und Klassenzimmer (hinter dem Relay)
-      d.services.dhcp = { name: t('examples.t4.office'), enabled: true, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '192.168.1.10' };
+      d.services.dhcp = { name: t('examples.t5.office'), enabled: true, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '192.168.1.10' };
       d.services.dhcpExtra = [
-        { name: t('examples.t4.classroom'), enabled: true, start: '192.168.2.100', count: 50, mask: '255.255.255.0', gateway: '192.168.2.1', dns: '192.168.1.10' },
+        { name: t('examples.t5.classroom'), enabled: true, start: '192.168.2.100', count: 50, mask: '255.255.255.0', gateway: '192.168.2.1', dns: '192.168.1.10' },
       ];
       d.services.dns = { enabled: true, records: [{ name: 'www.schule.lan', ip: '192.168.1.10' }] };
     }
@@ -207,11 +252,11 @@ function dhcpRelay(): ExampleTask {
   const nb = byType(topo, 'laptop', 0);
   const ph = byType(topo, 'phone', 0);
   const task = emptyTask(topo);
-  task.title = t('examples.t4.title');
-  task.text = t('examples.t4.text');
+  task.title = t('examples.t5.title');
+  task.text = t('examples.t5.text');
   task.checks = [
-    c({ type: 'config', device: r.id, field: 'dhcpRelay', port: 1, value: '192.168.1.10', points: 2, hint: t('examples.t4.h1') }),
-    c({ type: 'dhcp', device: nb.id, network: '192.168.2.0/24', points: 3, hint: t('examples.t4.h2') }),
+    c({ type: 'config', device: r.id, field: 'dhcpRelay', port: 1, value: '192.168.1.10', points: 2, hint: t('examples.t5.h1') }),
+    c({ type: 'dhcp', device: nb.id, network: '192.168.2.0/24', points: 3, hint: t('examples.t5.h2') }),
     c({ type: 'dhcp', device: ph.id, network: '192.168.2.0/24', points: 2 }),
     c({ type: 'ping', from: nb.id, to: srv.id, expect: true, points: 2 }),
     c({ type: 'http', from: ph.id, url: 'www.schule.lan', contains: '', expect: true, points: 1 }),
@@ -231,7 +276,7 @@ function dhcpRelay(): ExampleTask {
   };
 }
 
-// ---------- 5: Redundanz mit Spanning Tree ----------
+// ---------- 6: Redundanz mit Spanning Tree ----------
 
 function stpRedundancy(): ExampleTask {
   const { topo, add, link } = builder();
@@ -252,11 +297,11 @@ function stpRedundancy(): ExampleTask {
   link(s2, 2, pc1, 0);
   link(s3, 2, pc2, 0);
   const task = emptyTask(topo);
-  task.title = t('examples.t5.title');
-  task.text = t('examples.t5.text');
+  task.title = t('examples.t6.title');
+  task.text = t('examples.t6.text');
   task.checks = [
-    c({ type: 'link', a: s1.id, b: s3.id, points: 2, hint: t('examples.t5.h1') }),
-    c({ type: 'config', device: s1.id, field: 'stp', port: 0, value: 'true', points: 1, hint: t('examples.t5.h2') }),
+    c({ type: 'link', a: s1.id, b: s3.id, points: 2, hint: t('examples.t6.h1') }),
+    c({ type: 'config', device: s1.id, field: 'stp', port: 0, value: 'true', points: 1, hint: t('examples.t6.h2') }),
     c({ type: 'config', device: s2.id, field: 'stp', port: 0, value: 'true', points: 1 }),
     c({ type: 'config', device: s3.id, field: 'stp', port: 0, value: 'true', points: 1 }),
     c({ type: 'ping', from: pc1.id, to: pc2.id, expect: true, points: 2 }),
@@ -276,7 +321,7 @@ function stpRedundancy(): ExampleTask {
   };
 }
 
-// ---------- 6: VLANs trennen ----------
+// ---------- 7: VLANs trennen ----------
 
 function vlanSeparation(): ExampleTask {
   const { topo, add, link } = builder();
@@ -288,8 +333,8 @@ function vlanSeparation(): ExampleTask {
   );
   pcs.forEach((pc, i) => link(pc, 0, sw, i));
   const task = emptyTask(topo);
-  task.title = t('examples.t6.title');
-  task.text = t('examples.t6.text');
+  task.title = t('examples.t7.title');
+  task.text = t('examples.t7.text');
   task.checks = [
     c({ type: 'config', device: sw.id, field: 'portVlan', port: 0, value: '10', points: 1 }),
     c({ type: 'config', device: sw.id, field: 'portVlan', port: 1, value: '10', points: 1 }),
@@ -297,7 +342,7 @@ function vlanSeparation(): ExampleTask {
     c({ type: 'config', device: sw.id, field: 'portVlan', port: 3, value: '20', points: 1 }),
     c({ type: 'ping', from: pcs[0].id, to: pcs[1].id, expect: true, points: 1 }),
     c({ type: 'ping', from: pcs[2].id, to: pcs[3].id, expect: true, points: 1 }),
-    c({ type: 'ping', from: pcs[0].id, to: pcs[2].id, expect: false, points: 2, hint: t('examples.t6.h1') }),
+    c({ type: 'ping', from: pcs[0].id, to: pcs[2].id, expect: false, points: 2, hint: t('examples.t7.h1') }),
     c({ type: 'ping', from: pcs[3].id, to: pcs[1].id, expect: false, points: 2 }),
   ];
   task.locks.allowAdd = false;
@@ -313,7 +358,7 @@ function vlanSeparation(): ExampleTask {
   };
 }
 
-// ---------- 7: Router-on-a-Stick ----------
+// ---------- 8: Router-on-a-Stick ----------
 
 function routerOnAStick(): ExampleTask {
   const { topo, add, link } = builder();
@@ -331,13 +376,13 @@ function routerOnAStick(): ExampleTask {
   pcs.forEach((pc, i) => link(pc, 0, sw, i));
   link(r, 0, sw, 7);
   const task = emptyTask(topo);
-  task.title = t('examples.t7.title');
-  task.text = t('examples.t7.text');
+  task.title = t('examples.t8.title');
+  task.text = t('examples.t8.text');
   task.checks = [
-    c({ type: 'config', device: sw.id, field: 'portVlan', port: 7, value: 'trunk', points: 2, hint: t('examples.t7.h1') }),
-    c({ type: 'ping', from: pcs[0].id, to: '192.168.10.1', expect: true, points: 1, hint: t('examples.t7.h2') }),
+    c({ type: 'config', device: sw.id, field: 'portVlan', port: 7, value: 'trunk', points: 2, hint: t('examples.t8.h1') }),
+    c({ type: 'ping', from: pcs[0].id, to: '192.168.10.1', expect: true, points: 1, hint: t('examples.t8.h2') }),
     c({ type: 'ping', from: pcs[2].id, to: '192.168.20.1', expect: true, points: 1 }),
-    c({ type: 'ping', from: pcs[0].id, to: pcs[2].id, expect: true, points: 3, hint: t('examples.t7.h3') }),
+    c({ type: 'ping', from: pcs[0].id, to: pcs[2].id, expect: true, points: 3, hint: t('examples.t8.h3') }),
     c({ type: 'ping', from: pcs[3].id, to: pcs[1].id, expect: true, points: 2 }),
   ];
   task.locks.readonly = pcs.map((p) => p.id);
@@ -357,7 +402,7 @@ function routerOnAStick(): ExampleTask {
   };
 }
 
-// ---------- 8: IPv6 mit SLAAC ----------
+// ---------- 9: IPv6 mit SLAAC ----------
 
 function ipv6Slaac(): ExampleTask {
   const { topo, add, link } = builder();
@@ -374,13 +419,13 @@ function ipv6Slaac(): ExampleTask {
   link(nb0, 0, sw1, 2);
   link(pc1, 0, sw2, 1);
   const task = emptyTask(topo);
-  task.title = t('examples.t8.title');
-  task.text = t('examples.t8.text');
+  task.title = t('examples.t9.title');
+  task.text = t('examples.t9.text');
   task.checks = [
     c({ type: 'config', device: r.id, field: 'ip6', port: 0, value: '2001:db8:1::1/64', points: 1 }),
     c({ type: 'config', device: r.id, field: 'ip6', port: 1, value: '2001:db8:2::1/64', points: 1 }),
-    c({ type: 'ping', from: pc0.id, to: '2001:db8:1::1', expect: true, points: 2, hint: t('examples.t8.h1') }),
-    c({ type: 'ping', from: pc0.id, to: pc1.id, expect: true, points: 3, hint: t('examples.t8.h2') }),
+    c({ type: 'ping', from: pc0.id, to: '2001:db8:1::1', expect: true, points: 2, hint: t('examples.t9.h1') }),
+    c({ type: 'ping', from: pc0.id, to: pc1.id, expect: true, points: 3, hint: t('examples.t9.h2') }),
     c({ type: 'ping', from: nb0.id, to: pc1.id, expect: true, points: 2 }),
   ];
   task.locks.readonly = [pc0.id, nb0.id, pc1.id];
@@ -398,7 +443,7 @@ function ipv6Slaac(): ExampleTask {
   };
 }
 
-// ---------- 9: IPv6 mit DHCPv6 und DNS ----------
+// ---------- 10: IPv6 mit DHCPv6 und DNS ----------
 
 function ipv6Dhcp(): ExampleTask {
   const { topo, add, link } = builder();
@@ -413,7 +458,7 @@ function ipv6Dhcp(): ExampleTask {
     Object.assign(d.ports[0], { ip6: '2001:db8:1::10', prefix6: 64 });
     d.gateway6 = '2001:db8:1::1';
     d.services!.dns = { enabled: true, records: [{ name: 'www.schule.lan', ip: '2001:db8:1::10' }] };
-    d.services!.http = { enabled: true, page: `<h1>${t('examples.schoolServer')}</h1><p>${t('examples.t9.page')}</p>` };
+    d.services!.http = { enabled: true, page: `<h1>${t('examples.schoolServer')}</h1><p>${t('examples.t10.page')}</p>` };
   });
   const pc0 = add('pc', 430, 400);
   const nb0 = add('laptop', 630, 400);
@@ -422,10 +467,10 @@ function ipv6Dhcp(): ExampleTask {
   link(pc0, 0, sw, 2);
   link(nb0, 0, sw, 3);
   const task = emptyTask(topo);
-  task.title = t('examples.t9.title');
-  task.text = t('examples.t9.text');
+  task.title = t('examples.t10.title');
+  task.text = t('examples.t10.text');
   task.checks = [
-    c({ type: 'dns', from: pc0.id, name: 'www.schule.lan', expectIp: '2001:db8:1::10', points: 3, hint: t('examples.t9.h1') }),
+    c({ type: 'dns', from: pc0.id, name: 'www.schule.lan', expectIp: '2001:db8:1::10', points: 3, hint: t('examples.t10.h1') }),
     c({ type: 'http', from: nb0.id, url: 'www.schule.lan', contains: t('examples.schoolServer'), expect: true, points: 2 }),
     c({ type: 'ping', from: pc0.id, to: nb0.id, expect: true, points: 1 }),
   ];
@@ -444,7 +489,7 @@ function ipv6Dhcp(): ExampleTask {
   };
 }
 
-// ---------- 10: Firewall ----------
+// ---------- 11: Firewall ----------
 
 function firewall(): ExampleTask {
   const { topo, add, link } = builder();
@@ -453,14 +498,14 @@ function firewall(): ExampleTask {
     Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
     Object.assign(d.ports[1], { ip: '192.168.2.1', mask: '255.255.255.0' });
     Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
-    d.gateway = '203.0.113.1';
+    setDefaultRoute(d, '203.0.113.1');
     d.nat = true;
   });
   const sw = add('switch', 230, 360);
   const pc0 = add('pc', 130, 500, (d) => Object.assign(d, { gateway: '192.168.1.1', dns: '8.8.8.8' }));
   const nb0 = add('laptop', 330, 500, (d) => Object.assign(d, { gateway: '192.168.1.1', dns: '8.8.8.8' }));
   const srv = add('server', 630, 360, (d) => {
-    d.name = t('examples.t10.webserver');
+    d.name = t('examples.t11.webserver');
     d.gateway = '192.168.2.1';
     d.services!.http = { enabled: true, page: `<h1>${t('examples.schoolServer')}</h1><p>Intranet</p>` };
   });
@@ -476,13 +521,13 @@ function firewall(): ExampleTask {
   link(nb0, 0, sw, 2);
   link(r, 1, srv, 0);
   const task = emptyTask(topo);
-  task.title = t('examples.t10.title');
-  task.text = t('examples.t10.text');
+  task.title = t('examples.t11.title');
+  task.text = t('examples.t11.text');
   task.checks = [
-    c({ type: 'http', from: pc0.id, url: '192.168.2.10', contains: t('examples.schoolServer'), expect: true, points: 2, hint: t('examples.t10.h1') }),
-    c({ type: 'ping', from: pc0.id, to: srv.id, expect: false, points: 2, hint: t('examples.t10.h2') }),
+    c({ type: 'http', from: pc0.id, url: '192.168.2.10', contains: t('examples.schoolServer'), expect: true, points: 2, hint: t('examples.t11.h1') }),
+    c({ type: 'ping', from: pc0.id, to: srv.id, expect: false, points: 2, hint: t('examples.t11.h2') }),
     c({ type: 'ping', from: nb0.id, to: srv.id, expect: false, points: 1 }),
-    c({ type: 'http', from: nb0.id, url: 'www.example.com', contains: '', expect: true, points: 2, hint: t('examples.t10.h3') }),
+    c({ type: 'http', from: nb0.id, url: 'www.example.com', contains: '', expect: true, points: 2, hint: t('examples.t11.h3') }),
   ];
   task.locks.readonly = [pc0.id, nb0.id, srv.id, inet.id];
   task.locks.allowAdd = false;
@@ -506,7 +551,8 @@ function firewall(): ExampleTask {
 
 export const EXAMPLE_TASKS: ExampleTask[] = [
   firstNetwork(),
-  dhcpDns(),
+  dhcp(),
+  dns(),
   internet(),
   dhcpRelay(),
   stpRedundancy(),

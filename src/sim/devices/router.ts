@@ -2,7 +2,7 @@
 import { L3Device } from '../l3';
 import type { StatusTable } from '../device';
 import { RIP_INFINITY, RIP_IP, RIP_MAC, RIP_PORT, type DhcpMessage, type IcmpType, type IpPacket, type Ipv4Packet, type Ipv6Packet, type RipEntry, type RipMessage, type UdpDatagram } from '../../net/packets';
-import type { Route6Config, RouteConfig } from '../../model/topology';
+import { defaultRouteOf, type Route6Config, type RouteConfig } from '../../model/topology';
 import { ALL_NODES, eq6, isLinkLocal, isValidIp6, network6, norm6, sameNet6 } from '../../net/ipv6';
 import { BROADCAST_IP, isPrivateIp, isValidIp, isValidMask, networkAddress, prefixLength, sameSubnet } from '../../net/addr';
 import { DhcpServer, Dhcp6Server, serveDhcp, serveDhcp6 } from '../services';
@@ -95,8 +95,9 @@ export class RouterDevice extends L3Device {
 
   /** Eigene Default-Route, die per RIP weitergegeben wird: nur wenn eingeschaltet und das Gateway erreichbar ist */
   private ripDefaultPort(): number | null {
-    if (!this.cfg.rip?.defaultOriginate || !isValidIp(this.cfg.gateway)) return null;
-    return this.connectedPort(this.cfg.gateway);
+    const gw = defaultRouteOf(this.cfg) || this.cfg.gateway;
+    if (!this.cfg.rip?.defaultOriginate || !isValidIp(gw)) return null;
+    return this.connectedPort(gw);
   }
 
   /** Schnittstellen, an denen RIP spricht: mit IP-Adresse und Kabel */
@@ -178,7 +179,7 @@ export class RouterDevice extends L3Device {
       if (!isValidIp(e.network) || !isValidMask(e.mask)) continue;
       if (e.mask === DEFAULT_NET) {
         // Default-Route: nur übernehmen, wenn der Router keine eigene hat (statisch hat Vorrang)
-        if (e.network !== DEFAULT_NET || isValidIp(this.cfg.gateway)) continue;
+        if (e.network !== DEFAULT_NET || isValidIp(defaultRouteOf(this.cfg) || this.cfg.gateway)) continue;
       } else if (this.connectedPort(e.network) !== null) continue; // eigenes Netz: direkt verbunden ist immer besser
       const key = `${e.network}/${e.mask}`;
       const metric = Math.min(e.metric, RIP_INFINITY);
@@ -525,7 +526,8 @@ export class RouterDevice extends L3Device {
     for (const r of this.routes()) {
       if (!isValidIp(r.network) || !isValidMask(r.mask) || !isValidIp(r.nextHop)) continue;
       const p = this.connectedPort(r.nextHop);
-      rows.push(['S', `${r.network}/${prefixLength(r.mask)}`, r.nextHop, p !== null ? ports[p].name : t('sim.router.nhUnreachable')]);
+      // 0.0.0.0/0 als statische Route ist eine Default-Route (wie „ip route 0.0.0.0 0.0.0.0 …“ bei Cisco)
+      rows.push([prefixLength(r.mask) === 0 ? 'S*' : 'S', `${r.network}/${prefixLength(r.mask)}`, r.nextHop, p !== null ? ports[p].name : t('sim.router.nhUnreachable')]);
     }
     for (const r of this.ripTable.values()) {
       rows.push([r.mask === DEFAULT_NET ? 'R*' : 'R', `${r.network}/${prefixLength(r.mask)}`, `${r.nextHop} (${t('sim.rip.hops', { n: r.metric })})`, ports[r.port]?.name ?? '?']);

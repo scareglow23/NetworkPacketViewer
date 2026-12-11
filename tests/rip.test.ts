@@ -117,7 +117,7 @@ describe('RIP: Default-Route weitergeben', () => {
 
   it('eigene Default-Route hat Vorrang vor der gelernten', () => {
     const topo = createRipDemo();
-    topo.devices.find((d) => d.name === 'Router0')!.gateway = '10.0.0.10';
+    topo.devices.find((d) => d.name === 'Router0')!.routes = [{ network: '0.0.0.0', mask: '0.0.0.0', nextHop: '10.0.0.10' }];
     const { router } = setup(topo);
     expect(router('Router0').ripTable.has(DEF)).toBe(false);
     expect(router('Router0').route('8.8.8.8')?.nextHop).toBe('10.0.0.10');

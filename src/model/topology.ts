@@ -415,6 +415,26 @@ export function parseVlanList(s: string | undefined): Set<number> | null {
   return out;
 }
 
+/** Default-Route eines Routers = Next Hop der statischen Route 0.0.0.0/0 ('' = keine) */
+export function defaultRouteOf(d: DeviceConfig): string {
+  return d.routes?.find((r) => r.network.trim() === '0.0.0.0' && r.mask.trim() === '0.0.0.0')?.nextHop ?? '';
+}
+
+/** Default-Route eines Routers setzen (ersetzt eine vorhandene 0.0.0.0/0; leer = entfernen) */
+export function setDefaultRoute(d: DeviceConfig, nextHop: string): void {
+  const rest = (d.routes ?? []).filter((r) => !(r.network.trim() === '0.0.0.0' && r.mask.trim() === '0.0.0.0'));
+  d.routes = nextHop ? [...rest, { network: '0.0.0.0', mask: '0.0.0.0', nextHop }] : rest;
+}
+
+/** Ältere Netze: Router hatten ein eigenes Feld „Default-Route“ (gateway) → in die statische Route 0.0.0.0/0 übernehmen */
+export function migrateRouterGateway(topo: Topology): void {
+  for (const d of topo.devices) {
+    if (d.type !== 'router' || !d.gateway) continue;
+    if (!defaultRouteOf(d)) setDefaultRoute(d, d.gateway);
+    d.gateway = '';
+  }
+}
+
 export function isValidVlan(v: number): boolean {
   return Number.isInteger(v) && v >= 1 && v <= 4094;
 }

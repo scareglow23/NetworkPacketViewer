@@ -2,7 +2,7 @@
 import { Engine } from '../sim/engine';
 import { HostDevice, isApipa } from '../sim/devices/host';
 import { SwitchDevice } from '../sim/devices/switch';
-import { isEndDevice, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
+import { defaultRouteOf, isEndDevice, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { findRef, newId, describeCheck, type Check, type ConfigCheck } from '../model/task';
 import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask } from '../net/addr';
 import { eq6, isValidIp6 } from '../net/ipv6';
@@ -74,7 +74,8 @@ function configValue(d: DeviceConfig, c: ConfigCheck): string {
     case 'dns':
       return d.dns;
     case 'defaultRoute':
-      return d.type === 'router' ? d.gateway : '';
+      // Feld „Default-Route“ oder – gleichwertig – eine statische Route 0.0.0.0 0.0.0.0 <Next Hop>
+      return d.type === 'router' ? defaultRouteOf(d) || d.gateway : '';
     case 'dhcpClient':
       return String(d.dhcpClient);
     case 'nat':
