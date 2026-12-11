@@ -11,7 +11,7 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 ## Funktionen
 
 - **Geräte:** Router, Switch, Hub, Access Point, PC, Notebook, Handy, Server, Internet-Wolke. Es gibt einen Kabeltyp. Der Hub arbeitet nur auf Schicht 1 und gibt jeden Frame an alle Ports weiter – gut für den Vergleich mit dem Switch.
-- **Beispielnetze:** kleines Netz, Schulnetz, **Statisches Routing** (zwei LANs über drei Router mit statischen Routen), **Dynamisches Routing (RIP)** (vier Router im Ring – Kabel löschen und zusehen, wie RIP den anderen Weg findet), **Hub vs. Switch**, **WLAN** (Access Point mit Passwort; Notebook und Handy verbinden sich per Funk, ein Handy hat absichtlich das falsche Passwort) und **Broadcast-Sturm** (vier vermaschte Switches ohne Spanning Tree – ein Ping löst den Sturm aus; mit STP an den Switches läuft alles sauber).
+- **Beispielnetze:** kleines Netz, Schulnetz, **Statisches Routing** (zwei LANs über drei Router mit statischen Routen), **Dynamisches Routing (RIP)** (vier Router im Ring – Kabel löschen und zusehen, wie RIP den anderen Weg findet; Router1 gibt seine Default-Route ins Internet per RIP weiter), **Hub vs. Switch**, **WLAN** (Access Point mit Passwort; Notebook und Handy verbinden sich per Funk, ein Handy hat absichtlich das falsche Passwort) und **Broadcast-Sturm** (vier vermaschte Switches ohne Spanning Tree – ein Ping löst den Sturm aus; mit STP an den Switches läuft alles sauber).
 - **Sprache:** Deutsch oder Englisch, umschaltbar unter „Einstellungen“ → „Sprache“ (beim ersten Start gilt die Browsersprache). Alle Texte stehen in `src/i18n/de.json` und `src/i18n/en.json`; die Konsolenausgaben (ping, ipconfig …) bleiben unübersetzt.
 - **Editor:** Geräte platzieren, verschieben und löschen, Geräte verbinden (freier Port wird automatisch gewählt). IP-Adressen, Port-Namen und IPv6 im Menü „Einstellungen“. Mehrfachauswahl (Rahmen aufziehen, Strg/Umschalt+Klick, Strg+A; Ansicht verschieben mit Alt+Ziehen oder mittlerer Maustaste), gemeinsam verschieben und löschen, Kopieren/Einfügen/Duplizieren (Strg+C/V/D).
 - **Protokolle:** Ethernet, ARP, IPv4, ICMP, UDP, TCP (vereinfacht), DHCP, DNS (mit Weiterleitung) und HTTP.
@@ -55,6 +55,7 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 - Vereinfachtes RIPv2: Jeder Router meldet die Netze seiner Schnittstellen an die Nachbarn (Multicast 224.0.0.9, UDP 520) und übernimmt deren Netze mit der kleinsten Hop-Anzahl (Split Horizon, max. 15 Hops).
 - Updates gehen beim Start und nach jeder Änderung (Kabel, Adressen, RIP an/aus) raus. Auf die regelmäßigen Updates alle 30 Sekunden wird verzichtet, damit die Simulation zur Ruhe kommt.
 - Gelernte Routen stehen im Reiter „Status“ mit „R“ und der Hop-Anzahl, dazu die RIP-Nachbarn. Statische Routen haben Vorrang.
+- **Default-Route weitergeben:** Hat ein Router eine Default-Route (z. B. ins Internet), kann er sie per RIP an die anderen Router melden („Eigene Default-Route an die anderen Router weitergeben“). Dort erscheint sie als „R*“ 0.0.0.0/0. Eine eigene Default-Route hat Vorrang.
 - Der Filterknopf „RIP“ in der Ereignisliste erscheint nur, wenn ein Router RIP spricht.
 
 ## WLAN
@@ -135,7 +136,7 @@ tests/        Szenario-Tests
 
 ## Ideen für später
 
-- WLAN-Router (Router mit eingebautem Access Point), 802.11-Anmeldung als eigene Pakete, weitere Routertypen, OSPF, Default-Route per RIP weitergeben
+- WLAN-Router (Router mit eingebautem Access Point), 802.11-Anmeldung als eigene Pakete, weitere Routertypen, OSPF
 
 ## Lizenz
 

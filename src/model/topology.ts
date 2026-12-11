@@ -128,7 +128,7 @@ export interface DeviceConfig {
   services?: ServicesConfig;
   routes?: RouteConfig[];
   /** Router: dynamisches Routing mit RIP (Version 2, vereinfacht) */
-  rip?: { enabled: boolean };
+  rip?: { enabled: boolean; /** eigene Default-Route an die Nachbarn weitergeben (default-information originate) */ defaultOriginate?: boolean };
   nat?: boolean;
   dhcpPool?: DhcpPoolConfig;
   /** Switch: Spanning Tree aktiv (Standard: an) */

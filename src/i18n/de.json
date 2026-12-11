@@ -342,6 +342,8 @@
     "ripTitle": "Dynamisches Routing (RIP)",
     "ripOn": "RIP aktiv – eigene Netze an Nachbarrouter melden und deren Netze lernen",
     "ripInfo": "Mit RIP tauschen Router ihre Netze automatisch aus, statische Routen sind dann nicht nötig. RIP muss an allen beteiligten Routern eingeschaltet sein.",
+    "ripDefault": "Eigene Default-Route an die anderen Router weitergeben",
+    "ripDefaultNoGw": "Hinweis: Dieser Router hat noch keine Default-Route – erst unter „Default-Route“ eintragen, dann wird sie per RIP weitergegeben.",
     "ripInfoOn": "Der Router meldet alle Netze seiner Schnittstellen an die Nachbarn (Multicast 224.0.0.9, UDP 520) und übernimmt deren Routen mit der kleinsten Hop-Anzahl. Gelernte Routen stehen im Reiter „Status“ mit „R“. Statische Routen haben Vorrang.",
     "secIfaces": "{n} von {total} mit IP",
     "secV6Addr": "Adressen",
@@ -1290,6 +1292,6 @@
     "exWlan": "WLAN",
     "exWlanTitle": "Access Point mit Passwort: Notebook und Handy verbinden sich per Funk, ein Handy hat das falsche Passwort",
     "exRip": "Dynamisches Routing (RIP) – 4 Router im Ring",
-    "exRipTitle": "Zwei LANs, vier Router im Ring, keine statischen Routen: Die Router lernen die Netze per RIP. Ein Kabel zwischen zwei Routern löschen und beobachten, wie RIP den anderen Weg findet"
+    "exRipTitle": "Zwei LANs, vier Router im Ring, keine statischen Routen: Die Router lernen die Netze per RIP. Ein Kabel zwischen zwei Routern löschen und beobachten, wie RIP den anderen Weg findet. Router1 gibt seine Default-Route ins Internet per RIP weiter"
   }
 }

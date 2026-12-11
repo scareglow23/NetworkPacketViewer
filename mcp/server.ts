@@ -64,6 +64,7 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
     "nat": true (PAT am WAN-Port), "dhcpPool": {start,count,mask,gateway,dns}
     "rip": true (dynamisches Routing, RIPv2 vereinfacht: meldet alle eigenen Netze an Nachbarrouter, lernt deren Netze;
                  an allen beteiligten Routern einschalten; statische Routen haben Vorrang; gelernte Routen in "status" mit R)
+    "ripDefault": true (mit "rip": eigene defaultRoute per RIP an die anderen Router weitergeben, dort als R* 0.0.0.0/0)
     "firewall": { "rules": [ {"action":"allow","proto":"tcp","dst":"192.168.2.10","port":80},
                              {"action":"deny","proto":"any","src":"any","dst":"192.168.2.0/24","iface":"Gi0/0"} ],
                   "default": "allow", "stateful": true }

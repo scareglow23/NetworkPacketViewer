@@ -14,6 +14,9 @@ export const WAN = 2;
 /** Nach dem Start wird das erste RIP-Update einmal wiederholt (falls Switches noch im STP-Learning sind) */
 export const RIP_REPEAT = 22;
 
+/** Netz und Maske der Default-Route (0.0.0.0/0) */
+const DEFAULT_NET = '0.0.0.0';
+
 /** Von einem Nachbarn per RIP gelernte Route */
 export interface RipRoute {
   network: string;
@@ -90,6 +93,12 @@ export class RouterDevice extends L3Device {
     this.ripTimers.push(this.engine.setTimer(RIP_REPEAT, () => this.ripUpdateAll()));
   }
 
+  /** Eigene Default-Route, die per RIP weitergegeben wird: nur wenn eingeschaltet und das Gateway erreichbar ist */
+  private ripDefaultPort(): number | null {
+    if (!this.cfg.rip?.defaultOriginate || !isValidIp(this.cfg.gateway)) return null;
+    return this.connectedPort(this.cfg.gateway);
+  }
+
   /** Schnittstellen, an denen RIP spricht: mit IP-Adresse und Kabel */
   private ripPorts(): number[] {
     return this.cfg.ports.map((_, i) => i).filter((i) => this.portConfigured(i) && this.engine.peerOf(this.cfg.id, this.cfg.ports[i].parent ?? i));
@@ -120,6 +129,12 @@ export class RouterDevice extends L3Device {
       seen.add(key);
       out.push({ network, mask: p.mask, metric: 1 });
     });
+    // Default-Route weitergeben (nicht zurück in Richtung Gateway)
+    const dp = this.ripDefaultPort();
+    if (dp !== null && dp !== port) {
+      seen.add(`${DEFAULT_NET}/${DEFAULT_NET}`);
+      out.push({ network: DEFAULT_NET, mask: DEFAULT_NET, metric: 1 });
+    }
     for (const r of this.ripTable.values()) {
       const key = `${r.network}/${r.mask}`;
       if (r.port === port || seen.has(key) || r.metric + 1 >= RIP_INFINITY) continue; // Split Horizon
@@ -161,7 +176,10 @@ export class RouterDevice extends L3Device {
     const learned: string[] = [];
     for (const e of m.routes) {
       if (!isValidIp(e.network) || !isValidMask(e.mask)) continue;
-      if (this.connectedPort(e.network) !== null) continue; // eigenes Netz: direkt verbunden ist immer besser
+      if (e.mask === DEFAULT_NET) {
+        // Default-Route: nur übernehmen, wenn der Router keine eigene hat (statisch hat Vorrang)
+        if (e.network !== DEFAULT_NET || isValidIp(this.cfg.gateway)) continue;
+      } else if (this.connectedPort(e.network) !== null) continue; // eigenes Netz: direkt verbunden ist immer besser
       const key = `${e.network}/${e.mask}`;
       const metric = Math.min(e.metric, RIP_INFINITY);
       const old = this.ripTable.get(key);
@@ -509,7 +527,7 @@ export class RouterDevice extends L3Device {
       rows.push(['S', `${r.network}/${prefixLength(r.mask)}`, r.nextHop, p !== null ? ports[p].name : t('sim.router.nhUnreachable')]);
     }
     for (const r of this.ripTable.values()) {
-      rows.push(['R', `${r.network}/${prefixLength(r.mask)}`, `${r.nextHop} (${t('sim.rip.hops', { n: r.metric })})`, ports[r.port]?.name ?? '?']);
+      rows.push([r.mask === DEFAULT_NET ? 'R*' : 'R', `${r.network}/${prefixLength(r.mask)}`, `${r.nextHop} (${t('sim.rip.hops', { n: r.metric })})`, ports[r.port]?.name ?? '?']);
     }
     if (isValidIp(this.cfg.gateway)) {
       const p = this.connectedPort(this.cfg.gateway);

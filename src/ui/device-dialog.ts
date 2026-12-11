@@ -680,11 +680,20 @@ export class DeviceDialog {
       { class: 'rip-fields' },
       h('h4', {}, t('dialog.ripTitle')),
       checkField(t('dialog.ripOn'), on, (v) => {
-        cfg.rip = { enabled: v };
+        cfg.rip = { ...cfg.rip, enabled: v };
         this.commit();
         this.renderTab();
       }),
       h('p', { class: 'muted' }, on ? t('dialog.ripInfoOn') : t('dialog.ripInfo')),
+      // Default-Route weitergeben: nur sichtbar, wenn RIP an ist
+      on
+        ? checkField(t('dialog.ripDefault'), !!cfg.rip?.defaultOriginate, (v) => {
+            cfg.rip = { enabled: true, defaultOriginate: v };
+            this.commit();
+            this.renderTab();
+          })
+        : null,
+      on && cfg.rip?.defaultOriginate && !cfg.gateway ? h('p', { class: 'muted' }, t('dialog.ripDefaultNoGw')) : null,
     );
   }
 

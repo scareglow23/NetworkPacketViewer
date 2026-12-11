@@ -88,3 +88,46 @@ describe('RIP', () => {
     expect(engine.nextTime()).toBeNull();
   });
 });
+
+describe('RIP: Default-Route weitergeben', () => {
+  const DEF = '0.0.0.0/0.0.0.0';
+
+  it('Router1 meldet seine Default-Route, die anderen lernen sie als R*', () => {
+    const { router, ping } = setup();
+    expect(router('Router1').ripTable.has(DEF)).toBe(false);
+    for (const name of ['Router0', 'Router2', 'Router3']) {
+      const r = router(name);
+      expect(r.ripTable.has(DEF)).toBe(true);
+      expect(r.status()[0].rows.some((row) => row[0] === 'R*' && row[1] === '0.0.0.0/0')).toBe(true);
+    }
+    expect(router('Router0').ripTable.get(DEF)?.metric).toBe(1);
+    expect(router('Router3').ripTable.get(DEF)?.metric).toBe(2);
+    // aus beiden LANs ins Internet (NAT an Router1)
+    expect(ping('PC0', '8.8.8.8')).toBe(2);
+    expect(ping('PC1', '8.8.8.8')).toBe(2);
+  });
+
+  it('ohne Weitergabe: keine Default-Route bei den anderen, kein Internet', () => {
+    const topo = createRipDemo();
+    topo.devices.find((d) => d.name === 'Router1')!.rip = { enabled: true };
+    const { router, ping } = setup(topo);
+    expect(router('Router0').ripTable.has(DEF)).toBe(false);
+    expect(ping('PC0', '8.8.8.8')).toBe(0);
+  });
+
+  it('eigene Default-Route hat Vorrang vor der gelernten', () => {
+    const topo = createRipDemo();
+    topo.devices.find((d) => d.name === 'Router0')!.gateway = '10.0.0.10';
+    const { router } = setup(topo);
+    expect(router('Router0').ripTable.has(DEF)).toBe(false);
+    expect(router('Router0').route('8.8.8.8')?.nextHop).toBe('10.0.0.10');
+  });
+
+  it('Spec kennt "ripDefault"', () => {
+    const spec = topologyToSpec(createRipDemo());
+    expect(spec.devices.find((d) => d.name === 'Router1')?.ripDefault).toBe(true);
+    expect(spec.devices.find((d) => d.name === 'Router0')?.ripDefault).toBeUndefined();
+    const again = specToTopology(spec).topo;
+    expect(again.devices.find((d) => d.name === 'Router1')?.rip).toEqual({ enabled: true, defaultOriginate: true });
+  });
+});

@@ -121,6 +121,7 @@ export function createWlanDemo(): Topology {
 /**
  * Dynamisches Routing mit RIP: vier Router im Ring, zwei LANs, keine statischen Routen.
  * Zwischen den LANs gibt es zwei Wege (über Router1 oder Router3). Fällt ein Kabel aus, findet RIP den anderen Weg.
+ * Router1 hängt am Internet (NAT) und gibt seine Default-Route per RIP an die anderen Router weiter.
  *
  *              Router1
  *   LAN A – Router0       Router2 – LAN B
@@ -142,7 +143,11 @@ export function createRipDemo(): Topology {
     });
   // Ports: 0 = Gi0/0, 1 = Gi0/1, 2 = WAN (hier als normale Schnittstelle genutzt, ohne NAT)
   const r0 = router(240, 170, [['192.168.1.1', '255.255.255.0'], ['10.0.0.1', net], ['10.0.0.9', net]]);
-  const r1 = router(500, 70, [['10.0.0.2', net], ['10.0.0.5', net]]);
+  const r1 = router(500, 70, [['10.0.0.2', net], ['10.0.0.5', net], ['203.0.113.2', '255.255.255.0']]);
+  r1.gateway = '203.0.113.1';
+  r1.nat = true;
+  r1.rip = { enabled: true, defaultOriginate: true };
+  const inet = add('internet', 800, 40);
   const r2 = router(760, 170, [['192.168.2.1', '255.255.255.0'], ['10.0.0.6', net], ['10.0.0.14', net]]);
   const r3 = router(500, 270, [['10.0.0.10', net], ['10.0.0.13', net]]);
   const swA = add('switch', 240, 340);
@@ -159,6 +164,7 @@ export function createRipDemo(): Topology {
   link(r0, 1, r1, 0);
   link(r1, 1, r2, 1);
   link(r0, 2, r3, 0);
+  link(inet, 0, r1, 2);
   link(r3, 1, r2, 2);
   link(r0, 0, swA, 0);
   link(r2, 0, swB, 0);
