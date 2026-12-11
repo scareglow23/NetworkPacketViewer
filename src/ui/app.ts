@@ -1113,6 +1113,7 @@ export class App {
         }
       }
     } else if (this.mode === 'simulation') {
+      this.skipHidden();
       items = e
         .upcoming()
         .filter((d) => this.visible(d))
@@ -1121,6 +1122,21 @@ export class App {
     this.canvas.renderPackets(items, this.waitingPackets());
     requestAnimationFrame(this.loop);
   };
+
+  /**
+   * Simulation in Ruhe: Ausgefilterte Pakete sofort durchlaufen lassen, damit das nächste sichtbare Paket
+   * schon beim Absender liegt (sonst sieht man z. B. nach einer Webanfrage mit ausgeblendetem ARP/TCP nichts,
+   * bis man „Weiter“ klickt). Timer werden nicht ausgelöst – die Simulation läuft also nicht von selbst weiter.
+   */
+  private skipHidden(): void {
+    const e = this.engine;
+    for (let guard = 0; guard < 200; guard++) {
+      const ups = e.upcoming();
+      // Nächstes Ereignis ist nur ein Timer, ein sichtbares Paket steht an, oder Sturm: anhalten
+      if (ups.length === 0 || ups.some((d) => this.visible(d)) || e.inFlight().length > 100) return;
+      e.advance();
+    }
+  }
 
   /** Pakete, die an einem Gerät auf die ARP-Auflösung warten (werden am Gerät als Umschlag gezeigt). */
   waitingPackets(): WaitingPacket[] {
