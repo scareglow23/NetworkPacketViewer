@@ -1,7 +1,8 @@
 // Diskrete Ereignis-Simulation: Jede Übertragung über ein Kabel dauert genau einen Zeitschritt.
 // Die Engine kennt keine Oberfläche; die UI animiert die anstehenden Übertragungen.
 import { protoOf, summarize, type Frame, type Proto } from '../net/packets';
-import type { DeviceConfig, Topology } from '../model/topology';
+import type { DeviceConfig, LinkConfig, Topology } from '../model/topology';
+import { computeWlan, wlanSignature, type WlanProblem, type WlanState } from '../model/wireless';
 import type { SimDevice } from './device';
 import { HubDevice } from './devices/hub';
 import { SwitchDevice } from './devices/switch';
@@ -9,6 +10,7 @@ import { HostDevice } from './devices/host';
 import { ServerDevice } from './devices/server';
 import { RouterDevice } from './devices/router';
 import { InternetDevice } from './devices/internet';
+import { AccessPointDevice } from './devices/ap';
 import { t } from '../i18n';
 
 export interface Endpoint {
@@ -56,6 +58,8 @@ function createSimDevice(cfg: DeviceConfig, engine: Engine): SimDevice {
   switch (cfg.type) {
     case 'hub':
       return new HubDevice(cfg, engine);
+    case 'ap':
+      return new AccessPointDevice(cfg, engine);
     case 'switch':
       return new SwitchDevice(cfg, engine);
     case 'router':
@@ -109,7 +113,8 @@ export class Engine {
       const existing = this.devices.get(cfg.id);
       if (!existing || existing.cfg !== cfg) this.devices.set(cfg.id, createSimDevice(cfg, this));
     }
-    const links = new Set(this.topo.links.map((l) => l.id));
+    this.updateWlan();
+    const links = new Set(this.allLinks().map((l) => l.id));
     this.deliveries = this.deliveries.filter((d) => links.has(d.linkId));
     // Spanning Tree neu berechnen, wenn sich Kabel oder Geräte geändert haben
     const sig = this.topo.devices.map((d) => d.id).join() + '|' + this.topo.links.map((l) => `${l.a.device}:${l.a.port}-${l.b.device}:${l.b.port}`).join();
@@ -142,6 +147,8 @@ export class Engine {
     this.log = [];
     this.alerts.length = 0;
     this.time = 0;
+    this.wlanSig = null;
+    this.wlan = { links: [], stations: new Map() };
     this.sync();
   }
 
@@ -153,18 +160,92 @@ export class Engine {
     return this.topo.devices.find((d) => d.id === id)?.name ?? '?';
   }
 
+  // ---------- WLAN ----------
+
+  /** Aktuelle Funkverbindungen (aus SSID, Passwort und Abstand berechnet) */
+  wlan: WlanState = { links: [], stations: new Map() };
+  private wlanSig: string | null = null;
+  private wlanListeners = new Set<(station: string, ap: string | null) => void>();
+
+  /** Benachrichtigung, wenn sich ein Endgerät mit einem Access Point verbindet (ap) oder die Verbindung verliert (null) */
+  onWlanChange(fn: (station: string, ap: string | null) => void): () => void {
+    this.wlanListeners.add(fn);
+    return () => this.wlanListeners.delete(fn);
+  }
+
+  /** Funkverbindungen neu berechnen (nach Verschieben oder Ändern von SSID/Passwort). true, wenn sich etwas geändert hat. */
+  updateWlan(): boolean {
+    const sig = wlanSignature(this.topo);
+    if (sig === this.wlanSig) return false;
+    this.wlanSig = sig;
+    const before = this.wlan;
+    this.wlan = computeWlan(this.topo);
+    const changes: [string, string | null][] = [];
+    const ids = new Set([...before.stations.keys(), ...this.wlan.stations.keys()]);
+    for (const id of ids) {
+      const old = before.stations.get(id);
+      const now = this.wlan.stations.get(id);
+      if (old?.ap === now?.ap && old?.problem === now?.problem) continue;
+      if (now?.ap) {
+        this.result(id, t('sim.wlan.connected', { ap: this.name(now.ap), ssid: this.findCfg(id)?.wlan?.ssid ?? '' }), 'ok');
+        changes.push([id, now.ap]);
+      } else if (now?.problem) {
+        if (old?.ap || now.problem !== 'noSsid') this.result(id, this.wlanProblemText(now.problem), 'fail');
+        if (old?.ap) changes.push([id, null]);
+      } else if (old?.ap) changes.push([id, null]);
+    }
+    if (changes.length) {
+      const links = new Set(this.allLinks().map((l) => l.id));
+      this.deliveries = this.deliveries.filter((d) => links.has(d.linkId));
+      for (const [sta, ap] of changes) for (const fn of this.wlanListeners) fn(sta, ap);
+    }
+    this.changed();
+    return true;
+  }
+
+  wlanProblemText(p: WlanProblem): string {
+    return t(`sim.wlan.problem.${p}`);
+  }
+
+  private findCfg(id: string): DeviceConfig | undefined {
+    return this.topo.devices.find((d) => d.id === id);
+  }
+
+  /** Kabel und Funkverbindungen */
+  allLinks(): LinkConfig[] {
+    return this.wlan.links.length ? [...this.topo.links, ...this.wlan.links] : this.topo.links;
+  }
+
+  /** Alle Gegenstellen an einem Port (am Funkteil eines Access Points mehrere) */
+  peersOf(device: string, port: number): (Endpoint & { linkId: string })[] {
+    const out: (Endpoint & { linkId: string })[] = [];
+    for (const l of this.allLinks()) {
+      if (l.a.device === device && l.a.port === port) out.push({ ...l.b, linkId: l.id });
+      else if (l.b.device === device && l.b.port === port) out.push({ ...l.a, linkId: l.id });
+    }
+    return out;
+  }
+
   peerOf(device: string, port: number): (Endpoint & { linkId: string }) | null {
-    for (const l of this.topo.links) {
+    for (const l of this.allLinks()) {
       if (l.a.device === device && l.a.port === port) return { ...l.b, linkId: l.id };
       if (l.b.device === device && l.b.port === port) return { ...l.a, linkId: l.id };
     }
     return null;
   }
 
-  /** Legt einen Frame auf das Kabel am angegebenen Port. false, wenn kein Kabel steckt. */
-  transmit(device: string, port: number, frame: Frame): boolean {
-    const peer = this.peerOf(device, port);
-    if (!peer) return false;
+  /**
+   * Legt einen Frame auf das Kabel am angegebenen Port. false, wenn kein Kabel steckt.
+   * to: nur an dieses Gerät (Funkteil eines Access Points mit mehreren verbundenen Geräten).
+   */
+  transmit(device: string, port: number, frame: Frame, to?: string): boolean {
+    const peers = this.peersOf(device, port).filter((p) => to === undefined || p.device === to);
+    if (!peers.length) return false;
+    for (const peer of peers) this.transmitTo(device, port, peer, frame);
+    return true;
+  }
+
+  private transmitTo(device: string, port: number, peer: Endpoint & { linkId: string }, frame: Frame): void {
     // Im Sturm: Jede Leitung transportiert pro Schritt und Richtung nur begrenzt viele Frames –
     // so sind alle Leitungen gleich ausgelastet, statt dass wahllos einzelne Sendungen wegfallen
     if (this.deliveries.length >= Engine.BUSY_THRESHOLD) {
@@ -174,7 +255,7 @@ export class Engine {
       }
       const key = `${peer.linkId}|${device}`;
       const load = this.linkLoad.get(key) ?? 0;
-      if (load >= Engine.LINK_CAPACITY) return true; // Leitung voll: Frame geht verloren
+      if (load >= Engine.LINK_CAPACITY) return; // Leitung voll: Frame geht verloren
       this.linkLoad.set(key, load + 1);
     }
     if (this.deliveries.length >= Engine.MAX_IN_FLIGHT) {
@@ -187,7 +268,7 @@ export class Engine {
           info: t('l3.storm', { max: Engine.MAX_IN_FLIGHT }),
         });
       }
-      return true;
+      return;
     }
     this.deliveries.push({
       id: ++this.seq,
@@ -199,7 +280,6 @@ export class Engine {
       frame: structuredClone(frame),
     });
     this.changed();
-    return true;
   }
 
   setTimer(delay: number, fn: () => void): number {
@@ -259,9 +339,10 @@ export class Engine {
     const due = this.deliveries.filter((d) => d.time === t);
     this.deliveries = this.deliveries.filter((d) => d.time !== t);
     const dueTimers = [...this.timers.values()].filter((x) => x.time === t).sort((a, b) => a.id - b.id);
+    const links = new Set(this.allLinks().map((l) => l.id));
     for (const d of due) {
       const dev = this.devices.get(d.to.device);
-      if (!dev || !this.topo.links.some((l) => l.id === d.linkId)) continue;
+      if (!dev || !links.has(d.linkId)) continue;
       const entry = this.pushLog({
         time: t,
         at: this.name(d.to.device),
@@ -273,7 +354,7 @@ export class Engine {
       });
       this.current = d;
       // Kopie übergeben: Router ändern TTL/NAT direkt am Paket – der protokollierte Frame soll so bleiben, wie er ankam
-      dev.receive(structuredClone(d.frame), d.to.port);
+      dev.receive(structuredClone(d.frame), d.to.port, d.from);
       this.current = null;
       if (d.dropped) entry.dropped = d.dropped;
     }

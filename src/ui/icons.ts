@@ -28,6 +28,12 @@ const ICONS: Record<DeviceType, string> = {
        <circle cx="-5" cy="-1" r="2" fill="var(--icon-stroke)"/>
        <circle cx="5" cy="-1" r="2" fill="var(--icon-stroke)"/>
        <circle cx="15" cy="-1" r="2" fill="var(--icon-stroke)"/>`,
+  ap: `<rect x="-20" y="0" width="40" height="13" rx="3" ${S}/>
+       <line x1="-12" y1="0" x2="-15" y2="-11" ${L}/>
+       <line x1="12" y1="0" x2="15" y2="-11" ${L}/>
+       <path d="M-7 -12 A9 9 0 0 1 7 -12 M-4 -8 A5 5 0 0 1 4 -8" ${L}/>
+       <circle cx="0" cy="-4" r="1.6" fill="var(--icon-stroke)"/>
+       <circle cx="13" cy="6.5" r="2" fill="#2e9d55"/>`,
   router: `<path d="M-25 -6 V8 A25 8 0 0 0 25 8 V-6" ${S}/>
        <ellipse cx="0" cy="-6" rx="25" ry="8" ${S}/>
        <path d="M-12 -10 L-4 -7 M12 -2 L4 -5 M12 -10 L4 -7 M-12 -2 L-4 -5" ${L}/>`,

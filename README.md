@@ -10,8 +10,8 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 
 ## Funktionen
 
-- **Geräte:** Router, Switch, Hub, PC, Notebook, Handy, Server, Internet-Wolke. Es gibt einen Kabeltyp. Der Hub arbeitet nur auf Schicht 1 und gibt jeden Frame an alle Ports weiter – gut für den Vergleich mit dem Switch.
-- **Beispielnetze:** kleines Netz, Schulnetz, **Statisches Routing** (zwei LANs über drei Router mit statischen Routen), **Hub vs. Switch** und **Broadcast-Sturm** (vier vermaschte Switches ohne Spanning Tree – ein Ping löst den Sturm aus; mit STP an den Switches läuft alles sauber).
+- **Geräte:** Router, Switch, Hub, Access Point, PC, Notebook, Handy, Server, Internet-Wolke. Es gibt einen Kabeltyp. Der Hub arbeitet nur auf Schicht 1 und gibt jeden Frame an alle Ports weiter – gut für den Vergleich mit dem Switch.
+- **Beispielnetze:** kleines Netz, Schulnetz, **Statisches Routing** (zwei LANs über drei Router mit statischen Routen), **Hub vs. Switch**, **WLAN** (Access Point mit Passwort; Notebook und Handy verbinden sich per Funk, ein Handy hat absichtlich das falsche Passwort) und **Broadcast-Sturm** (vier vermaschte Switches ohne Spanning Tree – ein Ping löst den Sturm aus; mit STP an den Switches läuft alles sauber).
 - **Sprache:** Deutsch oder Englisch, umschaltbar unter „Einstellungen“ → „Sprache“ (beim ersten Start gilt die Browsersprache). Alle Texte stehen in `src/i18n/de.json` und `src/i18n/en.json`; die Konsolenausgaben (ping, ipconfig …) bleiben unübersetzt.
 - **Editor:** Geräte platzieren, verschieben und löschen, Geräte verbinden (freier Port wird automatisch gewählt). IP-Adressen, Port-Namen und IPv6 im Menü „Einstellungen“. Mehrfachauswahl (Rahmen aufziehen, Strg/Umschalt+Klick, Strg+A; Ansicht verschieben mit Alt+Ziehen oder mittlerer Maustaste), gemeinsam verschieben und löschen, Kopieren/Einfügen/Duplizieren (Strg+C/V/D).
 - **Protokolle:** Ethernet, ARP, IPv4, ICMP, UDP, TCP (vereinfacht), DHCP, DNS (mit Weiterleitung) und HTTP.
@@ -47,6 +47,13 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 - **DHCP-Relay** (`ip helper-address`): Router → Konfiguration → „DHCP-Relay“ an der Schnittstelle zum Client-Netz einschalten und die Server-IP eintragen. Standardmäßig ist es aus.
 - **APIPA:** Ohne DHCP-Server vergibt sich ein Client 169.254.x.y/16.
 - **DHCP-Konflikte:** Clients prüfen ihre Adresse per ARP-Probe und senden bei einem Konflikt DHCPDECLINE.
+
+## WLAN
+
+- **Access Point:** wird per Kabel an Switch oder Router angeschlossen und spannt ein Funknetz auf (SSID, Passwort; leeres Passwort = offenes Netz, sonst WPA2). Er arbeitet wie ein Switch zwischen Funk und Kabel und lernt MAC-Adressen.
+- **PC, Notebook, Handy:** im Gerätedialog unter „Verbindung“ von Kabel auf WLAN umschalten, SSID und Passwort eintragen.
+- **Verbindung:** Ein Gerät verbindet sich automatisch mit dem nächsten Access Point mit gleicher SSID und richtigem Passwort in Reichweite. Funkverbindungen erscheinen gestrichelt; die Reichweite zeigt ein Kreis, sobald ein Access Point oder ein WLAN-Gerät ausgewählt oder verschoben wird.
+- Nach dem Verbinden holt sich das Gerät per DHCP eine Adresse. Gründe für eine fehlende Verbindung (falsches Passwort, außer Reichweite …) stehen in der Ereignisliste, im Reiter „Status“ und bei `ipconfig`.
 
 ## VLANs und IPv6
 
@@ -119,7 +126,7 @@ tests/        Szenario-Tests
 
 ## Ideen für später
 
-- WLAN, weitere Routertypen, dynamisches Routing
+- WLAN-Router (Router mit eingebautem Access Point), 802.11-Anmeldung als eigene Pakete, weitere Routertypen, dynamisches Routing
 
 ## Lizenz
 

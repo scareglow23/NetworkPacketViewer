@@ -1,5 +1,5 @@
 // Beispielnetz: PC, Notebook, Handy, Server → Switch → Router (NAT, DHCP) → Internet
-import { connect, createDevice, type DeviceConfig, type DeviceType, type Topology } from './topology';
+import { connect, createDevice, setWlanMode, type DeviceConfig, type DeviceType, type Topology } from './topology';
 import { t } from '../i18n';
 
 const schoolPage = (): string => `<!doctype html>
@@ -79,6 +79,42 @@ export function createExample(): Topology {
   connect(topo, { device: inet.id, port: 0 }, { device: router.id, port: 2 });
   connect(topo, { device: router.id, port: 0 }, { device: sw.id, port: 0 });
   [pc, nb, ph, srv].forEach((d, i) => connect(topo, { device: d.id, port: 0 }, { device: sw.id, port: i + 1 }));
+  return topo;
+}
+
+/**
+ * WLAN: Router (DHCP) → Switch → PC per Kabel und ein Access Point („Schule“, Passwort geheim123).
+ * Notebook und Handy verbinden sich per Funk; ein zweites Handy hat ein falsches Passwort und bleibt draußen.
+ */
+export function createWlanDemo(): Topology {
+  const topo: Topology = { devices: [], links: [] };
+  const add = (type: DeviceType, x: number, y: number, setup?: (d: DeviceConfig) => void): DeviceConfig => {
+    const d = createDevice(type, x, y, topo);
+    setup?.(d);
+    topo.devices.push(d);
+    return d;
+  };
+  const wlan = (ssid: string, key: string) => (d: DeviceConfig) => {
+    setWlanMode(topo, d, true);
+    d.wlan = { ssid, key };
+    d.dhcpClient = true;
+  };
+  const router = add('router', 520, 90, (d) => {
+    d.ports[0].ip = '192.168.1.1';
+    d.dhcpPool = { enabled: true, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '' };
+  });
+  const sw = add('switch', 520, 210);
+  const pc = add('pc', 300, 360, (d) => {
+    d.ports[0].ip = '192.168.1.10';
+    d.gateway = '192.168.1.1';
+  });
+  const ap = add('ap', 640, 340, (d) => (d.wlan = { ssid: 'Schule', key: 'geheim123' }));
+  add('laptop', 540, 500, wlan('Schule', 'geheim123'));
+  add('phone', 760, 500, wlan('Schule', 'geheim123'));
+  add('phone', 860, 400, wlan('Schule', 'geheim'));
+  connect(topo, { device: router.id, port: 0 }, { device: sw.id, port: 0 });
+  connect(topo, { device: pc.id, port: 0 }, { device: sw.id, port: 1 });
+  connect(topo, { device: ap.id, port: 0 }, { device: sw.id, port: 2 });
   return topo;
 }
 

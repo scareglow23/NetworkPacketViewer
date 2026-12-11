@@ -1,5 +1,5 @@
 // Speichern/Laden der Topologie als JSON.
-import { DEVICE_TYPES, INTERNET_IP6, type DeviceConfig, type LinkConfig, type Topology } from './topology';
+import { DEVICE_TYPES, INTERNET_IP6, isWirelessPort, type DeviceConfig, type LinkConfig, type Topology } from './topology';
 import { t } from '../i18n';
 
 export const FILE_FORMAT = 'packetviewer';
@@ -42,9 +42,12 @@ export function fromJson(text: string): Topology {
       d.ports[0].ip6 = INTERNET_IP6;
       d.ports[0].prefix6 = 64;
     }
+    if (d.wlan) d.wlan = { ssid: String(d.wlan.ssid ?? ''), key: String(d.wlan.key ?? '') };
   }
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  const wired = (e: { device: string; port: number }) => !isWirelessPort(byId.get(e.device)!, e.port);
   const links = (obj.links as LinkConfig[]).filter(
-    (l) => l && l.a && l.b && ids.has(l.a.device) && ids.has(l.b.device) && typeof l.id === 'string',
+    (l) => l && l.a && l.b && ids.has(l.a.device) && ids.has(l.b.device) && typeof l.id === 'string' && !l.wireless && wired(l.a) && wired(l.b),
   );
   // Kurzzeitig gab es STP fürs ganze Netz ("stp": false oben) → auf alle Switches übertragen
   if (obj.stp === false) for (const d of devices) if (d.type === 'switch') d.stp = false;

@@ -123,7 +123,9 @@
     "deleteLink": "🗑 Verbindung löschen",
     "pasteHere": "📋 Hier einfügen (Strg+V)",
     "noIp": "keine IP",
-    "noIpv6": "keine IPv6"
+    "noIpv6": "keine IPv6",
+    "wlanRange": "Reichweite von „{ssid}“",
+    "wlanLink": "WLAN: {a} ↔ {b} (SSID „{ssid}“)"
   },
   "checker": {
     "notFound": "Gerät „{ref}“ nicht gefunden",
@@ -184,7 +186,8 @@
       "switch": "Switch",
       "hub": "Hub",
       "router": "Router",
-      "internet": "Internet"
+      "internet": "Internet",
+      "ap": "Access Point"
     },
     "nameBase": {
       "pc": "PC",
@@ -194,14 +197,16 @@
       "switch": "Switch",
       "hub": "Hub",
       "router": "Router",
-      "internet": "Internet"
+      "internet": "Internet",
+      "ap": "AP"
     },
     "trunk": "Trunk",
     "vlan": "VLAN {id}",
     "errSelf": "Ein Gerät kann nicht mit sich selbst verbunden werden.",
     "errPortUsed": "Der Port ist bereits belegt.",
     "defaultPageTitle": "Willkommen!",
-    "defaultPageText": "Diese Seite wird vom simulierten Webserver ausgeliefert."
+    "defaultPageText": "Diese Seite wird vom simulierten Webserver ausgeliefert.",
+    "errWireless": "{name}: Die WLAN-Schnittstelle braucht kein Kabel."
   },
   "dialog": {
     "tabs": {
@@ -323,7 +328,15 @@
     "open": "Öffnen",
     "loading": "Seite wird geladen … (DNS → TCP-Verbindung → HTTP-Anfrage)",
     "webPage": "Webseite",
-    "httpFrom": "HTTP {status} von {ip}"
+    "httpFrom": "HTTP {status} von {ip}",
+    "apInfo": "Ein Access Point verbindet WLAN-Geräte mit dem Kabelnetz (wie ein Switch mit Funk). Geräte mit derselben SSID und dem richtigen Passwort verbinden sich automatisch, wenn sie in Reichweite sind (Kreis auf der Arbeitsfläche, sichtbar bei Auswahl).",
+    "wlanKey": "Passwort",
+    "wlanOpen": "leer = offenes Netz",
+    "wlanWpa2": "Verschlüsselt (WPA2): Nur Geräte mit dem richtigen Passwort dürfen sich verbinden.",
+    "wlanOpenInfo": "Offenes Netz: Jedes Gerät mit dieser SSID darf sich verbinden, die Funkübertragung ist unverschlüsselt.",
+    "connection": "Verbindung",
+    "cable": "Kabel",
+    "wlanConnected": "✔ verbunden mit {ap}"
   },
   "examples": {
     "schoolServer": "Schulserver",
@@ -442,7 +455,9 @@
     "stIp": "IP-Adresse",
     "stMask": "Subnetzmaske",
     "stGateway": "Standard-Gateway",
-    "stDns": "DNS-Server"
+    "stDns": "DNS-Server",
+    "stWlanState": "Verbindung",
+    "stWlanConnected": "verbunden mit {ap}"
   },
   "l3": {
     "taggedNoSubif": "getaggter Frame (VLAN {vlan}) – kein Subinterface für dieses VLAN",
@@ -575,7 +590,9 @@
       "natBack": "NAT: Die Antwort an die WAN-Adresse wird über die NAT-Tabelle der inneren Adresse zugeordnet und weitergeleitet.",
       "v4Mine": "Die Ziel-IP {dst} {what} → IP-Header entfernen, weiter an {kind}.",
       "echo": "ICMP: Echo-Anfrage → eine Echo-Antwort wird an den Absender gesendet.",
-      "icmpResult": "ICMP: {summary} → das Ergebnis wird an ping/tracert gemeldet."
+      "icmpResult": "ICMP: {summary} → das Ergebnis wird an ping/tracert gemeldet.",
+      "apFlood": "Broadcast oder unbekanntes Ziel: Der Access Point gibt den Frame an Kabel und Funk weiter.",
+      "apBridge": "Der Access Point übersetzt nur zwischen Funk und Kabel – Schicht 3 bis 7 bleiben unverändert."
     },
     "field": {
       "srcMac": "Quell-MAC",
@@ -962,6 +979,26 @@
       "serverReply6": "DHCPv6 {op} ist eine Server-Antwort – hier ignoriert",
       "otherServer6": "DHCPv6 REQUEST gilt dem Server {server}",
       "poolFull6": "DHCPv6: Keine freie Adresse mehr im Bereich"
+    },
+    "wlan": {
+      "connected": "WLAN: verbunden mit {ap} (SSID „{ssid}“)",
+      "problem": {
+        "noSsid": "WLAN: keine SSID eingetragen",
+        "notFound": "WLAN: kein Access Point mit dieser SSID",
+        "range": "WLAN: Access Point außer Reichweite",
+        "key": "WLAN: falsches Passwort"
+      }
+    },
+    "ap": {
+      "noStp": "Access Point nimmt nicht an Spanning Tree teil",
+      "sameSide": "Ziel liegt auf derselben Seite – nicht weitergeleitet",
+      "security": "Sicherheit",
+      "open": "offen (unverschlüsselt)",
+      "range": "Reichweite",
+      "uplink": "Kabel (Fa0) zu",
+      "clients": "Verbundene WLAN-Geräte",
+      "device": "Gerät",
+      "macTable": "MAC-Tabelle"
     }
   },
   "simPanel": {
@@ -1215,6 +1252,8 @@
     "newTask": "✚ Neue Aufgabe aus aktuellem Netz",
     "editTask": "✎ Aufgabe bearbeiten",
     "testAsStudent": "👁 Als Schüler testen",
-    "closeTask": "✕ Aufgabe schließen"
+    "closeTask": "✕ Aufgabe schließen",
+    "exWlan": "WLAN",
+    "exWlanTitle": "Access Point mit Passwort: Notebook und Handy verbinden sich per Funk, ein Handy hat das falsche Passwort"
   }
 }

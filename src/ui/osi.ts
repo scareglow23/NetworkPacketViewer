@@ -252,6 +252,13 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
     s(1, t('osi.in.hub'), 'forward');
     return steps;
   }
+  if (cfg.type === 'ap') {
+    s(2, t('osi.in.learn', { mac: f.src, port: port?.name ?? '?' }));
+    if (f.dst === BROADCAST_MAC) s(2, t('osi.in.apFlood'), 'forward');
+    else s(2, t('osi.in.lookup', { mac: f.dst }), 'forward');
+    s(2, t('osi.in.apBridge'), 'forward');
+    return steps;
+  }
   if (cfg.type === 'switch') {
     const sw = dev instanceof SwitchDevice ? dev : null;
     if (sw && port) {

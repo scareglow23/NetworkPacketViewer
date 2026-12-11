@@ -123,7 +123,9 @@
     "deleteLink": "🗑 Delete connection",
     "pasteHere": "📋 Paste here (Ctrl+V)",
     "noIp": "no IP",
-    "noIpv6": "no IPv6"
+    "noIpv6": "no IPv6",
+    "wlanRange": "Range of “{ssid}”",
+    "wlanLink": "Wi-Fi: {a} ↔ {b} (SSID “{ssid}”)"
   },
   "checker": {
     "notFound": "Device “{ref}” not found",
@@ -184,7 +186,8 @@
       "switch": "Switch",
       "hub": "Hub",
       "router": "Router",
-      "internet": "Internet"
+      "internet": "Internet",
+      "ap": "Access point"
     },
     "nameBase": {
       "pc": "PC",
@@ -194,14 +197,16 @@
       "switch": "Switch",
       "hub": "Hub",
       "router": "Router",
-      "internet": "Internet"
+      "internet": "Internet",
+      "ap": "AP"
     },
     "trunk": "Trunk",
     "vlan": "VLAN {id}",
     "errSelf": "A device cannot be connected to itself.",
     "errPortUsed": "The port is already in use.",
     "defaultPageTitle": "Welcome!",
-    "defaultPageText": "This page is served by the simulated web server."
+    "defaultPageText": "This page is served by the simulated web server.",
+    "errWireless": "{name}: The wireless interface does not take a cable."
   },
   "dialog": {
     "tabs": {
@@ -323,7 +328,15 @@
     "open": "Open",
     "loading": "Loading page … (DNS → TCP connection → HTTP request)",
     "webPage": "Web page",
-    "httpFrom": "HTTP {status} from {ip}"
+    "httpFrom": "HTTP {status} from {ip}",
+    "apInfo": "An access point connects wireless devices to the wired network (like a switch with radio). Devices with the same SSID and the correct password connect automatically when they are in range (circle on the canvas, shown when selected).",
+    "wlanKey": "Password",
+    "wlanOpen": "empty = open network",
+    "wlanWpa2": "Encrypted (WPA2): only devices with the correct password may connect.",
+    "wlanOpenInfo": "Open network: any device with this SSID may connect, the radio transmission is not encrypted.",
+    "connection": "Connection",
+    "cable": "Cable",
+    "wlanConnected": "✔ connected to {ap}"
   },
   "examples": {
     "schoolServer": "School server",
@@ -442,7 +455,9 @@
     "stIp": "IP address",
     "stMask": "Subnet mask",
     "stGateway": "Default gateway",
-    "stDns": "DNS server"
+    "stDns": "DNS server",
+    "stWlanState": "Connection",
+    "stWlanConnected": "connected to {ap}"
   },
   "l3": {
     "taggedNoSubif": "tagged frame (VLAN {vlan}) – no subinterface for this VLAN",
@@ -575,7 +590,9 @@
       "natBack": "NAT: the reply to the WAN address is mapped to the inside address via the NAT table and forwarded.",
       "v4Mine": "The destination IP {dst} {what} → remove IP header, pass on to {kind}.",
       "echo": "ICMP: echo request → an echo reply is sent to the sender.",
-      "icmpResult": "ICMP: {summary} → the result is reported to ping/tracert."
+      "icmpResult": "ICMP: {summary} → the result is reported to ping/tracert.",
+      "apFlood": "Broadcast or unknown destination: the access point forwards the frame to cable and radio.",
+      "apBridge": "The access point only translates between radio and cable – layers 3 to 7 stay unchanged."
     },
     "field": {
       "srcMac": "Source MAC",
@@ -962,6 +979,26 @@
       "serverReply6": "DHCPv6 {op} is a server reply – ignored here",
       "otherServer6": "DHCPv6 REQUEST is meant for server {server}",
       "poolFull6": "DHCPv6: no free address left in the range"
+    },
+    "wlan": {
+      "connected": "Wi-Fi: connected to {ap} (SSID “{ssid}”)",
+      "problem": {
+        "noSsid": "Wi-Fi: no SSID entered",
+        "notFound": "Wi-Fi: no access point with this SSID",
+        "range": "Wi-Fi: access point out of range",
+        "key": "Wi-Fi: wrong password"
+      }
+    },
+    "ap": {
+      "noStp": "Access point does not take part in Spanning Tree",
+      "sameSide": "Destination is on the same side – not forwarded",
+      "security": "Security",
+      "open": "open (unencrypted)",
+      "range": "Range",
+      "uplink": "Cable (Fa0) to",
+      "clients": "Connected wireless devices",
+      "device": "Device",
+      "macTable": "MAC table"
     }
   },
   "simPanel": {
@@ -1215,6 +1252,8 @@
     "newTask": "✚ New task from current network",
     "editTask": "✎ Edit task",
     "testAsStudent": "👁 Test as student",
-    "closeTask": "✕ Close task"
+    "closeTask": "✕ Close task",
+    "exWlan": "Wi-Fi",
+    "exWlanTitle": "Access point with password: notebook and phone connect wirelessly, one phone has the wrong password"
   }
 }

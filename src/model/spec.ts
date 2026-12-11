@@ -9,6 +9,9 @@ import {
   isEndDevice,
   isValidVlan,
   serverPools,
+  WLAN_RANGE,
+  canUseWlan,
+  setWlanMode,
   type DeviceConfig,
   type DeviceType,
   type DhcpPoolConfig,
@@ -19,6 +22,7 @@ import {
 } from './topology';
 import { isValidIp, isValidMask } from '../net/addr';
 import { isValidIp6 } from '../net/ipv6';
+import { computeWlan } from './wireless';
 
 export interface InterfaceSpec {
   ip?: string;
@@ -112,6 +116,9 @@ export interface DeviceSpec {
   };
   // Internet
   records?: DnsRecord[];
+  // WLAN: Access Point = eigenes Funknetz; PC/Notebook/Handy = per WLAN statt Kabel verbinden
+  /** z. B. { "ssid": "Schule", "key": "geheim123" } – key leer/fehlend = offenes Netz */
+  wlan?: { ssid: string; key?: string };
   // Switch
   stp?: boolean;
   stpPriority?: number;
@@ -134,7 +141,7 @@ export interface BuildResult {
   warnings: string[];
 }
 
-const LAYER_Y: Record<DeviceType, number> = { internet: 80, router: 230, switch: 380, hub: 380, pc: 540, laptop: 540, phone: 540, server: 540 };
+const LAYER_Y: Record<DeviceType, number> = { internet: 80, router: 230, switch: 380, hub: 380, ap: 460, pc: 540, laptop: 540, phone: 540, server: 540 };
 
 function findPort(d: DeviceConfig, name: string): number {
   const n = name.trim().toLowerCase().replace(/\s+/g, '');
@@ -309,6 +316,14 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
     if (s.type === 'internet' && s.records && d.services) {
       d.services.dns.records = s.records.map((r) => ({ name: r.name, ip: r.ip }));
     }
+    if (s.wlan) {
+      const wl = { ssid: String(s.wlan.ssid ?? ''), key: String(s.wlan.key ?? '') };
+      if (s.type === 'ap') d.wlan = wl;
+      else if (canUseWlan(s.type)) {
+        setWlanMode(topo, d, true);
+        d.wlan = wl;
+      } else w('"wlan" gibt es nur bei ap, pc, laptop und phone.');
+    }
     if (s.type === 'switch') {
       for (const [portName, pc] of Object.entries(s.ports ?? {})) {
         const i = findPort(d, portName);
@@ -366,7 +381,13 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       warnings.push(`${a.device.name}: Der WAN-Port ist mit ${b.device.name} verbunden – gewollt?`);
     }
   }
+  const wlan = computeWlan(topo);
   for (const d of topo.devices) {
+    const st = wlan.stations.get(d.id);
+    if (d.wlan && d.type !== 'ap') {
+      if (!st?.ap) warnings.push(`${d.name}: WLAN nicht verbunden (${{ noSsid: 'keine SSID', notFound: 'kein Access Point mit dieser SSID', range: `außer Reichweite, max. ${WLAN_RANGE} Punkte Abstand`, key: 'falsches Passwort' }[st?.problem ?? 'noSsid']}).`);
+      continue;
+    }
     if (!topo.links.some((l) => l.a.device === d.id || l.b.device === d.id)) warnings.push(`${d.name} ist mit nichts verbunden.`);
   }
   if (usesV6 && !spec.ipv6) warnings.push('IPv6-Adressen angegeben, aber "ipv6": true fehlt – IPv6 ist im Netz ausgeschaltet.');
@@ -392,6 +413,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
         if (d.dns6) s.dns6 = d.dns6;
       }
     }
+    if (d.wlan) s.wlan = { ssid: d.wlan.ssid, ...(d.wlan.key ? { key: d.wlan.key } : {}) };
     if (d.type === 'internet') {
       s.ip = d.ports[0].ip;
       s.mask = d.ports[0].mask;

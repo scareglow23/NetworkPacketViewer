@@ -501,7 +501,7 @@ export class PduWindow {
     const first = Math.min(...cands.map((c) => c.sentAt));
     const now = cands.filter((c) => c.sentAt === first);
     const cfg = this.app.topo.devices.find((d) => d.id === device);
-    const role: SenderRole = reply ? 'origin' : cfg?.type === 'switch' ? 'switch' : cfg?.type === 'hub' ? 'hub' : 'router';
+    const role: SenderRole = reply ? 'origin' : cfg?.type === 'switch' || cfg?.type === 'ap' ? 'switch' : cfg?.type === 'hub' ? 'hub' : 'router';
     return {
       reply,
       frame: now[0].frame,
@@ -552,7 +552,7 @@ export class PduWindow {
   private senderRole(info: PduInfo, prev: LogEntry | null): SenderRole {
     const id = info.link?.from.device ?? info.sender;
     const cfg = this.app.topo.devices.find((d) => d.id === id);
-    if (cfg?.type === 'switch') return 'switch';
+    if (cfg?.type === 'switch' || cfg?.type === 'ap') return 'switch';
     if (cfg?.type === 'hub') return 'hub';
     if (prev) return 'router';
     // Paket wartet am Router (ARP) oder Vorgänger nicht mehr im Protokoll: fremde Quell-IP = weitergeleitet
@@ -910,7 +910,7 @@ export class PduWindow {
     const summary =
       sender?.type === 'hub'
         ? t('pdu.hubSummary')
-        : sender?.type === 'switch'
+        : sender?.type === 'switch' || sender?.type === 'ap'
         ? any
           ? t('pdu.switchVlan')
           : t('pdu.switchSame')

@@ -210,6 +210,7 @@ export class Toolbar {
       this.item(t('toolbar.exRouting'), () => app.loadExample('routing'), t('toolbar.exRoutingTitle')),
       this.item(t('toolbar.exHub'), () => app.loadExample('hub'), t('toolbar.exHubTitle')),
       this.item(t('toolbar.exStorm'), () => app.loadExample('sturm'), t('toolbar.exStormTitle')),
+      this.item(t('toolbar.exWlan'), () => app.loadExample('wlan'), t('toolbar.exWlanTitle')),
     ]);
   }
 

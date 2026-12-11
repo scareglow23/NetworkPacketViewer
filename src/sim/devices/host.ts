@@ -6,6 +6,7 @@ import { DHCP6_GROUP } from '../services';
 import { BROADCAST_IP, BROADCAST_MAC, ZERO_MAC, isValidIp } from '../../net/addr';
 import { ALL_ROUTERS, eq6, isValidIp6, norm6, slaacAddress } from '../../net/ipv6';
 import { t } from '../../i18n';
+import type { WlanProblem } from '../../model/wireless';
 
 export type Print = (line: string) => void;
 
@@ -63,6 +64,14 @@ interface DhcpState {
 
 /** Wartezeit auf eine Antwort auf die ARP-Probe (RFC 5227), bevor die Adresse übernommen wird */
 export const ARP_PROBE_WAIT = 12;
+
+/** Konsolentexte bleiben unübersetzt */
+const WLAN_PROBLEM_DE: Record<WlanProblem, string> = {
+  noSsid: 'keine SSID eingetragen',
+  notFound: 'kein Access Point mit dieser SSID',
+  range: 'außer Reichweite',
+  key: 'falsches Passwort',
+};
 const DHCP_MAX_ATTEMPTS = 4;
 
 export class HostDevice extends L3Device {
@@ -95,9 +104,17 @@ export class HostDevice extends L3Device {
 
   ipconfigLines(): string[] {
     const p = this.cfg.ports[0];
+    const w = this.cfg.wlan;
+    const st = w ? this.engine.wlan.stations.get(this.cfg.id) : undefined;
     return [
-      `Ethernet-Adapter ${p.name}:`,
+      `${w ? 'Drahtlos-LAN-Adapter' : 'Ethernet-Adapter'} ${p.name}:`,
       '',
+      ...(w
+        ? [
+            `   SSID  . . . . . . . . . . : ${w.ssid || '(keine)'}`,
+            `   Medienstatus  . . . . . . : ${st?.ap ? `verbunden mit ${this.engine.name(st.ap)}` : `getrennt (${st?.problem ? WLAN_PROBLEM_DE[st.problem] : '–'})`}`,
+          ]
+        : []),
       `   Konfiguration . . . . . . : ${this.cfg.dhcpClient ? (isApipa(p.ip) ? 'DHCP (kein Server – APIPA)' : 'DHCP') : 'statisch'}`,
       `   Physische Adresse . . . . : ${p.mac}`,
       isApipa(p.ip)
@@ -680,7 +697,21 @@ export class HostDevice extends L3Device {
 
   status(): StatusTable[] {
     const p = this.cfg.ports[0];
+    const w = this.cfg.wlan;
+    const st = w ? this.engine.wlan.stations.get(this.cfg.id) : undefined;
     return [
+      ...(w
+        ? [
+            {
+              title: 'WLAN',
+              head: [t('host.stProperty'), t('host.stValue')],
+              rows: [
+                ['SSID', w.ssid || '–'],
+                [t('host.stWlanState'), st?.ap ? t('host.stWlanConnected', { ap: this.engine.name(st.ap) }) : st?.problem ? this.engine.wlanProblemText(st.problem) : '–'],
+              ],
+            },
+          ]
+        : []),
       {
         title: t('host.stIpConfig'),
         head: [t('host.stProperty'), t('host.stValue')],

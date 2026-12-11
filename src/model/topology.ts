@@ -2,9 +2,9 @@
 import { randomMac } from '../net/addr';
 import { t, tDyn } from '../i18n';
 
-export type DeviceType = 'pc' | 'laptop' | 'phone' | 'server' | 'switch' | 'hub' | 'router' | 'internet';
+export type DeviceType = 'pc' | 'laptop' | 'phone' | 'server' | 'switch' | 'hub' | 'ap' | 'router' | 'internet';
 
-export const DEVICE_TYPES: DeviceType[] = ['router', 'switch', 'hub', 'pc', 'laptop', 'phone', 'server', 'internet'];
+export const DEVICE_TYPES: DeviceType[] = ['router', 'switch', 'hub', 'ap', 'pc', 'laptop', 'phone', 'server', 'internet'];
 
 /** Anzeigenamen der Gerätetypen in der aktuellen Sprache */
 export const DEVICE_LABELS: Readonly<Record<DeviceType, string>> = new Proxy({} as Record<DeviceType, string>, {
@@ -102,6 +102,18 @@ export interface RouteConfig {
   nextHop: string;
 }
 
+/**
+ * WLAN: Am Access Point das eigene Funknetz, an PC/Notebook/Handy das Netz, mit dem sich das Gerät verbinden soll.
+ * Leeres Passwort = offenes Netz (ohne Verschlüsselung), sonst WPA2.
+ */
+export interface WlanConfig {
+  ssid: string;
+  key: string;
+}
+
+/** Reichweite eines Access Points (in Koordinaten der Arbeitsfläche) */
+export const WLAN_RANGE = 250;
+
 export interface DeviceConfig {
   id: string;
   type: DeviceType;
@@ -134,6 +146,8 @@ export interface DeviceConfig {
   dhcp6Pool?: Dhcp6PoolConfig;
   /** Router: Firewall (Paketfilter für IPv4) */
   firewall?: FirewallConfig;
+  /** Access Point: eigenes Funknetz; Endgeräte: vorhanden = Verbindung per WLAN statt Kabel */
+  wlan?: WlanConfig;
 }
 
 export type FirewallAction = 'allow' | 'deny';
@@ -176,6 +190,8 @@ export interface LinkConfig {
   id: string;
   a: LinkEnd;
   b: LinkEnd;
+  /** Funkverbindung (wird aus SSID, Passwort und Abstand berechnet, nie gespeichert) */
+  wireless?: boolean;
 }
 
 export interface Topology {
@@ -215,6 +231,33 @@ export function serverPools(s: ServicesConfig | undefined): DhcpPoolConfig[] {
 
 export function isEndDevice(t: DeviceType): boolean {
   return t === 'pc' || t === 'laptop' || t === 'phone' || t === 'server';
+}
+
+/** Geräte, die wahlweise per WLAN verbunden werden können */
+export function canUseWlan(t: DeviceType): boolean {
+  return t === 'pc' || t === 'laptop' || t === 'phone';
+}
+
+/** Index der Funkschnittstelle am Access Point */
+export const AP_RADIO = 1;
+
+/** Funkschnittstelle (hier steckt kein Kabel): Funkteil des Access Points oder WLAN-Karte eines Endgeräts */
+export function isWirelessPort(d: DeviceConfig, i: number): boolean {
+  if (d.type === 'ap') return i === AP_RADIO;
+  return !!d.wlan && canUseWlan(d.type) && i === 0;
+}
+
+/** Endgerät zwischen Kabel und WLAN umschalten (ein vorhandenes Kabel wird dabei entfernt). */
+export function setWlanMode(topo: Topology, d: DeviceConfig, on: boolean): void {
+  if (!canUseWlan(d.type) || on === !!d.wlan) return;
+  if (on) {
+    topo.links = topo.links.filter((l) => !((l.a.device === d.id && l.a.port === 0) || (l.b.device === d.id && l.b.port === 0)));
+    d.wlan = { ssid: '', key: '' };
+    d.ports[0].name = 'Wlan0';
+  } else {
+    delete d.wlan;
+    d.ports[0].name = 'Fa0';
+  }
 }
 
 export function uid(prefix: string): string {
@@ -312,6 +355,11 @@ export function createDevice(type: DeviceType, x: number, y: number, topo: Topol
     case 'hub':
       d.ports = Array.from({ length: 8 }, (_, i) => port(`Port${i + 1}`, '', ''));
       break;
+    case 'ap':
+      // Fa0 = Kabel zum Switch/Router, Wlan0 = Funk (Index AP_RADIO)
+      d.ports = [port('Fa0', '', ''), port('Wlan0', '', '')];
+      d.wlan = { ssid: d.name, key: '' };
+      break;
     case 'router':
       d.ports = [port('Gi0/0'), port('Gi0/1'), port('WAN')];
       d.routes = [];
@@ -347,7 +395,7 @@ export function isPhysical(p: PortConfig): boolean {
 }
 
 export function freePorts(topo: Topology, d: DeviceConfig): number[] {
-  return d.ports.map((_, i) => i).filter((i) => isPhysical(d.ports[i]) && !linkAt(topo, { device: d.id, port: i }));
+  return d.ports.map((_, i) => i).filter((i) => isPhysical(d.ports[i]) && !isWirelessPort(d, i) && !linkAt(topo, { device: d.id, port: i }));
 }
 
 /** VLAN-Liste wie "10,20,30-35" oder "all" → Menge (null = alle) */
@@ -377,6 +425,10 @@ export function switchPortLabel(p: PortConfig): string {
 /** Verbindet zwei Ports. Gibt eine Fehlermeldung zurück oder null bei Erfolg. */
 export function connect(topo: Topology, a: LinkEnd, b: LinkEnd): string | null {
   if (a.device === b.device) return t('devices.errSelf');
+  for (const e of [a, b]) {
+    const d = findDevice(topo, e.device);
+    if (d && isWirelessPort(d, e.port)) return t('devices.errWireless', { name: d.name });
+  }
   if (linkAt(topo, a) || linkAt(topo, b)) return t('devices.errPortUsed');
   topo.links.push({ id: uid('link'), a: { ...a }, b: { ...b } });
   return null;

@@ -2,7 +2,8 @@
 import type { App, WaitingPacket } from './app';
 import { deviceIcon } from './icons';
 import { esc, h, storageGet, storageSet } from './dom';
-import { freePorts, type DeviceConfig } from '../model/topology';
+import { WLAN_RANGE, freePorts, type DeviceConfig } from '../model/topology';
+import { computeWlan } from '../model/wireless';
 import { PROTO_COLORS, frameColor, protoOf, summarize, type Frame } from '../net/packets';
 import { isValidMask, prefixLength } from '../net/addr';
 import type { Delivery } from '../sim/engine';
@@ -236,7 +237,7 @@ export class Canvas {
     this.svg.classList.toggle('mode-delete', tool.kind === 'delete');
     this.svg.classList.toggle('mode-place', tool.kind === 'place');
 
-    let s = '';
+    let s = this.wlanSvg(byId);
     for (const l of topo.links) {
       const a = byId.get(l.a.device);
       const b = byId.get(l.b.device);
@@ -287,6 +288,36 @@ export class Canvas {
     for (const c of [...this.svg.classList]) if (c.startsWith('tool-')) this.svg.classList.remove(c);
     this.svg.classList.add(`tool-${tool.kind}`);
     this.renderOverlay();
+  }
+
+  /**
+   * Funkverbindungen (gestrichelt) und Reichweite der Access Points.
+   * Die Reichweite erscheint, wenn ein Access Point oder ein WLAN-Gerät ausgewählt ist oder verschoben wird.
+   */
+  private wlanSvg(byId: Map<string, DeviceConfig>): string {
+    const { topo } = this.app;
+    if (!topo.devices.some((d) => d.type === 'ap')) return '';
+    // Beim Ziehen schon die künftigen Verbindungen zeigen (übernommen wird beim Loslassen)
+    const links = this.drag?.moved ? computeWlan(topo).links : this.app.engine.wlan.links;
+    const focus = new Set<string>(this.app.selection); // auch Einzelauswahl (ohne Rahmen)
+    if (this.drag?.moved) for (const id of this.drag.group?.map((g) => g.id) ?? [this.drag.id]) focus.add(id);
+    const ssids = new Set<string>();
+    for (const id of focus) {
+      const d = byId.get(id);
+      if (d?.wlan && d.type !== 'ap') ssids.add(d.wlan.ssid.trim());
+    }
+    let s = '';
+    for (const ap of topo.devices) {
+      if (ap.type !== 'ap' || !(focus.has(ap.id) || ssids.has(ap.wlan?.ssid.trim() ?? ''))) continue;
+      s += `<circle class="wlan-range" cx="${ap.x}" cy="${ap.y}" r="${WLAN_RANGE}"><title>${esc(t('canvas.wlanRange', { ssid: ap.wlan?.ssid ?? '' }))}</title></circle>`;
+    }
+    for (const l of links) {
+      const a = byId.get(l.a.device);
+      const b = byId.get(l.b.device);
+      if (!a || !b) continue;
+      s += `<g class="link wireless"><line class="wave" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"><title>${esc(t('canvas.wlanLink', { a: a.name, b: b.name, ssid: b.wlan?.ssid ?? '' }))}</title></line></g>`;
+    }
+    return s;
   }
 
   /** LED-Farbe am Kabelende: Switch-Ports zeigen den STP-Zustand (wie in Packet Tracer). */
@@ -738,6 +769,8 @@ function ipLines(dev: DeviceConfig, v6: boolean): string[] {
     case 'switch':
     case 'hub':
       return [];
+    case 'ap':
+      return dev.wlan?.ssid ? [`SSID ${dev.wlan.ssid}${dev.wlan.key ? ' 🔒' : ''}`] : [];
     case 'router': {
       const lines = dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}`);
       if (v6) lines.push(...dev.ports.filter((p) => p.ip6).map((p) => `${p.name}: ${p.ip6}/${p.prefix6 ?? 64}`));

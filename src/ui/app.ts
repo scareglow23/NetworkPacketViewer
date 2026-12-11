@@ -18,7 +18,7 @@ import {
   type LinkEnd,
   type Topology,
 } from '../model/topology';
-import { createExample, createHubVsSwitch, createStarter, createStaticRouting, createStormDemo } from '../model/example';
+import { createExample, createHubVsSwitch, createStarter, createStaticRouting, createStormDemo, createWlanDemo } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
 import { FILTER_PROTOS, protoOf, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
@@ -156,6 +156,15 @@ export class App {
     this.taskPanel = new TaskPanel(this, taskAside);
 
     this.engine.subscribe(() => this.scheduleUi());
+    // WLAN: Sobald sich ein Gerät mit einem Access Point verbindet, holt es sich eine Adresse (wie nach dem Einstecken eines Kabels)
+    this.engine.onWlanChange((sta, ap) => {
+      if (!ap) return;
+      queueMicrotask(() => {
+        this.autoDhcp(sta);
+        const dev = this.engine.device(sta);
+        if (dev instanceof HostDevice && !dev.global6(0)) this.requestSlaac(sta);
+      });
+    });
     document.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('resize', () => this.canvas.render());
 
@@ -735,6 +744,7 @@ export class App {
 
   /** Nach dem Verschieben eines Geräts (Ende des Ziehens). */
   deviceMoved(): void {
+    if (this.engine.updateWlan()) this.scheduleUi();
     this.save();
     this.commitHistory();
   }
@@ -787,6 +797,7 @@ export class App {
     const dev = this.engine.device(id);
     if (dev instanceof L3Device) dev.configUpdated();
     else if (dev instanceof SwitchDevice) this.engine.restartStp();
+    this.engine.updateWlan();
     this.save();
     this.commitHistory();
     this.scheduleUi();
@@ -1112,7 +1123,7 @@ export class App {
   }
 
   /** Beispielnetz laden: "klein" = Switch + 3 Endgeräte, "schule" = Schulnetz mit Router, Server und Internet, "routing" = statisches Routing über 3 Router */
-  loadExample(kind: 'klein' | 'schule' | 'routing' | 'hub' | 'sturm' = 'schule'): void {
+  loadExample(kind: 'klein' | 'schule' | 'routing' | 'hub' | 'sturm' | 'wlan' = 'schule'): void {
     if (this.task && this.taskMode === 'student') {
       if (!confirm(t('app.confirmExampleCloseTask'))) return;
       this.task = null;
@@ -1122,7 +1133,7 @@ export class App {
     } else if (this.topo.devices.length && !confirm(t('app.confirmReplaceExample'))) {
       return;
     }
-    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, hub: createHubVsSwitch, sturm: createStormDemo }[kind];
+    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, hub: createHubVsSwitch, sturm: createStormDemo, wlan: createWlanDemo }[kind];
     this.replaceTopology(build());
     // Beispiel mittig zeigen (nie größer als 100 %)
     requestAnimationFrame(() => this.canvas.fit(1));

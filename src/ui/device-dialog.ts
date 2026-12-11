@@ -4,6 +4,8 @@ import { h, makeDraggable, placeBeside, placeInView } from './dom';
 import { abortCommand, executeCommand } from './terminal';
 import {
   DEVICE_LABELS,
+  canUseWlan,
+  setWlanMode,
   defaultFirewall,
   defaultPool6,
   newFirewallRule,
@@ -375,6 +377,8 @@ export class DeviceDialog {
         ];
       case 'internet':
         return this.internetConfig(cfg);
+      case 'ap':
+        return this.apConfig(cfg);
       case 'hub':
         return [
           this.nameField(cfg),
@@ -389,11 +393,68 @@ export class DeviceDialog {
     }
   }
 
+  /** Access Point: Name des Funknetzes (SSID) und Passwort */
+  private apConfig(cfg: DeviceConfig): (HTMLElement | null)[] {
+    const w = (cfg.wlan ??= { ssid: '', key: '' });
+    return [
+      this.nameField(cfg),
+      h('p', { class: 'muted' }, t('dialog.apInfo')),
+      h(
+        'div',
+        { class: 'grid2' },
+        textField('SSID', w.ssid, (v) => ((w.ssid = v), this.commit()), { placeholder: t('dialog.egIp', { ip: 'Schule' }) }),
+        textField(t('dialog.wlanKey'), w.key, (v) => ((w.key = v), this.commit()), { placeholder: t('dialog.wlanOpen') }),
+      ),
+      h('p', { class: 'muted' }, w.key ? t('dialog.wlanWpa2') : t('dialog.wlanOpenInfo')),
+    ];
+  }
+
+  /** Endgerät: Verbindung per Kabel oder WLAN */
+  private wlanFields(cfg: DeviceConfig): HTMLElement | null {
+    if (!canUseWlan(cfg.type)) return null;
+    const switchMode = (on: boolean) => {
+      setWlanMode(this.app.topo, cfg, on);
+      this.app.structureChanged();
+      if (on) this.app.engine.updateWlan();
+      this.snapshot = this.snap(cfg);
+      this.renderTab();
+    };
+    const w = cfg.wlan;
+    const st = w ? this.app.engine.wlan.stations.get(cfg.id) : undefined;
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, t('dialog.connection')),
+      h(
+        'div',
+        { class: 'radio-row' },
+        radio(`conn-${cfg.id}`, t('dialog.cable'), !w, () => switchMode(false)),
+        radio(`conn-${cfg.id}`, 'WLAN', !!w, () => switchMode(true)),
+      ),
+      w
+        ? h(
+            'div',
+            { class: 'grid2' },
+            textField('SSID', w.ssid, (v) => ((w.ssid = v), this.commit(), this.renderTab())),
+            textField(t('dialog.wlanKey'), w.key, (v) => ((w.key = v), this.commit(), this.renderTab()), { placeholder: t('dialog.wlanOpen') }),
+          )
+        : null,
+      w
+        ? h(
+            'p',
+            { class: st?.ap ? 'wlan-ok' : 'muted' },
+            st?.ap ? t('dialog.wlanConnected', { ap: this.app.engine.name(st.ap) }) : st?.problem ? `✘ ${this.app.engine.wlanProblemText(st.problem)}` : '',
+          )
+        : null,
+    );
+  }
+
   private hostConfig(cfg: DeviceConfig): (HTMLElement | null)[] {
     const p = cfg.ports[0];
     const dis = cfg.dhcpClient;
     return [
       this.nameField(cfg),
+      this.wlanFields(cfg),
       h('h3', {}, t('dialog.iface', { name: p.name })),
       h('p', { class: 'muted mono' }, t('dialog.mac', { mac: p.mac })),
       h(

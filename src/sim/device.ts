@@ -1,4 +1,4 @@
-import type { Engine } from './engine';
+import type { Endpoint, Engine } from './engine';
 import type { DeviceConfig } from '../model/topology';
 import type { Frame } from '../net/packets';
 
@@ -15,7 +15,8 @@ export abstract class SimDevice {
     protected readonly engine: Engine,
   ) {}
 
-  abstract receive(frame: Frame, port: number): void;
+  /** from: Absender (Gerät und Port), z. B. für Access Points mit mehreren Funkpartnern */
+  abstract receive(frame: Frame, port: number, from?: Endpoint): void;
 
   /** Setzt den Laufzeitzustand zurück (Tabellen, Warteschlangen). */
   reset(): void {}
