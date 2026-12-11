@@ -2,7 +2,7 @@
 import { connect, createDevice, defaultFirewall, setWlanMode, type DeviceConfig, type DeviceType, type Topology } from './topology';
 import { t } from '../i18n';
 
-const schoolPage = (): string => `<!doctype html>
+export const schoolPage = (): string => `<!doctype html>
 <html>
 <body style="font-family: sans-serif">
   <h1>${t('examples.schoolServer')}</h1>

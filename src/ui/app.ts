@@ -29,6 +29,7 @@ import { DeviceDialog } from './device-dialog';
 import { executeCommand } from './terminal';
 import { h, makeDraggable, storageGet, storageSet } from './dom';
 import { ORIGINAL_HTML } from '../snapshot';
+import { localizeDefaults } from '../model/localize';
 import { TaskPanel } from './task-panel';
 import { openModal } from './modal';
 import {
@@ -141,10 +142,12 @@ export class App {
 
   constructor(private readonly root: HTMLElement) {
     const saved = this.loadAutosave();
+    this.loadTaskState();
+    const localized = !!saved && localizeDefaults(saved);
     const firstVisit = !saved;
     this.topo = saved ?? createStarter();
+    if (localized) this.save();
     this.loadView();
-    this.loadTaskState();
     this.engine = new Engine(this.topo);
 
     const header = h('header', { class: 'toolbar' });
@@ -1216,6 +1219,7 @@ export class App {
 
   /** Ersetzt das ganze Netz. record = als Schritt für Rückgängig merken. */
   replaceTopology(topo: Topology, record = true): void {
+    localizeDefaults(topo);
     this.topo = topo;
     this.selection = new Set();
     this.engine.setTopology(topo);

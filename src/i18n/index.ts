@@ -72,6 +72,17 @@ function fill(text: string, params?: Params): string {
   return text.replace(/\{(\w+)\}/g, (m, name: string) => (name in params ? String(params[name] ?? '') : m));
 }
 
+/** Führt fn mit einer anderen Sprache aus (z. B. um einen Standardtext in jeder Sprache zu erzeugen). */
+export function inLang<T>(lang: Lang, fn: () => T): T {
+  const prev = current;
+  current = lang;
+  try {
+    return fn();
+  } finally {
+    current = prev;
+  }
+}
+
 /** Übersetzter Text zum Schlüssel; fehlt er in der aktuellen Sprache, wird Deutsch verwendet. */
 export function t(key: MsgKey, params?: Params): string {
   const text = lookup(DICTS[current], key) ?? lookup(DICTS.de, key) ?? key;
