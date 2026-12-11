@@ -1,0 +1,109 @@
+// Längen der PDUs in Byte, so wie sie auf der Leitung stehen würden.
+// Gezählt werden genau die Felder und Optionen, die die Header-Ansicht zeigt.
+// Reine Logik (ohne DOM) – testbar.
+import type { DhcpMessage, Dhcp6Message, DnsMessage, Frame, IpPacket } from '../net/packets';
+
+/** Länge eines Textes in Byte (UTF-8, Umlaute zählen doppelt) */
+export const byteLength = (s: string): number => new TextEncoder().encode(s).length;
+
+/** HTTP-Nachricht als Text (Anfrage oder Antwort), leer wenn keine */
+export function appText(f: Frame): string {
+  const p = f.payload;
+  if ((p.kind !== 'IPv4' && p.kind !== 'IPv6') || p.payload.kind !== 'TCP' || !p.payload.http) return '';
+  const m = p.payload.http;
+  if (m.method) return `${m.method} ${m.path ?? '/'} HTTP/1.1\r\nHost: ${m.host ?? ''}\r\nUser-Agent: PacketViewer\r\n\r\n`;
+  const body = m.body ?? '';
+  return `HTTP/1.1 ${m.status ?? 200} ${m.status === 404 ? 'Not Found' : 'OK'}\r\nContent-Type: text/html\r\nContent-Length: ${byteLength(body)}\r\n\r\n${body}`;
+}
+
+/** Testdaten eines Pings (wie bei Windows: 32 Byte) */
+export const PING_DATA = 32;
+/** BOOTP/DHCP-Nachrichten werden auf mindestens 300 Byte aufgefüllt (RFC 1542) */
+export const DHCP_MIN = 300;
+
+/** DHCP: 236 Byte fester Teil + 4 Byte Magic Cookie + Optionen, aufgefüllt auf 300 Byte */
+export function dhcpLength(m: DhcpMessage): { length: number; options: number; padding: number } {
+  const server = m.op === 'OFFER' || m.op === 'ACK';
+  let options = 3; // 53 Message Type
+  if (m.serverIp) options += 6; // 54 Server Identifier
+  if (m.mask) options += 6; // 1 Subnet Mask
+  if (m.gateway) options += 6; // 3 Router
+  if (m.dns) options += 6; // 6 DNS
+  if (server) options += 6; // 51 Lease Time
+  options += 1; // 255 End
+  const raw = 236 + 4 + options;
+  return { length: Math.max(raw, DHCP_MIN), options, padding: Math.max(0, DHCP_MIN - raw) };
+}
+
+/** DHCPv6: 4 Byte (Typ + Transaktions-ID) + Optionen (je 4 Byte Kopf + Inhalt) */
+export function dhcp6Length(m: Dhcp6Message): number {
+  const duid = 4 + 10; // DUID-LL: Typ, Hardware-Typ, MAC
+  let len = 4 + duid; // 1 Client Identifier
+  if (m.serverId) len += duid; // 2 Server Identifier
+  if (m.address) len += 4 + 12 + 4 + 24; // 3 IA_NA mit 5 IA Address
+  else if (m.op === 'SOLICIT' || m.op === 'REQUEST') len += 4 + 12; // 3 IA_NA (leer)
+  if (m.dns) len += 4 + 16; // 23 DNS Recursive Name Server
+  if (m.op === 'INFORMATION-REQUEST') len += 4 + 2; // 6 Option Request (DNS)
+  return len;
+}
+
+/** Name im DNS-Format: jedes Label mit Längenbyte, am Ende ein Null-Byte */
+export function dnsNameLength(name: string): number {
+  const labels = name.split('.').filter(Boolean);
+  return labels.reduce((n, l) => n + 1 + byteLength(l), 0) + 1;
+}
+
+/** DNS: 12 Byte Kopf + Frage (Name, Typ, Klasse) + ggf. Antwort (Namenszeiger, Typ, Klasse, TTL, Länge, Adresse) */
+export function dnsLength(m: DnsMessage): number {
+  const question = dnsNameLength(m.name) + 4;
+  const answer = m.response && m.answer ? 2 + 2 + 2 + 4 + 2 + ((m.qtype ?? 'A') === 'AAAA' ? 16 : 4) : 0;
+  return 12 + question + answer;
+}
+
+/** Länge des Schicht-4-Teils (ICMP/UDP/TCP inkl. Header und Daten) */
+export function l4Length(p: IpPacket, f: Frame): number {
+  const l4 = p.payload;
+  if (l4.kind === 'ICMP') {
+    // Fehlermeldung: IP-Header + erste 8 Byte des ursprünglichen Pakets
+    return 8 + (l4.original ? 20 + 8 : PING_DATA);
+  }
+  if (l4.kind === 'ICMPv6') {
+    const lla = l4.mac ? 8 : 0; // Option Source/Target Link-Layer Address
+    switch (l4.type) {
+      case 'echo-request':
+      case 'echo-reply':
+        return 8 + PING_DATA;
+      case 'rs':
+        return 8 + lla;
+      case 'ra':
+        return 16 + lla + (l4.prefix ? 32 : 0);
+      case 'ns':
+      case 'na':
+        return 24 + lla;
+      default:
+        // Fehlermeldung: so viel vom ursprünglichen Paket wie möglich (hier: der ganze Ping)
+        return 8 + 40 + 8 + PING_DATA;
+    }
+  }
+  if (l4.kind === 'TCP') return 20 + byteLength(appText(f));
+  const m = l4.payload;
+  if (m.kind === 'DHCP') return 8 + dhcpLength(m).length;
+  if (m.kind === 'DHCPv6') return 8 + dhcp6Length(m);
+  if (m.kind === 'RIP') return 8 + 4 + 20 * m.routes.length;
+  return 8 + dnsLength(m);
+}
+
+/** Länge des IP-Pakets bzw. der ARP-/BPDU-Nachricht (Nutzdaten des Ethernet-Frames) */
+export function l3Length(f: Frame): number {
+  const p = f.payload;
+  if (p.kind === 'ARP') return 28;
+  if (p.kind === 'BPDU') return 3 + 35; // LLC + Configuration BPDU
+  return (p.kind === 'IPv6' ? 40 : 20) + l4Length(p, f);
+}
+
+/** Datenfeld des Ethernet-Frames: Nutzdaten und Auffüllung auf die Mindestlänge (46 Byte, mit VLAN-Tag 42) */
+export function ethernetData(f: Frame): { payload: number; padding: number } {
+  const payload = l3Length(f);
+  const min = f.vlan !== undefined ? 42 : 46;
+  return { payload, padding: Math.max(0, min - payload) };
+}

@@ -9,6 +9,7 @@ import { encapsulation, hopChanges, inbound, isResponse, layerLabel, relabel, ty
 import { L3Device } from '../sim/l3';
 import { DEVICE_LABELS } from '../model/topology';
 import { t } from '../i18n';
+import { appText, dhcpLength, ethernetData, l4Length } from './pdu-length';
 
 interface Cell {
   label: string;
@@ -27,32 +28,10 @@ interface Header {
 const c = (label: string, value: string | number, bits: number): Cell => ({ label, value: String(value), bits });
 const hex = (n: number, digits: number) => '0x' + n.toString(16).toUpperCase().padStart(digits, '0');
 
-// ---------- Längen (vereinfacht, aber plausibel) ----------
-
-function appText(f: Frame): string {
-  const p = f.payload;
-  if ((p.kind !== 'IPv4' && p.kind !== 'IPv6') || p.payload.kind !== 'TCP' || !p.payload.http) return '';
-  const m = p.payload.http;
-  if (m.method) return `${m.method} ${m.path ?? '/'} HTTP/1.1\r\nHost: ${m.host ?? ''}\r\nUser-Agent: PacketViewer\r\n\r\n`;
-  const body = m.body ?? '';
-  return `HTTP/1.1 ${m.status ?? 200} ${m.status === 404 ? 'Not Found' : 'OK'}\r\nContent-Type: text/html\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
-}
-
-function l4Length(p: IpPacket, f: Frame): number {
-  const l4 = p.payload;
-  if (l4.kind === 'ICMP') return 8 + 32;
-  if (l4.kind === 'ICMPv6') return l4.type === 'echo-request' || l4.type === 'echo-reply' ? 8 + 32 : l4.type === 'ra' ? 16 + 32 + 8 : 24 + 8;
-  if (l4.kind === 'TCP') return 20 + appText(f).length;
-  const m = l4.payload;
-  if (m.kind === 'DHCP') return 8 + 300;
-  if (m.kind === 'DHCPv6') return 8 + 4 + 18 + (m.address ? 28 : 0) + (m.dns ? 20 : 0);
-  if (m.kind === 'RIP') return 8 + 4 + 20 * m.routes.length;
-  return 8 + 12 + m.name.length + 6 + (m.response && m.answer ? 16 : 0);
-}
-
 // ---------- Header-Diagramme ----------
 
 function ethernetHeader(f: Frame): Header {
+  const data = ethernetData(f);
   return {
     title: 'Ethernet II',
     width: 0,
@@ -62,8 +41,10 @@ function ethernetHeader(f: Frame): Header {
         c(t('pdu.dstMac'), f.dst, 48),
         c(t('pdu.srcMac'), f.src, 48),
         ...(f.vlan !== undefined ? [c('802.1Q-Tag', `0x8100 · VLAN ${f.vlan}`, 32)] : []),
-        c(t('pdu.type'), f.payload.kind === 'ARP' ? '0x0806' : f.payload.kind === 'IPv6' ? '0x86DD' : '0x0800', 16),
-        c(t('pdu.data'), t('pdu.variable'), 56),
+        f.payload.kind === 'BPDU'
+          ? c(t('pdu.length'), t('pdu.bpduLength'), 16)
+          : c(t('pdu.type'), f.payload.kind === 'ARP' ? '0x0806' : f.payload.kind === 'IPv6' ? '0x86DD' : '0x0800', 16),
+        c(t('pdu.data'), data.padding ? t('pdu.dataPadded', { n: data.payload, pad: data.padding }) : t('pdu.dataBytes', { n: data.payload }), 56),
         c('FCS', '0x00000000', 32),
       ],
     ],
@@ -192,6 +173,8 @@ function headers(f: Frame): Header[] {
           m.gateway ? t('pdu.optRouter', { gw: m.gateway }) : '',
           m.dns ? t('pdu.optDns', { dns: m.dns }) : '',
           server ? t('pdu.optLease') : '',
+          t('pdu.optEnd'),
+          dhcpLength(m).padding ? t('pdu.dhcpPadding', { n: dhcpLength(m).padding }) : '',
         ]
           .filter(Boolean)
           .join('\n'),
