@@ -300,3 +300,45 @@ export const dmzPage = (): string => `<!doctype html>
 </body>
 </html>`;
 
+/**
+ * DNS: Drei Clients mit unterschiedlichem DNS-Server zum Vergleichen (nslookup, Browser).
+ * - PC0 fragt den Schul-DNS: kennt die internen Namen und leitet alles andere an 8.8.8.8 weiter
+ * - Notebook0 fragt direkt 8.8.8.8: Internetseiten ja, www.schule.lan nicht (kennt nur der Schul-DNS)
+ * - PC1 hat keinen DNS-Server: nur IP-Adressen funktionieren
+ */
+export function createDnsDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const inet = add('internet', 460, 30);
+  const r = add('router', 460, 180, (d) => {
+    Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
+    d.gateway = '203.0.113.1';
+    d.nat = true;
+  });
+  const sw = add('switch', 460, 330);
+  const pc0 = host('pc', 160, 510, '192.168.1.10', '192.168.1.1');
+  pc0.dns = '192.168.1.53';
+  const nb = host('laptop', 380, 530, '192.168.1.11', '192.168.1.1');
+  nb.dns = '8.8.8.8';
+  const pc1 = host('pc', 600, 510, '192.168.1.12', '192.168.1.1');
+  const dns = host('server', 840, 250, '192.168.1.53', '192.168.1.1');
+  dns.name = t('examples.dnsServerName');
+  dns.dns = '8.8.8.8'; // Weiterleitung: unbekannte Namen fragt der Schul-DNS bei 8.8.8.8 nach
+  if (dns.services) {
+    dns.services.dns = {
+      enabled: true,
+      records: [
+        { name: 'www.schule.lan', ip: '192.168.1.80' },
+        { name: 'intranet.schule.lan', ip: '192.168.1.80' },
+      ],
+    };
+    dns.services.http.enabled = false;
+  }
+  const web = host('server', 840, 450, '192.168.1.80', '192.168.1.1');
+  web.name = t('examples.schoolServer');
+  if (web.services) web.services.http.page = schoolPage();
+  link(inet, 0, r, 2);
+  link(r, 0, sw, 0);
+  [pc0, nb, pc1, dns, web].forEach((d, i) => link(d, 0, sw, i + 1));
+  return topo;
+}

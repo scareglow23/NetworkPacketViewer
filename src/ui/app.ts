@@ -18,7 +18,7 @@ import {
   type LinkEnd,
   type Topology,
 } from '../model/topology';
-import { createDmzDemo, createExample, createHubVsSwitch, createStarter, createRipDemo, createStaticRouting, createStormDemo, createWlanDemo } from '../model/example';
+import { createDmzDemo, createDnsDemo, createExample, createHubVsSwitch, createStarter, createRipDemo, createStaticRouting, createStormDemo, createWlanDemo } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
 import { FILTER_PROTOS, protoOf, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
@@ -1245,7 +1245,7 @@ export class App {
   }
 
   /** Beispielnetz laden: "klein" = Switch + 3 Endgeräte, "schule" = Schulnetz mit Router, Server und Internet, "routing" = statisches Routing über 3 Router */
-  loadExample(kind: 'klein' | 'schule' | 'routing' | 'rip' | 'hub' | 'sturm' | 'wlan' | 'dmz' = 'schule'): void {
+  loadExample(kind: 'klein' | 'schule' | 'routing' | 'rip' | 'hub' | 'sturm' | 'wlan' | 'dmz' | 'dns' = 'schule'): void {
     if (this.task && this.taskMode === 'student') {
       if (!confirm(t('app.confirmExampleCloseTask'))) return;
       this.task = null;
@@ -1255,7 +1255,7 @@ export class App {
     } else if (this.topo.devices.length && !confirm(t('app.confirmReplaceExample'))) {
       return;
     }
-    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, rip: createRipDemo, hub: createHubVsSwitch, sturm: createStormDemo, wlan: createWlanDemo, dmz: createDmzDemo }[kind];
+    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, rip: createRipDemo, hub: createHubVsSwitch, sturm: createStormDemo, wlan: createWlanDemo, dmz: createDmzDemo, dns: createDnsDemo }[kind];
     this.replaceTopology(build());
     // Beispiel mittig zeigen (nie größer als 100 %)
     requestAnimationFrame(() => this.canvas.fit(1));

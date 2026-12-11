@@ -348,6 +348,7 @@
     "secRules": "an · Regeln: {n}"
   },
   "examples": {
+    "dnsServerName": "Schul-DNS",
     "dmzVisitor": "Besucher",
     "dmzServer": "Webserver",
     "dmzPage": "Diese Seite kommt vom Webserver in der DMZ – sie ist aus dem Internet erreichbar, das LAN dahinter nicht.",
@@ -1302,6 +1303,8 @@
     "exRip": "Dynamisches Routing (RIP) – 4 Router im Ring",
     "exRipTitle": "Zwei LANs, vier Router im Ring, keine statischen Routen: Die Router lernen die Netze per RIP. Ein Kabel zwischen zwei Routern löschen und beobachten, wie RIP den anderen Weg findet. Router1 gibt seine Default-Route ins Internet per RIP weiter",
     "exDmz": "DMZ mit Firewall – Webserver öffentlich, LAN geschützt",
-    "exDmzTitle": "Router mit Firewall und drei Netzen: Der Webserver in der DMZ ist aus dem Internet per HTTP erreichbar (Besucher → http://198.51.100.10), das LAN nicht. Der Webserver selbst darf nicht ins LAN. Regeln und Trefferzähler im Router ansehen"
+    "exDmzTitle": "Router mit Firewall und drei Netzen: Der Webserver in der DMZ ist aus dem Internet per HTTP erreichbar (Besucher → http://198.51.100.10), das LAN nicht. Der Webserver selbst darf nicht ins LAN. Regeln und Trefferzähler im Router ansehen",
+    "exDns": "DNS – Namen auflösen (drei Clients im Vergleich)",
+    "exDnsTitle": "PC0 fragt den Schul-DNS (kennt www.schule.lan und leitet den Rest an 8.8.8.8 weiter), Notebook0 fragt direkt 8.8.8.8 (findet www.schule.lan nicht), PC1 hat keinen DNS-Server (nur IP-Adressen gehen). Mit nslookup oder im Browser vergleichen"
   }
 }

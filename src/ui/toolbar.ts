@@ -225,6 +225,7 @@ export class Toolbar {
       this.item(t('toolbar.exHub'), () => app.loadExample('hub'), t('toolbar.exHubTitle')),
       this.item(t('toolbar.exStorm'), () => app.loadExample('sturm'), t('toolbar.exStormTitle')),
       this.item(t('toolbar.exWlan'), () => app.loadExample('wlan'), t('toolbar.exWlanTitle')),
+      this.item(t('toolbar.exDns'), () => app.loadExample('dns'), t('toolbar.exDnsTitle')),
       this.item(t('toolbar.exDmz'), () => app.loadExample('dmz'), t('toolbar.exDmzTitle')),
     ]);
   }
