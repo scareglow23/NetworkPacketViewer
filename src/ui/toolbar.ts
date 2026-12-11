@@ -224,6 +224,7 @@ export class Toolbar {
       this.item(t('toolbar.exDhcp'), () => app.loadExample('dhcp'), t('toolbar.exDhcpTitle')),
       this.item(t('toolbar.exDns'), () => app.loadExample('dns'), t('toolbar.exDnsTitle')),
       this.item(t('toolbar.exSchool'), () => app.loadExample('schule')),
+      this.item(t('toolbar.exSubnets'), () => app.loadExample('subnetze'), t('toolbar.exSubnetsTitle')),
       this.item(t('toolbar.exRouting'), () => app.loadExample('routing'), t('toolbar.exRoutingTitle')),
       this.item(t('toolbar.exRip'), () => app.loadExample('rip'), t('toolbar.exRipTitle')),
       this.item(t('toolbar.exHub'), () => app.loadExample('hub'), t('toolbar.exHubTitle')),

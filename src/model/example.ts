@@ -240,6 +240,38 @@ export function createStaticRouting(): Topology {
 }
 
 /**
+ * Drei Subnetze: Das Netz 192.168.1.0/24 ist in /26-Subnetze (je 62 Hosts) aufgeteilt, ein Router verbindet sie.
+ *
+ *   Gi0/0 192.168.1.1/26   ─ Switch ─ Verwaltung  192.168.1.0   – .63
+ *   Gi0/1 192.168.1.65/26  ─ Switch ─ Lehrer      192.168.1.64  – .127
+ *   WAN   192.168.1.129/26 ─ Switch ─ Schüler     192.168.1.128 – .191   (WAN hier als normale Schnittstelle, ohne NAT)
+ */
+export function createSubnetDemo(): Topology {
+  const { topo, add, link } = builder();
+  const mask = '255.255.255.192';
+  const gws = ['192.168.1.1', '192.168.1.65', '192.168.1.129'];
+  const r = add('router', 460, 100, (d) => gws.forEach((ip, i) => Object.assign(d.ports[i], { ip, mask })));
+  const host = (type: DeviceType, x: number, y: number, ip: string, gateway: string) =>
+    add(type, x, y, (d) => {
+      Object.assign(d.ports[0], { ip, mask });
+      d.gateway = gateway;
+      d.dhcpClient = false;
+    });
+  const nets: [number, DeviceType, string, DeviceType, string][] = [
+    [160, 'pc', '192.168.1.10', 'pc', '192.168.1.11'],
+    [460, 'pc', '192.168.1.70', 'laptop', '192.168.1.71'],
+    [760, 'pc', '192.168.1.140', 'laptop', '192.168.1.141'],
+  ];
+  nets.forEach(([x, t0, ip0, t1, ip1], i) => {
+    const sw = add('switch', x, 270);
+    link(r, i, sw, 0);
+    link(host(t0, x - 90, 440, ip0, gws[i]), 0, sw, 1);
+    link(host(t1, x + 90, 440, ip1, gws[i]), 0, sw, 2);
+  });
+  return topo;
+}
+
+/**
  * DMZ: Router mit Firewall und drei Netzen. Der Webserver steht in der DMZ und ist aus dem Internet erreichbar,
  * das LAN ist geschützt – auch vor dem Webserver selbst, falls dieser gehackt wird.
  *

@@ -1305,6 +1305,8 @@
     "examplesTitle": "Beispielnetze",
     "exSmall": "Kleines Netz – Switch, 2 PCs, Notebook",
     "exSmallTitle": "Gut zum Einstieg: ein Netz, feste IP-Adressen",
+    "exSubnets": "Drei Subnetze – ein Netz aufteilen",
+    "exSubnetsTitle": "Das Netz 192.168.1.0/24 ist in drei /26-Subnetze aufgeteilt (Maske 255.255.255.192): Verwaltung .0–.63, Lehrer .64–.127, Schüler .128–.191. Der Router verbindet sie, jedes Subnetz hat sein eigenes Gateway (.1, .65, .129). Ping zwischen den Subnetzen läuft über den Router – im Simulationsmodus verfolgen; tracert zeigt den Router als Zwischenstation",
     "exDhcp": "DHCP – Adressen automatisch vergeben",
     "exDhcpTitle": "Der Router verteilt als DHCP-Server Adressen aus 192.168.1.100–149 an PC, Notebook und Handy. Im Simulationsmodus DISCOVER, OFFER, REQUEST und ACK Schritt für Schritt verfolgen; mit „ipconfig /renew“ neu anfordern",
     "exSchool": "Schulnetz – Router, Server, DHCP, DNS, Internet",

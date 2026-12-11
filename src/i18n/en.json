@@ -1305,6 +1305,8 @@
     "examplesTitle": "Example networks",
     "exSmall": "Small network – switch, 2 PCs, laptop",
     "exSmallTitle": "Good for getting started: one network, static IP addresses",
+    "exSubnets": "Three subnets – splitting a network",
+    "exSubnetsTitle": "The network 192.168.1.0/24 is split into three /26 subnets (mask 255.255.255.192): administration .0–.63, teachers .64–.127, students .128–.191. The router connects them; each subnet has its own gateway (.1, .65, .129). A ping between subnets goes through the router – follow it in simulation mode; tracert shows the router as a hop",
     "exDhcp": "DHCP – assigning addresses automatically",
     "exDhcpTitle": "As DHCP server, the router hands out addresses from 192.168.1.100–149 to the PC, laptop and phone. Follow DISCOVER, OFFER, REQUEST and ACK step by step in simulation mode; request a new one with “ipconfig /renew”",
     "exSchool": "School network – router, server, DHCP, DNS, Internet",
