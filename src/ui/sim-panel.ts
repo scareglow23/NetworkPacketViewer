@@ -1,7 +1,7 @@
 // Seitenleiste: Echtzeit-/Simulationsmodus, Steuerung, Ereignisliste (einfach/Detail) mit Protokollfiltern.
 import type { App } from './app';
 import { h } from './dom';
-import { FILTER_PROTOS, frameColor, IPV6_PROTOS, PROTO_COLORS, RIP_PROTOS, VPN_PROTOS, type Proto } from '../net/packets';
+import { FILTER_PROTOS, frameColor, shownBy, IPV6_PROTOS, PROTO_COLORS, RIP_PROTOS, VPN_PROTOS, type Proto } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
 import { inbound, LAYER_NAMES } from './osi';
 import { t } from '../i18n';
@@ -193,7 +193,7 @@ export class SimPanel {
     // Gleiche Frames, die zur selben Zeit vom selben Gerät an mehrere Empfänger gehen (Fluten),
     // werden zu einer Zeile zusammengefasst – sonst verdrängen die Kopien den eigentlichen Ablauf.
     const groups: { e: LogEntry; members: LogEntry[] }[] = [];
-    for (const e of log.filter((x) => !x.result && (!x.proto || app.filters.has(x.proto)))) {
+    for (const e of log.filter((x) => !x.result && (!x.proto || (x.frame ? shownBy(app.filters, x.frame) : app.filters.has(x.proto))))) {
       const g = groups[groups.length - 1];
       if (g && e.frame && g.e.frame && g.e.time === e.time && g.e.from === e.from && g.e.info === e.info) {
         g.members.push(e);

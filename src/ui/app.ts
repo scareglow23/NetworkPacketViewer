@@ -20,7 +20,7 @@ import {
 } from '../model/topology';
 import { createDhcpDemo, createDmzDemo, createDmzNatDemo, createVpnDemo, createDnsDemo, createExample, createHubVsSwitch, createStarter, createRipDemo, createStaticRouting, createStormDemo, createSubnetDemo, createWlanDemo } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
-import { FILTER_PROTOS, protoOf, type Frame, type Proto } from '../net/packets';
+import { FILTER_PROTOS, shownBy, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
 import { Canvas } from './canvas';
 import { Toolbar } from './toolbar';
@@ -60,6 +60,8 @@ export interface WaitingPacket {
   device: string;
   frame: Frame;
   nextHop: string;
+  /** Worauf das Paket wartet: ARP-Antwort (Standard) oder Aufbau des VPN-Tunnels */
+  vpn?: boolean;
 }
 
 export type Tool =
@@ -467,7 +469,7 @@ export class App {
 
   /** Wird das Paket angezeigt (Protokollfilter)? */
   visible(d: Delivery): boolean {
-    return this.filters.has(protoOf(d.frame));
+    return shownBy(this.filters, d.frame);
   }
 
   placeDevice(type: DeviceType, x: number, y: number): void {
@@ -1173,9 +1175,16 @@ export class App {
       dev.waiting().forEach((w, i) => {
         const port = dev.cfg.ports[w.port];
         const frame: Frame = { src: port?.mac ?? '?', dst: t('app.arpPendingDst'), payload: w.packet };
-        if (!this.filters.has(protoOf(frame))) return;
+        if (!shownBy(this.filters, frame)) return;
         out.push({ key: `${dev.cfg.id}|${i}`, device: dev.cfg.id, frame, nextHop: w.nextHop });
       });
+      if (dev instanceof RouterDevice) {
+        dev.tunnel.queued().forEach((packet, i) => {
+          const frame: Frame = { src: dev.cfg.ports[2]?.mac ?? '?', dst: t('app.vpnPendingDst'), payload: packet };
+          if (!shownBy(this.filters, frame)) return;
+          out.push({ key: `${dev.cfg.id}|vpn${i}`, device: dev.cfg.id, frame, nextHop: dev.cfg.vpn?.peer ?? '', vpn: true });
+        });
+      }
     }
     return out;
   }
@@ -1184,7 +1193,7 @@ export class App {
   selectWaiting(key: string, at?: { x: number; y: number }): void {
     const w = this.waitingPackets().find((x) => x.key === key);
     if (!w) return;
-    const title = t('app.waitingArp', { device: this.engine.name(w.device), hop: w.nextHop });
+    const title = t(w.vpn ? 'app.waitingVpn' : 'app.waitingArp', { device: this.engine.name(w.device), hop: w.nextHop });
     this.selected = { title, frame: w.frame, phase: 'sending', sender: w.device };
     this.playing = false;
     this.renderAll();

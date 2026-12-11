@@ -143,6 +143,11 @@ export class IpsecTunnel {
   packetsIn = 0;
   private dhPriv = 0n;
   private queue: Ipv4Packet[] = [];
+
+  /** Pakete, die auf den Tunnelaufbau warten (werden am Router als Umschlag gezeigt) */
+  queued(): readonly Ipv4Packet[] {
+    return this.queue;
+  }
   private timer = 0;
   private rng: Rng;
 

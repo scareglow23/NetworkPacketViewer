@@ -109,7 +109,9 @@
     },
     "arrivedTitle": "Arrived: {title}",
     "quickIpFull": "No free address left in 192.168.1.0/24.",
-    "quickIpNothing": "Devices already have an address from 192.168.1.0/24."
+    "quickIpNothing": "Devices already have an address from 192.168.1.0/24.",
+    "vpnPendingDst": "(VPN tunnel being built)",
+    "waitingVpn": "{device} – waiting for the VPN tunnel to {hop}"
   },
   "canvas": {
     "zoom100": "Zoom to 100 % (key 0)",
@@ -144,7 +146,8 @@
       "building": "VPN tunnel {a} ↔ {b}: being built (IKEv2)",
       "failed": "VPN tunnel {a} ↔ {b}: failed – see router status",
       "down": "VPN tunnel {a} ↔ {b}: configured, built with the first packet to the other network"
-    }
+    },
+    "waitingVpn": "{summary} – waiting until the VPN tunnel to {hop} is up"
   },
   "checker": {
     "notFound": "Device “{ref}” not found",

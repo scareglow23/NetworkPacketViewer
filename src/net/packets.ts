@@ -292,6 +292,16 @@ export function isReply(f: Frame): boolean {
   return l4.flags.includes('SYN') && l4.flags.includes('ACK');
 }
 
+/**
+ * Wird der Frame beim Protokollfilter angezeigt? ESP zählt auch über seinen Inhalt: Ist z. B. ICMP an,
+ * sieht man den Ping auch verschlüsselt durch den Tunnel laufen; der Filter „VPN“ allein zeigt zusätzlich den Aufbau (IKE).
+ */
+export function shownBy(filters: ReadonlySet<Proto>, frame: Frame): boolean {
+  if (filters.has(protoOf(frame))) return true;
+  const p = frame.payload;
+  return p.kind === 'IPv4' && p.payload.kind === 'ESP' && shownBy(filters, { ...frame, payload: p.payload.inner });
+}
+
 export function protoOf(f: Frame): Proto {
   const p = f.payload;
   if (p.kind === 'ARP') return 'ARP';

@@ -451,7 +451,7 @@ export class Canvas {
       const x = dev.x + n * 4;
       const y = dev.y - n * 4;
       s += `<g class="pkt waiting" data-wait="${esc(w.key)}" transform="translate(${x},${y})">
-        <title>${esc(t('canvas.waitingArp', { summary: summarize(w.frame), hop: w.nextHop }))}</title>
+        <title>${esc(t(w.vpn ? 'canvas.waitingVpn' : 'canvas.waitingArp', { summary: summarize(w.frame), hop: w.nextHop }))}</title>
         ${envelope(w.frame)}
         <circle cx="12" cy="-8" r="7" class="wait-badge"/>
         <text x="12" y="-4.5" class="wait-icon" text-anchor="middle">⏳</text>

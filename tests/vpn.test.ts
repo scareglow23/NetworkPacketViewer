@@ -9,6 +9,7 @@ import { MODP14_G, MODP14_P, modPow } from '../src/sim/vpn';
 import { t } from '../src/i18n';
 import { specToTopology, topologyToSpec } from '../src/model/spec';
 import { inbound } from '../src/ui/osi';
+import { shownBy, type Proto } from '../src/net/packets';
 
 const HQ = t('examples.vpnHq');
 const BR = t('examples.vpnBranch');
@@ -142,5 +143,19 @@ describe('VPN Site-to-Site (IKEv2 + ESP)', () => {
     const steps = inbound(topo, engine, espIn.frame!, espIn.link!.to);
     expect(steps.at(-1)?.verdict).toBe('forward');
     expect(steps.some((s) => s.text.startsWith('IPsec'))).toBe(true);
+  });
+
+  it('Filter: ESP ist auch über das innere Protokoll sichtbar, IKE nur mit „VPN“', () => {
+    const { engine, ping } = setup();
+    ping('PC1', '192.168.1.10', 1);
+    const frames = engine.log.flatMap((e) => (e.frame ? [e.frame] : []));
+    const esp = frames.find((f) => f.payload.kind === 'IPv4' && f.payload.payload.kind === 'ESP')!;
+    const ike = frames.find((f) => f.payload.kind === 'IPv4' && f.payload.payload.kind === 'UDP' && f.payload.payload.payload.kind === 'IKE')!;
+    const only = (...p: Proto[]) => new Set<Proto>(p);
+    expect(shownBy(only('ICMP'), esp)).toBe(true);
+    expect(shownBy(only('VPN'), esp)).toBe(true);
+    expect(shownBy(only('TCP'), esp)).toBe(false);
+    expect(shownBy(only('ICMP'), ike)).toBe(false);
+    expect(shownBy(only('VPN'), ike)).toBe(true);
   });
 });

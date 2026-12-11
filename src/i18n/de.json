@@ -109,7 +109,9 @@
     },
     "arrivedTitle": "Angekommen: {title}",
     "quickIpFull": "Im Netz 192.168.1.0/24 ist keine Adresse mehr frei.",
-    "quickIpNothing": "Geräte haben schon eine Adresse aus 192.168.1.0/24."
+    "quickIpNothing": "Geräte haben schon eine Adresse aus 192.168.1.0/24.",
+    "vpnPendingDst": "(VPN-Tunnel wird aufgebaut)",
+    "waitingVpn": "{device} – wartet auf den VPN-Tunnel zu {hop}"
   },
   "canvas": {
     "zoom100": "Zoom auf 100 % (Taste 0)",
@@ -144,7 +146,8 @@
       "building": "VPN-Tunnel {a} ↔ {b}: wird aufgebaut (IKEv2)",
       "failed": "VPN-Tunnel {a} ↔ {b}: fehlgeschlagen – Status am Router ansehen",
       "down": "VPN-Tunnel {a} ↔ {b}: eingerichtet, wird beim ersten Paket ins andere Netz aufgebaut"
-    }
+    },
+    "waitingVpn": "{summary} – wartet, bis der VPN-Tunnel zu {hop} steht"
   },
   "checker": {
     "notFound": "Gerät „{ref}“ nicht gefunden",
