@@ -348,6 +348,9 @@
     "secRules": "an · Regeln: {n}"
   },
   "examples": {
+    "dmzVisitor": "Besucher",
+    "dmzServer": "Webserver",
+    "dmzPage": "Diese Seite kommt vom Webserver in der DMZ – sie ist aus dem Internet erreichbar, das LAN dahinter nicht.",
     "schoolServer": "Schulserver",
     "schoolPage": "Willkommen auf <b>www.schule.lan</b>!",
     "schoolPageLan": "Diese Seite kommt vom Server im eigenen LAN.",
@@ -1297,6 +1300,8 @@
     "exWlan": "WLAN",
     "exWlanTitle": "Access Point mit Passwort: Notebook und Handy verbinden sich per Funk, ein Handy hat das falsche Passwort",
     "exRip": "Dynamisches Routing (RIP) – 4 Router im Ring",
-    "exRipTitle": "Zwei LANs, vier Router im Ring, keine statischen Routen: Die Router lernen die Netze per RIP. Ein Kabel zwischen zwei Routern löschen und beobachten, wie RIP den anderen Weg findet. Router1 gibt seine Default-Route ins Internet per RIP weiter"
+    "exRipTitle": "Zwei LANs, vier Router im Ring, keine statischen Routen: Die Router lernen die Netze per RIP. Ein Kabel zwischen zwei Routern löschen und beobachten, wie RIP den anderen Weg findet. Router1 gibt seine Default-Route ins Internet per RIP weiter",
+    "exDmz": "DMZ mit Firewall – Webserver öffentlich, LAN geschützt",
+    "exDmzTitle": "Router mit Firewall und drei Netzen: Der Webserver in der DMZ ist aus dem Internet per HTTP erreichbar (Besucher → http://198.51.100.10), das LAN nicht. Der Webserver selbst darf nicht ins LAN. Regeln und Trefferzähler im Router ansehen"
   }
 }

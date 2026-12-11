@@ -26,6 +26,13 @@ export function isValidIp(s: string | undefined | null): s is string {
   return typeof s === 'string' && parseIp(s) !== null;
 }
 
+/** Private Adresse nach RFC 1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) – wird im Internet nicht geroutet */
+export function isPrivateIp(s: string): boolean {
+  const n = parseIp(s);
+  if (n === null) return false;
+  return n >>> 24 === 10 || n >>> 20 === ((172 << 4) | 1) || n >>> 16 === ((192 << 8) | 168);
+}
+
 export function isValidMask(s: string | undefined | null): boolean {
   if (!isValidIp(s)) return false;
   const inv = ~(parseIp(s) as number) >>> 0;

@@ -1,5 +1,5 @@
 // Beispielnetz: PC, Notebook, Handy, Server → Switch → Router (NAT, DHCP) → Internet
-import { connect, createDevice, setWlanMode, type DeviceConfig, type DeviceType, type Topology } from './topology';
+import { connect, createDevice, defaultFirewall, setWlanMode, type DeviceConfig, type DeviceType, type Topology } from './topology';
 import { t } from '../i18n';
 
 const schoolPage = (): string => `<!doctype html>
@@ -238,3 +238,65 @@ export function createStaticRouting(): Topology {
   lanB.forEach((d, i) => link(d, 0, swB, i + 1));
   return topo;
 }
+
+/**
+ * DMZ: Router mit Firewall und drei Netzen. Der Webserver steht in der DMZ und ist aus dem Internet erreichbar,
+ * das LAN ist geschützt – auch vor dem Webserver selbst, falls dieser gehackt wird.
+ *
+ *   Internet + Besucher ─ Switch ─ WAN [Router0 + Firewall] Gi0/0 ─ Switch ─ LAN 192.168.1.0/24 (privat, NAT)
+ *                                                      Gi0/1 ─ Switch ─ DMZ 198.51.100.0/24 (öffentlich)
+ */
+export function createDmzDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const inet = add('internet', 160, 120);
+  const isp = add('switch', 160, 300);
+  const visitor = host('laptop', 60, 480, '203.0.113.50', '203.0.113.2');
+  visitor.name = t('examples.dmzVisitor');
+  visitor.dns = '8.8.8.8';
+  const r = add('router', 460, 300, (d) => {
+    Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[1], { ip: '198.51.100.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
+    d.gateway = '203.0.113.1';
+    d.nat = true;
+    d.firewall = {
+      ...defaultFirewall(),
+      enabled: true,
+      defaultAction: 'deny',
+      rules: [
+        // 1. Den Webserver darf jeder per HTTP erreichen (aus dem Internet und aus dem LAN)
+        { action: 'allow', proto: 'tcp', src: 'any', dst: '198.51.100.10', port: '80', iface: 'any' },
+        // 2. Aus der DMZ ins LAN: gesperrt (ein gehackter Server soll nicht ins LAN kommen)
+        { action: 'deny', proto: 'any', src: '198.51.100.0/24', dst: '192.168.1.0/24', port: '', iface: 'Gi0/1' },
+        // 3. Das LAN darf alles (Antworten kommen dank „stateful“ zurück)
+        { action: 'allow', proto: 'any', src: '192.168.1.0/24', dst: 'any', port: '', iface: 'Gi0/0' },
+      ],
+    };
+  });
+  const lanSw = add('switch', 780, 170);
+  const pc = host('pc', 640, 0, '192.168.1.10', '192.168.1.1');
+  const nb = host('laptop', 920, 0, '192.168.1.11', '192.168.1.1');
+  const dmzSw = add('switch', 780, 430);
+  const web = host('server', 780, 580, '198.51.100.10', '198.51.100.1');
+  web.name = t('examples.dmzServer');
+  if (web.services) web.services.http.page = dmzPage();
+  for (const d of [pc, nb]) d.dns = '8.8.8.8';
+  link(inet, 0, isp, 0);
+  link(visitor, 0, isp, 1);
+  link(r, 2, isp, 2);
+  link(r, 0, lanSw, 0);
+  link(pc, 0, lanSw, 1);
+  link(nb, 0, lanSw, 2);
+  link(r, 1, dmzSw, 0);
+  link(web, 0, dmzSw, 1);
+  return topo;
+}
+
+export const dmzPage = (): string => `<!doctype html>
+<html>
+<body style="font-family: sans-serif">
+  <h1>${t('examples.dmzServer')}</h1>
+  <p>${t('examples.dmzPage')}</p>
+</body>
+</html>`;
+

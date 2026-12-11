@@ -4,7 +4,7 @@ import type { StatusTable } from '../device';
 import { RIP_INFINITY, RIP_IP, RIP_MAC, RIP_PORT, type DhcpMessage, type IcmpType, type IpPacket, type Ipv4Packet, type Ipv6Packet, type RipEntry, type RipMessage, type UdpDatagram } from '../../net/packets';
 import type { Route6Config, RouteConfig } from '../../model/topology';
 import { ALL_NODES, eq6, isLinkLocal, isValidIp6, network6, norm6, sameNet6 } from '../../net/ipv6';
-import { BROADCAST_IP, isValidIp, isValidMask, networkAddress, prefixLength, sameSubnet } from '../../net/addr';
+import { BROADCAST_IP, isPrivateIp, isValidIp, isValidMask, networkAddress, prefixLength, sameSubnet } from '../../net/addr';
 import { DhcpServer, Dhcp6Server, serveDhcp, serveDhcp6 } from '../services';
 import { decide, describeRule, flowKey, type FirewallDecision } from '../firewall';
 import { t } from '../../i18n';
@@ -363,7 +363,8 @@ export class RouterDevice extends L3Device {
       const k = flowKey(pkt);
       if (k) this.fwFlows.add(k);
     }
-    if (this.natEnabled && inPort !== WAN && r.port === WAN) this.natOutbound(pkt);
+    // NAT übersetzt nur private Absender (das LAN); öffentliche Adressen, z. B. ein Server in der DMZ, gehen unverändert hinaus
+    if (this.natEnabled && inPort !== WAN && r.port === WAN && isPrivateIp(pkt.src)) this.natOutbound(pkt);
     this.sendIp(pkt);
   }
 
