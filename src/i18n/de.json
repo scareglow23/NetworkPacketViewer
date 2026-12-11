@@ -1,5 +1,7 @@
 {
   "app": {
+    "presentEnd": "✕ Präsentation beenden",
+    "presentEndTitle": "Präsentationsmodus beenden (P oder Esc)",
     "exportEmpty": "Das Netz ist leer – es gibt nichts zu exportieren.",
     "exportFailed": "Das Bild konnte nicht erzeugt werden.",
     "exportFileBase": "Netzplan",
@@ -102,7 +104,7 @@
       "switches": "Switches: Spanning Tree verhindert Schleifen – LEDs grün = Forwarding, gelb = Learning, orange = blockiert. Priorität und STP an/aus in der Switch-Konfiguration.",
       "router": "Router: DHCP-Relay (ip helper-address) unten in der Router-Konfiguration einschalten, wenn der DHCP-Server in einem anderen Netz steht.",
       "language": "Sprache: Über „Einstellungen“ → „Sprache“ zwischen Deutsch und Englisch wechseln.",
-      "keys": "Tasten: Strg+Z / Strg+Y = Rückgängig/Wiederholen, Ziehen auf freier Fläche = Auswahlrahmen, Alt+Ziehen oder mittlere Maustaste = Ansicht verschieben, Strg/Umschalt+Klick = Gerät zur Auswahl, Strg+A = alles auswählen, Strg+C / Strg+V = kopieren/einfügen, Strg+D = duplizieren, Entf = Auswahl löschen, Leertaste = Schritt, + − 0 F = Zoom, T/S/A = Werkzeugleiste/Simulation/Aufgabe ein- und ausblenden, Esc = abbrechen.",
+      "keys": "Tasten: Strg+Z / Strg+Y = Rückgängig/Wiederholen, Ziehen auf freier Fläche = Auswahlrahmen, Alt+Ziehen oder mittlere Maustaste = Ansicht verschieben, Strg/Umschalt+Klick = Gerät zur Auswahl, Strg+A = alles auswählen, Strg+C / Strg+V = kopieren/einfügen, Strg+D = duplizieren, Entf = Auswahl löschen, Leertaste = Schritt, + − 0 F = Zoom, T/S/A = Werkzeugleiste/Simulation/Aufgabe ein- und ausblenden, P = Präsentationsmodus, Esc = abbrechen.",
       "internet": "Internet: 203.0.113.1 ist das Gateway des Providers, 8.8.8.8 ein öffentlicher DNS-Server. Öffentliche Webseiten: siehe Internet-Wolke → Konfiguration."
     },
     "arrivedTitle": "Angekommen: {title}"
@@ -1258,6 +1260,10 @@
     "showIpsTitle": "IP-Adressen unter den Geräten",
     "showPorts": "Port-Namen anzeigen",
     "showPortsTitle": "Port-Namen an den Verbindungen",
+    "darkMode": "Dunkler Modus",
+    "darkModeTitle": "Dunkle Farben – angenehmer in abgedunkelten Räumen. Beim ersten Start gilt die Einstellung des Betriebssystems.",
+    "present": "Präsentationsmodus (P)",
+    "presentTitle": "Für den Beamer: Vollbild, ohne Werkzeugleiste, größere Darstellung. Simulation per S einblenden; P oder Esc beendet.",
     "menuNet": "Netz",
     "useIpv6": "IPv6 verwenden",
     "useIpv6Title": "IPv6 in diesem Netz ein-/ausschalten (zusätzliche Felder und Protokolle)",

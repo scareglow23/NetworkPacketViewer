@@ -1,5 +1,7 @@
 {
   "app": {
+    "presentEnd": "✕ End presentation",
+    "presentEndTitle": "End presentation mode (P or Esc)",
     "exportEmpty": "The network is empty – nothing to export.",
     "exportFailed": "The image could not be created.",
     "exportFileBase": "Network diagram",
@@ -102,7 +104,7 @@
       "switches": "Switches: Spanning Tree prevents loops – LEDs green = forwarding, yellow = learning, orange = blocked. Priority and STP on/off in the switch configuration.",
       "router": "Router: turn on DHCP relay (ip helper-address) at the bottom of the router configuration if the DHCP server is in another network.",
       "language": "Language: switch between German and English via “Settings” → “Language”.",
-      "keys": "Keys: Ctrl+Z / Ctrl+Y = undo/redo, drag on empty space = selection box, Alt+drag or middle mouse button = pan view, Ctrl/Shift+click = add device to selection, Ctrl+A = select all, Ctrl+C / Ctrl+V = copy/paste, Ctrl+D = duplicate, Del = delete selection, Space = step, + − 0 F = zoom, T/S/A = show/hide toolbar/simulation/task, Esc = cancel.",
+      "keys": "Keys: Ctrl+Z / Ctrl+Y = undo/redo, drag on empty space = selection box, Alt+drag or middle mouse button = pan view, Ctrl/Shift+click = add device to selection, Ctrl+A = select all, Ctrl+C / Ctrl+V = copy/paste, Ctrl+D = duplicate, Del = delete selection, Space = step, + − 0 F = zoom, T/S/A = show/hide toolbar/simulation/task, P = presentation mode, Esc = cancel.",
       "internet": "Internet: 203.0.113.1 is the provider's gateway, 8.8.8.8 a public DNS server. Public web pages: see Internet cloud → Configuration."
     },
     "arrivedTitle": "Arrived: {title}"
@@ -1258,6 +1260,10 @@
     "showIpsTitle": "IP addresses below the devices",
     "showPorts": "Show port names",
     "showPortsTitle": "Port names at the connections",
+    "darkMode": "Dark mode",
+    "darkModeTitle": "Dark colours – easier on the eyes in dimmed rooms. On first start the operating system setting applies.",
+    "present": "Presentation mode (P)",
+    "presentTitle": "For the projector: full screen, no toolbar, larger display. Show the simulation with S; P or Esc ends it.",
     "menuNet": "Network",
     "useIpv6": "Use IPv6",
     "useIpv6Title": "Turn IPv6 on/off for this network (additional fields and protocols)",

@@ -190,6 +190,8 @@ export class Toolbar {
       h('div', { class: 'menu-title' }, t('toolbar.menuView')),
       check(t('toolbar.showIps'), app.view.showIps, t('toolbar.showIpsTitle'), () => app.setView({ showIps: !app.view.showIps })),
       check(t('toolbar.showPorts'), app.view.showPorts, t('toolbar.showPortsTitle'), () => app.setView({ showPorts: !app.view.showPorts })),
+      check(t('toolbar.darkMode'), app.darkMode, t('toolbar.darkModeTitle'), () => app.setDarkMode(!app.darkMode)),
+      this.item(t('toolbar.present'), () => app.setPresent(true), t('toolbar.presentTitle')),
       h('div', { class: 'menu-title' }, t('toolbar.menuNet')),
       check(t('toolbar.useIpv6'), !!app.topo.ipv6, t('toolbar.useIpv6Title'), () => app.setIpv6(!app.topo.ipv6)),
       h('div', { class: 'menu-title' }, t('toolbar.menuLanguage')),

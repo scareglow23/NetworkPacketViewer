@@ -97,7 +97,11 @@ export interface ViewOptions {
   logSimple?: boolean;
   /** Aufgabenbereich sichtbar (falls eine Aufgabe geladen ist) */
   taskPanel: boolean;
+  /** Farbschema; nicht gesetzt = wie im Betriebssystem eingestellt */
+  theme?: 'light' | 'dark';
 }
+
+const systemDark = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
 
 export class App {
   topo: Topology;
@@ -130,6 +134,10 @@ export class App {
   private readonly floatLeft: HTMLElement;
   private readonly floatRight: HTMLElement;
   private uiPending = false;
+  /** Präsentationsmodus (Beamer): Vollbild, ohne Werkzeugleiste, größere Darstellung – wird nicht gespeichert */
+  present = false;
+  /** Simulationsleiste vor dem Präsentationsmodus (wird beim Beenden wiederhergestellt) */
+  private sidebarBeforePresent = true;
 
   constructor(private readonly root: HTMLElement) {
     const saved = this.loadAutosave();
@@ -168,6 +176,13 @@ export class App {
     });
     document.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('resize', () => this.canvas.render());
+    // Vollbild mit Esc verlassen → Präsentationsmodus ebenfalls beenden
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && this.present) this.setPresent(false);
+    });
+    // Farbschema „wie System“: Umstellen im Betriebssystem sofort übernehmen
+    if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyTheme());
+    this.applyTheme();
 
     this.history = [toJson(this.topo)];
     this.renderAll();
@@ -219,6 +234,43 @@ export class App {
     this.toast(`⚠ ${a.device}: ${a.text}`, 'warn');
   }
 
+  /** Dunkler Modus an? (eigene Einstellung, sonst wie im Betriebssystem) */
+  get darkMode(): boolean {
+    return this.view.theme ? this.view.theme === 'dark' : systemDark();
+  }
+
+  private applyTheme(): void {
+    document.documentElement.dataset.theme = this.darkMode ? 'dark' : 'light';
+  }
+
+  setDarkMode(on: boolean): void {
+    this.setView({ theme: on ? 'dark' : 'light' });
+    this.applyTheme();
+  }
+
+  /**
+   * Präsentationsmodus: Vollbild, Werkzeugleiste aus, Simulationsleiste eingeklappt (per S oder Knopf
+   * wieder einblendbar, die Simulation lässt sich auch über die schwebenden Knöpfe bedienen), Netz bildfüllend.
+   */
+  setPresent(on: boolean): void {
+    if (on === this.present) return;
+    this.present = on;
+    this.root.classList.toggle('present', on);
+    if (on) {
+      this.sidebarBeforePresent = this.view.sidebar;
+      this.view.sidebar = false;
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      this.view.sidebar = this.sidebarBeforePresent;
+      storageSet(STORAGE_VIEW, JSON.stringify(this.view));
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
+    this.toolbar.render();
+    this.renderAll();
+    // Nach dem Umbau (und dem Wechsel ins Vollbild) das ganze Netz einpassen
+    setTimeout(() => this.canvas.fit(), on ? 250 : 50);
+  }
+
   /** Ein-/Ausklappen von Werkzeugleiste und Seitenleiste inkl. schwebender Bedienknöpfe. */
   private renderLayout(): void {
     const v = this.view;
@@ -227,11 +279,13 @@ export class App {
 
     this.floatLeft.replaceChildren(
       ...[
-        h(
-        'button',
-        { title: v.toolbar ? t('app.hideToolbar') : t('app.showToolbar'), onClick: () => this.setView({ toolbar: !v.toolbar }) },
-        v.toolbar ? t('app.toolbarOpen') : t('app.toolbarClosed'),
-      ),
+        this.present
+          ? h('button', { class: 'active', title: t('app.presentEndTitle'), onClick: () => this.setPresent(false) }, t('app.presentEnd'))
+          : h(
+              'button',
+              { title: v.toolbar ? t('app.hideToolbar') : t('app.showToolbar'), onClick: () => this.setView({ toolbar: !v.toolbar }) },
+              v.toolbar ? t('app.toolbarOpen') : t('app.toolbarClosed'),
+            ),
       this.task && !v.taskPanel
         ? h('button', { class: 'active', title: t('app.showTaskPanel'), onClick: () => this.setView({ taskPanel: true }) }, t('app.taskPanelBtn'))
         : null,
@@ -292,6 +346,7 @@ export class App {
       if (this.pdu.isOpen()) this.pdu.close();
       else if (this.dialog.isOpen()) this.dialog.close();
       else if (this.selection.size) this.setSelection([]);
+      else if (this.present) this.setPresent(false);
       else this.setTool({ kind: 'select' });
       return;
     }
@@ -338,6 +393,8 @@ export class App {
       this.canvas.resetZoom();
     } else if (e.key === 'f' || e.key === 'F') {
       this.canvas.fit();
+    } else if (e.key === 'p' || e.key === 'P') {
+      this.setPresent(!this.present);
     } else if (e.key === 't' || e.key === 'T') {
       this.setView({ toolbar: !this.view.toolbar });
     } else if (e.key === 's' || e.key === 'S') {
@@ -357,10 +414,13 @@ export class App {
   }
 
   setView(v: Partial<ViewOptions>): void {
+    const sidebarChanged = v.sidebar !== undefined && v.sidebar !== this.view.sidebar;
     this.view = { ...this.view, ...v };
     storageSet(STORAGE_VIEW, JSON.stringify(this.view));
     this.toolbar.render();
     this.renderAll();
+    // Präsentation: Simulationsleiste ein-/ausgeblendet → Netz wieder bildfüllend einpassen
+    if (this.present && sidebarChanged) setTimeout(() => this.canvas.fit(), 50);
   }
 
   /** IPv6 im Netz ein-/ausschalten. Aus = keine IPv6-Felder, keine NDP/RA-Pakete. */
@@ -576,7 +636,14 @@ export class App {
 
   /** Netzplan als Bild speichern: PNG (doppelte Auflösung, gut für Arbeitsblätter) oder SVG (verlustfrei skalierbar) */
   exportImage(format: 'png' | 'svg'): void {
+    // Immer im hellen Farbschema und in normaler Schriftgröße exportieren (für Arbeitsblätter)
+    const html = document.documentElement;
+    const theme = html.dataset.theme;
+    html.dataset.theme = 'light';
+    this.root.classList.remove('present');
     const res = this.canvas.exportSvg();
+    html.dataset.theme = theme;
+    this.root.classList.toggle('present', this.present);
     if (!res) {
       this.toast(t('app.exportEmpty'));
       return;
