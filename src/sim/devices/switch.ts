@@ -3,6 +3,7 @@ import { SimDevice, type StatusTable } from '../device';
 import { STP_MAC, shortBridge, type BpduPacket, type Frame } from '../../net/packets';
 import { BROADCAST_MAC } from '../../net/addr';
 import { parseVlanList } from '../../model/topology';
+import { t, tDyn } from '../../i18n';
 
 /** MAC-Tabelle wird pro VLAN geführt */
 const macKey = (vlan: number, mac: string) => `${vlan}|${mac}`;
@@ -16,19 +17,13 @@ export const DEFAULT_PRIORITY = 32768;
 export type PortRole = 'root' | 'designated' | 'alternate' | 'edge' | 'disabled';
 export type PortState = 'blocking' | 'learning' | 'forwarding';
 
-export const ROLE_LABELS: Record<PortRole, string> = {
-  root: 'Root-Port',
-  designated: 'Designated',
-  alternate: 'Alternate (blockiert)',
-  edge: 'Edge (Endgerät)',
-  disabled: 'nicht verbunden',
-};
+export const ROLE_LABELS: Readonly<Record<PortRole, string>> = new Proxy({} as Record<PortRole, string>, {
+  get: (_, role) => tDyn(`sim.switch.roles.${String(role)}`),
+});
 
-export const STATE_LABELS: Record<PortState, string> = {
-  blocking: 'Blocking',
-  learning: 'Learning',
-  forwarding: 'Forwarding',
-};
+export const STATE_LABELS: Readonly<Record<PortState, string>> = new Proxy({} as Record<PortState, string>, {
+  get: (_, state) => tDyn(`sim.switch.states.${String(state)}`),
+});
 
 interface Vector {
   root: string;
@@ -194,12 +189,12 @@ export class SwitchDevice extends SimDevice {
       // Ohne STP nimmt der Switch nicht teil und reicht BPDUs auch nicht weiter →
       // die anderen Switches erkennen die Schleife nicht mehr (ein Switch reicht, um STP auszuhebeln)
       if (this.stpEnabled) this.onBpdu(frame.payload, port);
-      else this.drop('Spanning Tree ist an diesem Switch aus – BPDU wird verworfen');
+      else this.drop(t('sim.switch.stpOffBpdu'));
       return;
     }
     const state = this.portState(port);
     if (state === 'blocking') {
-      this.drop(`Port ${this.cfg.ports[port]?.name} ist durch STP blockiert`);
+      this.drop(t('sim.switch.blocked', { port: this.cfg.ports[port]?.name ?? '?' }));
       return;
     }
     // VLAN des Frames bestimmen (Access-Port: VLAN des Ports; Trunk: 802.1Q-Tag oder Native VLAN)
@@ -209,7 +204,7 @@ export class SwitchDevice extends SimDevice {
     this.detectFlapping(key, frame.src, port);
     this.macTable.set(key, port);
     if (state === 'learning') {
-      this.drop(`Port ${this.cfg.ports[port]?.name} ist noch in STP-Learning (lernt nur MAC-Adressen)`);
+      this.drop(t('sim.switch.learning', { port: this.cfg.ports[port]?.name ?? '?' }));
       return;
     }
     // Nur innerhalb desselben VLANs weiterleiten bzw. fluten
@@ -249,14 +244,14 @@ export class SwitchDevice extends SimDevice {
     if (this.isTrunk(port)) {
       const v = frame.vlan ?? this.nativeVlan(port);
       if (!this.carries(port, v)) {
-        this.drop(`VLAN ${v} ist auf dem Trunk ${name} nicht erlaubt`);
+        this.drop(t('sim.switch.vlanNotAllowed', { vlan: v, port: name }));
         return null;
       }
       return v;
     }
     const av = this.accessVlan(port);
     if (frame.vlan !== undefined && frame.vlan !== av) {
-      this.drop(`getaggter Frame (VLAN ${frame.vlan}) an Access-Port ${name} (VLAN ${av}) – verworfen`);
+      this.drop(t('sim.switch.taggedOnAccess', { vlan: frame.vlan ?? '', port: name, access: av }));
       return null;
     }
     return av;
@@ -280,8 +275,8 @@ export class SwitchDevice extends SimDevice {
     if (n >= 4 && this.engine.time - this.flapNotedAt > 50) {
       this.flapNotedAt = this.engine.time;
       this.alert(
-        `Schleife erkannt (Broadcast-Sturm): MAC ${mac} wechselt ständig zwischen ${this.cfg.ports[prev]?.name} und ${this.cfg.ports[port]?.name}. ` +
-          (this.stpEnabled ? 'Frames kreisen im Netz.' : 'Spanning Tree ist aus – STP aktivieren!'),
+        t('sim.switch.loop', { mac, a: this.cfg.ports[prev]?.name ?? '?', b: this.cfg.ports[port]?.name ?? '?' }) +
+          (this.stpEnabled ? t('sim.switch.loopStp') : t('sim.switch.loopNoStp')),
       );
     }
   }
@@ -295,41 +290,41 @@ export class SwitchDevice extends SimDevice {
     const tables: StatusTable[] = [];
     if (this.stpEnabled) {
       tables.push({
-        title: 'Spanning Tree (STP)',
-        head: ['Eigenschaft', 'Wert'],
+        title: t('sim.switch.stp'),
+        head: [t('sim.common.property'), t('sim.common.value')],
         rows: [
-          ['Bridge-ID (Priorität/MAC)', shortBridge(this.bridgeId())],
-          ['Root-Bridge', this.rootId === this.bridgeId() ? `${shortBridge(this.rootId)} (dieser Switch)` : shortBridge(this.rootId)],
-          ['Kosten zur Root', String(this.rootCost)],
-          ['Root-Port', this.rootPort !== null ? this.cfg.ports[this.rootPort].name : '–'],
+          [t('sim.switch.bridgeId'), shortBridge(this.bridgeId())],
+          [t('sim.switch.rootBridge'), this.rootId === this.bridgeId() ? t('sim.switch.thisSwitch', { id: shortBridge(this.rootId) }) : shortBridge(this.rootId)],
+          [t('sim.switch.rootCost'), String(this.rootCost)],
+          [t('sim.switch.rootPort'), this.rootPort !== null ? this.cfg.ports[this.rootPort].name : '–'],
         ],
       });
       tables.push({
-        title: 'STP-Ports',
-        head: ['Port', 'Rolle', 'Zustand'],
+        title: t('sim.switch.stpPorts'),
+        head: [t('sim.common.port'), t('sim.switch.colRole'), t('sim.switch.colState')],
         rows: this.cfg.ports
           .map((p, i): string[] | null => (this.portRole(i) === 'disabled' ? null : [p.name, ROLE_LABELS[this.portRole(i)], STATE_LABELS[this.portState(i)]]))
           .filter((r): r is string[] => r !== null),
       });
     } else {
-      tables.push({ title: 'Spanning Tree (STP)', head: ['Hinweis'], rows: [['STP ist ausgeschaltet – Schleifen führen zu einem Broadcast-Sturm!']] });
+      tables.push({ title: t('sim.switch.stp'), head: [t('sim.common.hint')], rows: [[t('sim.switch.stpOff')]] });
     }
     // VLAN-Übersicht: welche Ports gehören zu welchem VLAN, welche sind Trunks
     const vlans = new Map<number, string[]>();
     const trunks: string[] = [];
     this.cfg.ports.forEach((p, i) => {
-      if (this.isTrunk(i)) trunks.push(`${p.name} (erlaubt: ${p.allowed?.trim() || 'alle'}, native ${this.nativeVlan(i)})`);
+      if (this.isTrunk(i)) trunks.push(t('sim.switch.trunkInfo', { port: p.name, allowed: p.allowed?.trim() || t('sim.common.all'), native: this.nativeVlan(i) }));
       else vlans.set(this.accessVlan(i), [...(vlans.get(this.accessVlan(i)) ?? []), p.name]);
     });
     tables.push({
-      title: 'VLANs',
-      head: ['VLAN', 'Access-Ports'],
+      title: t('sim.switch.vlans'),
+      head: ['VLAN', t('sim.switch.accessPorts')],
       rows: [...vlans].sort((a, b) => a[0] - b[0]).map(([v, ports]) => [String(v), ports.join(', ')]),
     });
-    if (trunks.length) tables.push({ title: 'Trunks (802.1Q)', head: ['Port'], rows: trunks.map((t) => [t]) });
+    if (trunks.length) tables.push({ title: t('sim.switch.trunks'), head: [t('sim.common.port')], rows: trunks.map((tr) => [tr]) });
     tables.push({
-      title: 'MAC-Adresstabelle',
-      head: ['VLAN', 'MAC-Adresse', 'Port'],
+      title: t('sim.switch.macTable'),
+      head: ['VLAN', t('sim.common.mac'), t('sim.common.port')],
       rows: [...this.macTable].map(([key, p]) => {
         const [v, mac] = key.split('|');
         return [v, mac, this.cfg.ports[p]?.name ?? '?'];

@@ -2,6 +2,7 @@
 import type { Ipv4Packet } from '../net/packets';
 import type { FirewallConfig, FirewallRule } from '../model/topology';
 import { isValidIp, parseIp } from '../net/addr';
+import { t } from '../i18n';
 
 export interface FirewallDecision {
   allow: boolean;
@@ -62,9 +63,10 @@ export function ruleMatches(r: FirewallRule, pkt: Ipv4Packet, ifaceName: string)
 }
 
 export function describeRule(r: FirewallRule): string {
-  const port = r.port.trim() ? ` Port ${r.port}` : '';
-  const iface = r.iface && r.iface !== 'any' ? ` (Eingang ${r.iface})` : '';
-  return `${r.action === 'allow' ? 'erlauben' : 'sperren'} ${r.proto === 'any' ? 'alle' : r.proto.toUpperCase()} ${r.src || 'any'} → ${r.dst || 'any'}${port}${iface}`;
+  const port = r.port.trim() ? t('sim.fw.port', { port: r.port }) : '';
+  const iface = r.iface && r.iface !== 'any' ? t('sim.fw.inbound', { iface: r.iface }) : '';
+  const action = r.action === 'allow' ? t('sim.common.allow') : t('sim.common.deny');
+  return `${action} ${r.proto === 'any' ? t('sim.common.all') : r.proto.toUpperCase()} ${r.src || 'any'} → ${r.dst || 'any'}${port}${iface}`;
 }
 
 // ---------- Verbindungsverfolgung (stateful) ----------
@@ -91,12 +93,12 @@ export function reverseKey(pkt: Ipv4Packet): string | null {
 export function decide(fw: FirewallConfig, pkt: Ipv4Packet, ifaceName: string, flows: ReadonlySet<string>): FirewallDecision {
   if (fw.stateful) {
     const rk = reverseKey(pkt);
-    if (rk && flows.has(rk)) return { allow: true, rule: -2, reason: 'Antwort auf eine erlaubte Verbindung (stateful)' };
+    if (rk && flows.has(rk)) return { allow: true, rule: -2, reason: t('sim.fw.stateful') };
   }
   const i = fw.rules.findIndex((r) => ruleMatches(r, pkt, ifaceName));
   if (i >= 0) {
     const r = fw.rules[i];
-    return { allow: r.action === 'allow', rule: i, reason: `Regel ${i + 1}: ${describeRule(r)}` };
+    return { allow: r.action === 'allow', rule: i, reason: t('sim.fw.rule', { n: i + 1, rule: describeRule(r) }) };
   }
-  return { allow: fw.defaultAction === 'allow', rule: -1, reason: `Standardaktion: ${fw.defaultAction === 'allow' ? 'erlauben' : 'sperren'}` };
+  return { allow: fw.defaultAction === 'allow', rule: -1, reason: t('sim.fw.default', { action: fw.defaultAction === 'allow' ? t('sim.common.allow') : t('sim.common.deny') }) };
 }

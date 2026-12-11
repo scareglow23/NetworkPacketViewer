@@ -6,6 +6,7 @@ import { isEndDevice, serverPools, type DeviceConfig, type DeviceType, type Topo
 import { findRef, newId, describeCheck, type Check, type ConfigCheck } from '../model/task';
 import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask } from '../net/addr';
 import { eq6, isValidIp6 } from '../net/ipv6';
+import { t } from '../i18n';
 
 export interface CheckResult {
   check: Check;
@@ -32,9 +33,9 @@ class Sandbox {
 
   host(ref: string): HostDevice | string {
     const cfg = findRef(this.topo, ref);
-    if (!cfg) return `Gerät „${ref}“ nicht gefunden`;
+    if (!cfg) return t('checker.notFound', { ref });
     const dev = this.engine.device(cfg.id);
-    if (!(dev instanceof HostDevice)) return `${cfg.name} ist kein Endgerät`;
+    if (!(dev instanceof HostDevice)) return t('checker.notHost', { name: cfg.name });
     return dev;
   }
 
@@ -88,7 +89,7 @@ function configValue(d: DeviceConfig, c: ConfigCheck): string {
       return '';
     case 'dhcpRelay': {
       const p = d.ports[c.port];
-      return p?.relay ? (p.helper ?? '').trim() : '(aus)';
+      return p?.relay ? (p.helper ?? '').trim() : t('checker.off');
     }
     case 'stpRoot':
       return ''; // wird in der Simulation ermittelt (runCheck)
@@ -108,48 +109,48 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
   switch (c.type) {
     case 'devices': {
       const n = topo.devices.filter((d) => d.type === c.deviceType).length;
-      return { ok: n >= c.min, detail: `${n} vorhanden` };
+      return { ok: n >= c.min, detail: t('checker.present', { n }) };
     }
     case 'link': {
       const a = findRef(topo, c.a);
       const b = findRef(topo, c.b);
-      if (!a || !b) return { ok: false, detail: 'Gerät fehlt' };
+      if (!a || !b) return { ok: false, detail: t('checker.missing') };
       const ok = topo.links.some(
         (l) => (l.a.device === a.id && l.b.device === b.id) || (l.a.device === b.id && l.b.device === a.id),
       );
-      return { ok, detail: ok ? 'verbunden' : 'kein direktes Kabel' };
+      return { ok, detail: ok ? t('checker.connected') : t('checker.noCable') };
     }
     case 'config': {
       const d = findRef(topo, c.device);
-      if (!d) return { ok: false, detail: 'Gerät fehlt' };
+      if (!d) return { ok: false, detail: t('checker.missing') };
       if (c.field === 'stp') {
-        if (d.type !== 'switch') return { ok: false, detail: `${d.name} ist kein Switch` };
+        if (d.type !== 'switch') return { ok: false, detail: t('checker.notSwitch', { name: d.name }) };
         const on = d.stp !== false;
-        return { ok: String(on) === c.value.trim().toLowerCase(), detail: on ? 'STP ist an' : 'STP ist aus' };
+        return { ok: String(on) === c.value.trim().toLowerCase(), detail: on ? t('checker.stpOn') : t('checker.stpOff') };
       }
       if (c.field === 'stpRoot') {
         const s = box();
         const sim = s.engine.device(d.id);
-        if (!(sim instanceof SwitchDevice)) return { ok: false, detail: `${d.name} ist kein Switch` };
+        if (!(sim instanceof SwitchDevice)) return { ok: false, detail: t('checker.notSwitch', { name: d.name }) };
         const isRoot = sim.isRoot();
-        return { ok: String(isRoot) === c.value, detail: isRoot ? 'ist Root-Bridge' : `Root-Bridge ist ${s.topo.devices.find((x) => x.type === 'switch' && (s.engine.device(x.id) as SwitchDevice).isRoot())?.name ?? '–'}` };
+        return { ok: String(isRoot) === c.value, detail: isRoot ? t('checker.isRoot') : t('checker.rootIs', { name: s.topo.devices.find((x) => x.type === 'switch' && (s.engine.device(x.id) as SwitchDevice).isRoot())?.name ?? '–' }) };
       }
       if (c.field === 'ip6') {
         const p = d.ports[c.port];
         const [want, wantLen] = c.value.trim().split('/');
         const ok = !!p && eq6(p.ip6, want) && (!wantLen || (p.prefix6 ?? 64) === Number(wantLen));
-        return { ok, detail: `aktuell: ${p?.ip6 ? `${p.ip6}/${p.prefix6 ?? 64}` : '(leer)'}` };
+        return { ok, detail: t('checker.current', { value: p?.ip6 ? `${p.ip6}/${p.prefix6 ?? 64}` : t('checker.empty') }) };
       }
       if (c.field === 'dnsRecord') {
         const [name, ip] = c.value.trim().split(/\s+/);
         const recs = d.services?.dns.records ?? [];
         const ok = recs.some((r) => norm(r.name) === norm(name) && (!ip || r.ip.trim() === ip));
-        return { ok, detail: ok ? 'Eintrag vorhanden' : 'Eintrag fehlt oder falsch' };
+        return { ok, detail: ok ? t('checker.recOk') : t('checker.recBad') };
       }
       const actual = configValue(d, c);
       const ok = norm(actual) === norm(c.value);
-      const shown = actual === 'true' ? 'ja' : actual === 'false' ? 'nein' : actual || '(leer)';
-      return { ok, detail: `aktuell: ${shown}` };
+      const shown = actual === 'true' ? t('checker.yes') : actual === 'false' ? t('checker.no') : actual || t('checker.empty');
+      return { ok, detail: t('checker.current', { value: shown }) };
     }
     case 'ping': {
       const s = box();
@@ -159,21 +160,21 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
       const ips = target
         ? [...target.ports.map((p) => p.ip).filter(isValidIp), ...(s.topo.ipv6 ? target.ports.map((p) => p.ip6).filter((x): x is string => isValidIp6(x)) : [])]
         : [c.to.trim()];
-      if (target && ips.length === 0) return { ok: c.expect === false, detail: `${target.name} hat keine IP-Adresse` };
+      if (target && ips.length === 0) return { ok: c.expect === false, detail: t('checker.noIp', { name: target.name }) };
       const reached = ips.some((ip) => s.ping(h, ip));
-      return { ok: reached === c.expect, detail: reached ? 'erreichbar' : 'nicht erreichbar' };
+      return { ok: reached === c.expect, detail: reached ? t('checker.reachable') : t('checker.unreachable') };
     }
     case 'dhcp': {
       const s = box();
       const h = s.host(c.device);
       if (typeof h === 'string') return { ok: false, detail: h };
-      if (!h.cfg.dhcpClient) return { ok: false, detail: 'ist nicht auf DHCP eingestellt' };
+      if (!h.cfg.dhcpClient) return { ok: false, detail: t('checker.notDhcp') };
       h.renew(() => {}, () => {});
       s.engine.runUntilIdle();
-      if (!h.hasIp()) return { ok: false, detail: 'keine Antwort von einem DHCP-Server' };
-      if (isApipa(h.ip)) return { ok: false, detail: `nur APIPA-Adresse ${h.ip} – kein DHCP-Server hat geantwortet` };
-      if (c.network && !cidrContains(c.network, h.ip)) return { ok: false, detail: `erhielt ${h.ip} (falsches Netz)` };
-      return { ok: true, detail: `erhielt ${h.ip}` };
+      if (!h.hasIp()) return { ok: false, detail: t('checker.noDhcpAnswer') };
+      if (isApipa(h.ip)) return { ok: false, detail: t('checker.apipa', { ip: h.ip }) };
+      if (c.network && !cidrContains(c.network, h.ip)) return { ok: false, detail: t('checker.wrongNet', { ip: h.ip }) };
+      return { ok: true, detail: t('checker.got', { ip: h.ip }) };
     }
     case 'dns': {
       const s = box();
@@ -191,8 +192,8 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
       );
       s.engine.runUntilIdle();
       const a = answer as string | null;
-      if (!a) return { ok: false, detail: 'Name wurde nicht aufgelöst' };
-      if (want && (v6 ? !eq6(a, want) : a !== want)) return { ok: false, detail: `liefert ${a}` };
+      if (!a) return { ok: false, detail: t('checker.notResolved') };
+      if (want && (v6 ? !eq6(a, want) : a !== want)) return { ok: false, detail: t('checker.returns', { ip: a }) };
       return { ok: true, detail: `→ ${a}` };
     }
     case 'http': {
@@ -200,11 +201,11 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
       const h = s.host(c.from);
       if (typeof h === 'string') return { ok: false, detail: h };
       let got = false;
-      let detail = 'keine Antwort';
+      let detail = t('checker.noAnswer');
       h.browse(c.url, (r) => {
         if (r.ok && r.body !== undefined) {
           got = !c.contains || r.body.toLowerCase().includes(c.contains.toLowerCase());
-          detail = got ? `HTTP ${r.status}` : 'Seite ohne den erwarteten Inhalt';
+          detail = got ? `HTTP ${r.status}` : t('checker.noContent');
         } else {
           detail = r.error ?? `HTTP ${r.status ?? '?'}`;
         }
@@ -224,7 +225,7 @@ export function evaluate(checks: Check[], topo: Topology): CheckResult[] {
     try {
       r = runCheck(check, topo, box);
     } catch (e) {
-      r = { ok: false, detail: `Prüfung fehlgeschlagen: ${(e as Error).message}` };
+      r = { ok: false, detail: t('checker.failed', { msg: (e as Error).message }) };
     }
     return { check, label: describeCheck(check, topo), ...r };
   });

@@ -1,12 +1,13 @@
 // Beispielnetz: PC, Notebook, Handy, Server → Switch → Router (NAT, DHCP) → Internet
 import { connect, createDevice, type DeviceConfig, type DeviceType, type Topology } from './topology';
+import { t } from '../i18n';
 
-const SCHOOL_PAGE = `<!doctype html>
+const schoolPage = (): string => `<!doctype html>
 <html>
 <body style="font-family: sans-serif">
-  <h1>Schulserver</h1>
-  <p>Willkommen auf <b>www.schule.lan</b>!</p>
-  <p>Diese Seite kommt vom Server im eigenen LAN.</p>
+  <h1>${t('examples.schoolServer')}</h1>
+  <p>${t('examples.schoolPage')}</p>
+  <p>${t('examples.schoolPageLan')}</p>
 </body>
 </html>`;
 
@@ -71,7 +72,7 @@ export function createExample(): Topology {
     d.dns = '8.8.8.8';
     if (d.services) {
       d.services.dns = { enabled: true, records: [{ name: 'www.schule.lan', ip: '192.168.1.10' }] };
-      d.services.http.page = SCHOOL_PAGE;
+      d.services.http.page = schoolPage();
     }
   });
 
@@ -133,5 +134,58 @@ export function createStormDemo(): Topology {
   topo.devices.push(pc1);
   connect(topo, { device: pc0.id, port: 0 }, { device: sw[0].id, port: port(sw[0]) });
   connect(topo, { device: pc1.id, port: 0 }, { device: sw[3].id, port: port(sw[3]) });
+  return topo;
+}
+
+/**
+ * Statisches Routing: zwei LANs, verbunden über drei Router in einer Kette (Transfernetze /30).
+ * Jeder Router kennt die fremden Netze nur über eingetragene statische Routen.
+ *
+ *   LAN A 192.168.1.0/24 – Router0 –(10.0.0.0/30)– Router1 –(10.0.0.4/30)– Router2 – LAN B 192.168.2.0/24
+ */
+export function createStaticRouting(): Topology {
+  const topo: Topology = { devices: [], links: [] };
+  const add = (type: DeviceType, x: number, y: number, setup?: (d: DeviceConfig) => void): DeviceConfig => {
+    const d = createDevice(type, x, y, topo);
+    setup?.(d);
+    topo.devices.push(d);
+    return d;
+  };
+  const transfer = '255.255.255.252';
+  const r0 = add('router', 240, 140, (d) => {
+    Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[1], { ip: '10.0.0.1', mask: transfer });
+    d.routes = [{ network: '192.168.2.0', mask: '255.255.255.0', nextHop: '10.0.0.2' }];
+  });
+  const r1 = add('router', 500, 140, (d) => {
+    Object.assign(d.ports[0], { ip: '10.0.0.2', mask: transfer });
+    Object.assign(d.ports[1], { ip: '10.0.0.5', mask: transfer });
+    d.routes = [
+      { network: '192.168.1.0', mask: '255.255.255.0', nextHop: '10.0.0.1' },
+      { network: '192.168.2.0', mask: '255.255.255.0', nextHop: '10.0.0.6' },
+    ];
+  });
+  const r2 = add('router', 760, 140, (d) => {
+    Object.assign(d.ports[0], { ip: '192.168.2.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[1], { ip: '10.0.0.6', mask: transfer });
+    d.routes = [{ network: '192.168.1.0', mask: '255.255.255.0', nextHop: '10.0.0.5' }];
+  });
+  const swA = add('switch', 240, 300);
+  const swB = add('switch', 760, 300);
+  const host = (type: DeviceType, x: number, ip: string, gw: string) =>
+    add(type, x, 460, (d) => {
+      d.ports[0].ip = ip;
+      d.gateway = gw;
+      d.dhcpClient = false;
+    });
+  const lanA = [host('pc', 140, '192.168.1.10', '192.168.1.1'), host('laptop', 340, '192.168.1.11', '192.168.1.1')];
+  const lanB = [host('pc', 660, '192.168.2.10', '192.168.2.1'), host('laptop', 860, '192.168.2.11', '192.168.2.1')];
+  const link = (a: DeviceConfig, pa: number, b: DeviceConfig, pb: number) => connect(topo, { device: a.id, port: pa }, { device: b.id, port: pb });
+  link(r0, 1, r1, 0);
+  link(r1, 1, r2, 1);
+  link(r0, 0, swA, 0);
+  link(r2, 0, swB, 0);
+  lanA.forEach((d, i) => link(d, 0, swA, i + 1));
+  lanB.forEach((d, i) => link(d, 0, swB, i + 1));
   return topo;
 }

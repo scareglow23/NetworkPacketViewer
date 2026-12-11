@@ -4,6 +4,7 @@ import type { Dhcp6Message, DhcpMessage, DnsMessage, HttpMessage, IpPacket, Ipv6
 import type { Dhcp6PoolConfig, DhcpPoolConfig, DnsRecord } from '../model/topology';
 import { BROADCAST_IP, intToIp, isValidIp, isValidMask, parseIp, sameSubnet } from '../net/addr';
 import { ALL_DHCP6_SERVERS, eq6, formatIp6, isValidIp6, norm6, parseIp6, sameNet6 } from '../net/ipv6';
+import { t } from '../i18n';
 
 export class DhcpServer {
   /** MAC → vergebene IP */
@@ -55,16 +56,16 @@ export function serveDhcp(
     if (msg.yourIp) {
       server.declined.add(msg.yourIp);
       if (server.leases.get(msg.clientMac) === msg.yourIp) server.leases.delete(msg.clientMac);
-      dev.note(`DHCP: ${msg.yourIp} ist bereits in Benutzung (DECLINE) – wird nicht mehr vergeben`);
+      dev.note(t('sim.services.declined', { ip: msg.yourIp ?? '' }));
     }
     return;
   }
   if (msg.op !== 'DISCOVER' && msg.op !== 'REQUEST') {
-    dev.drop(`DHCP ${msg.op} ist eine Server-Antwort – hier ignoriert`);
+    dev.drop(t('sim.services.serverReply', { op: msg.op }));
     return;
   }
   if (msg.op === 'REQUEST' && msg.serverIp && msg.serverIp !== serverIp) {
-    dev.drop(`REQUEST gilt dem DHCP-Server ${msg.serverIp}`); // Client hat anderen Server gewählt
+    dev.drop(t('sim.services.otherServer', { server: msg.serverIp ?? '' })); // Client hat anderen Server gewählt
     return;
   }
   // Bereichsauswahl wie bei echten Servern: Der Pool muss zum Netz des Clients passen –
@@ -72,8 +73,8 @@ export function serveDhcp(
   const scope = msg.relayIp ?? serverIp;
   const pool = selectPool(pools, scope);
   if (!pool) {
-    if (msg.relayIp && msg.op === 'DISCOVER') dev.note(`DHCP: Kein Bereich (Pool) für das Netz von ${msg.relayIp} – Anfrage über Relay wird nicht beantwortet`);
-    dev.drop(`kein DHCP-Bereich für das Netz von ${scope}`);
+    if (msg.relayIp && msg.op === 'DISCOVER') dev.note(t('sim.services.noPoolRelay', { relay: msg.relayIp }));
+    dev.drop(t('sim.services.noPool', { scope }));
     return;
   }
   // Belegt: Gateway, DNS, eigene Adressen und Adressen, die laut ARP-Tabelle ein anderes Gerät nutzt
@@ -83,7 +84,7 @@ export function serveDhcp(
     return !!known && known.mac !== msg.clientMac;
   });
   if (!ip) {
-    dev.note(`DHCP: Keine freie Adresse mehr im Pool${pool.name ? ` „${pool.name}“` : ''}`);
+    dev.note(t('sim.services.poolFull', { name: pool.name ? t('sim.services.poolName', { name: pool.name }) : '' }));
     return;
   }
   server.leases.set(msg.clientMac, ip);
@@ -183,12 +184,12 @@ export class Dhcp6Server {
  */
 export function serveDhcp6(dev: L3Device, server: Dhcp6Server, pool: Dhcp6PoolConfig, pkt: Ipv6Packet, msg: Dhcp6Message, port: number): void {
   if (msg.op === 'ADVERTISE' || msg.op === 'REPLY') {
-    dev.drop(`DHCPv6 ${msg.op} ist eine Server-Antwort – hier ignoriert`);
+    dev.drop(t('sim.services.serverReply6', { op: msg.op }));
     return;
   }
   const serverId = dev.global6(port) ?? dev.linkLocalOf(port);
   if (msg.op === 'REQUEST' && msg.serverId && !eq6(msg.serverId, serverId)) {
-    dev.drop(`DHCPv6 REQUEST gilt dem Server ${msg.serverId}`);
+    dev.drop(t('sim.services.otherServer6', { server: msg.serverId ?? '' }));
     return;
   }
   const answer = (op: Dhcp6Message['op'], extra: Partial<Dhcp6Message>) =>
@@ -209,7 +210,7 @@ export function serveDhcp6(dev: L3Device, server: Dhcp6Server, pool: Dhcp6PoolCo
   }
   const ip = server.allocate(pool, msg.clientMac, (x) => dev.isLocalIp6(x));
   if (!ip) {
-    dev.note('DHCPv6: Keine freie Adresse mehr im Bereich');
+    dev.note(t('sim.services.poolFull6'));
     return;
   }
   server.leases.set(msg.clientMac, ip);

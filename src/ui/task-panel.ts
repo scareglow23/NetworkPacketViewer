@@ -18,6 +18,7 @@ import {
 } from '../model/task';
 import { DEVICE_LABELS, DEVICE_TYPES, isEndDevice, type DeviceType, type Topology } from '../model/topology';
 import { evaluate, score, suggestChecks, type CheckResult } from '../task/checker';
+import { t } from '../i18n';
 
 function defaultCheck(type: CheckType, topo: Topology): Check {
   const hosts = topo.devices.filter((d) => isEndDevice(d.type));
@@ -121,22 +122,22 @@ export class TaskPanel {
   private renderStatic(): void {
     const { task, taskMode } = this.app;
     if (!task) return;
-    const collapse = h('button', { class: 'icon-btn', title: 'Aufgabenbereich einklappen (A)', onClick: () => this.app.setView({ taskPanel: false }) }, '⟨');
+    const collapse = h('button', { class: 'icon-btn', title: t('taskPanel.collapse'), onClick: () => this.app.setView({ taskPanel: false }) }, '⟨');
     if (taskMode === 'author') {
       this.head.replaceChildren(
-        h('div', { class: 'task-top' }, h('span', { class: 'badge author' }, 'Aufgaben-Editor'), collapse),
+        h('div', { class: 'task-top' }, h('span', { class: 'badge author' }, t('taskPanel.editorBadge')), collapse),
         ...this.authorForm(task),
       );
     } else {
       this.head.replaceChildren(
-        h('div', { class: 'task-top' }, h('span', { class: 'badge' }, 'Aufgabe'), collapse),
+        h('div', { class: 'task-top' }, h('span', { class: 'badge' }, t('taskPanel.taskBadge')), collapse),
         h('h2', { class: 'task-title' }, task.title),
         h('div', { class: 'task-text' }, task.text),
         h(
           'div',
           { class: 'task-actions' },
-          h('button', { class: 'primary', onClick: () => this.app.submitResult(), title: 'Ergebnis als Datei speichern und abgeben' }, '📤 Ergebnis abgeben'),
-          h('button', { onClick: () => this.app.restartTask(), title: 'Mit dem Startnetz von vorn beginnen' }, '↺ Neu beginnen'),
+          h('button', { class: 'primary', onClick: () => this.app.submitResult(), title: t('taskPanel.submitTitle') }, t('taskPanel.submit')),
+          h('button', { onClick: () => this.app.restartTask(), title: t('taskPanel.restartTitle') }, t('taskPanel.restart')),
         ),
       );
     }
@@ -173,54 +174,54 @@ export class TaskPanel {
         }),
       ),
     );
-    const pw = h('input', { type: 'password', placeholder: locks.passwordHash ? '(gesetzt – neu eingeben zum Ändern)' : 'optional', autocomplete: 'new-password' });
+    const pw = h('input', { type: 'password', placeholder: locks.passwordHash ? t('taskPanel.pwSet') : t('taskPanel.optional'), autocomplete: 'new-password' });
     pw.addEventListener('change', () => {
       locks.passwordHash = passwordHash(pw.value, task.salt);
       app.saveTaskState();
-      app.toast(pw.value ? 'Lehrer-Passwort gesetzt.' : 'Lehrer-Passwort entfernt.');
+      app.toast(pw.value ? t('taskPanel.pwSetToast') : t('taskPanel.pwRemovedToast'));
     });
 
     return [
-      row('Titel', title),
-      row('Aufgabentext für Schüler', text),
+      row(t('taskPanel.title'), title),
+      row(t('taskPanel.text'), text),
       h(
         'fieldset',
         {},
-        h('legend', {}, 'Startnetz'),
-        h('p', { class: 'muted' }, `${task.start.devices.length} Geräte, ${task.start.links.length} Verbindungen. Damit beginnen die Schüler.`),
+        h('legend', {}, t('taskPanel.start')),
+        h('p', { class: 'muted' }, t('taskPanel.startInfo', { devices: task.start.devices.length, links: task.start.links.length })),
         h(
           'div',
           { class: 'task-actions' },
-          h('button', { onClick: () => app.setTaskStart(), title: 'Das Netz auf der Arbeitsfläche wird zum Startnetz' }, '📌 Aktuelles Netz als Start'),
-          h('button', { onClick: () => app.loadTaskStart(), title: 'Startnetz auf die Arbeitsfläche laden' }, 'Start anzeigen'),
+          h('button', { onClick: () => app.setTaskStart(), title: t('taskPanel.setStartTitle') }, t('taskPanel.setStart')),
+          h('button', { onClick: () => app.loadTaskStart(), title: t('taskPanel.showStartTitle') }, t('taskPanel.showStart')),
         ),
       ),
       h(
         'fieldset',
         {},
-        h('legend', {}, 'Prüfregeln'),
+        h('legend', {}, t('taskPanel.checks')),
         h(
           'div',
           { class: 'task-actions' },
-          h('button', { class: 'primary', onClick: () => this.editCheck(null) }, '+ Regel'),
-          h('button', { onClick: () => this.suggest() }, '💡 Vorschläge'),
+          h('button', { class: 'primary', onClick: () => this.editCheck(null) }, t('taskPanel.addCheck')),
+          h('button', { onClick: () => this.suggest() }, t('taskPanel.suggestions')),
         ),
       ),
       h(
         'details',
         {},
-        h('summary', {}, 'Sperren & Passwort'),
-        lockCheck('Schüler dürfen Geräte hinzufügen', locks.allowAdd, (v) => (locks.allowAdd = v)),
-        lockCheck('Schüler dürfen Geräte des Startnetzes löschen', locks.allowDelete, (v) => (locks.allowDelete = v)),
-        h('p', { class: 'muted' }, 'Schreibgeschützte Geräte (Konfiguration nicht änderbar, nicht löschbar):'),
+        h('summary', {}, t('taskPanel.locks')),
+        lockCheck(t('taskPanel.allowAdd'), locks.allowAdd, (v) => (locks.allowAdd = v)),
+        lockCheck(t('taskPanel.allowDelete'), locks.allowDelete, (v) => (locks.allowDelete = v)),
+        h('p', { class: 'muted' }, t('taskPanel.readonlyInfo')),
         readonlyList,
-        row('Lehrer-Passwort zum Bearbeiten', pw),
+        row(t('taskPanel.teacherPw'), pw),
       ),
       h(
         'div',
         { class: 'task-actions' },
-        h('button', { class: 'primary', onClick: () => app.exportTask(), title: 'Aufgabe ohne Lösung als .pva-Datei speichern' }, '📤 Für Schüler exportieren'),
-        h('button', { onClick: () => app.testAsStudent(), title: 'Schüleransicht ausprobieren (zurück über Aufgabe → bearbeiten)' }, '👁 Als Schüler testen'),
+        h('button', { class: 'primary', onClick: () => app.exportTask(), title: t('taskPanel.exportTitle') }, t('taskPanel.export')),
+        h('button', { onClick: () => app.testAsStudent(), title: t('taskPanel.testTitle') }, t('taskPanel.test')),
       ),
     ];
   }
@@ -245,17 +246,17 @@ export class TaskPanel {
           h('div', { class: 'muted' }, r.detail),
           !r.ok && r.check.hint && !author ? h('div', { class: 'check-hint' }, `💡 ${r.check.hint}`) : null,
         ),
-        h('span', { class: 'pts' }, `${r.check.points} P.`),
+        h('span', { class: 'pts' }, t('app.pointsShort', { n: r.check.points })),
         author
           ? h(
               'span',
               { class: 'check-tools' },
-              h('button', { class: 'icon-btn', title: 'Bearbeiten', onClick: () => this.editCheck(task.checks[i]) }, '✎'),
+              h('button', { class: 'icon-btn', title: t('taskPanel.edit'), onClick: () => this.editCheck(task.checks[i]) }, '✎'),
               h(
                 'button',
                 {
                   class: 'icon-btn',
-                  title: 'Löschen',
+                  title: t('taskPanel.delete'),
                   onClick: () => {
                     task.checks = task.checks.filter((c) => c.id !== r.check.id);
                     this.app.saveTaskState();
@@ -268,14 +269,14 @@ export class TaskPanel {
           : null,
       ),
     );
-    const done = pct === 100 && max > 0 && !author ? h('p', { class: 'task-done' }, '🎉 Alle Anforderungen erfüllt!') : h('span');
+    const done = pct === 100 && max > 0 && !author ? h('p', { class: 'task-done' }, t('taskPanel.allDone')) : h('span');
     this.checklist.replaceChildren(
       h(
         'div',
         { class: 'progress-line' },
-        h('span', {}, author ? 'Prüfung gegen die Arbeitsfläche' : 'Fertigstellung'),
+        h('span', {}, author ? t('taskPanel.checkAgainst') : t('taskPanel.progress')),
         h('b', {}, `${pct} %`),
-        h('span', { class: 'muted' }, `${points} / ${max} Punkte`),
+        h('span', { class: 'muted' }, t('app.points', { points, max })),
       ),
       h('div', { class: 'progress' }, h('div', { class: 'bar' + (pct === 100 ? ' done' : ''), style: `width:${pct}%` })),
       h('ol', { class: 'checklist' }, ...items),
@@ -302,8 +303,8 @@ export class TaskPanel {
     const updatePreview = () => {
       const res = evaluate([draft], topo)[0];
       preview.replaceChildren(
-        h('div', {}, h('b', {}, 'Regel: '), describeCheck(draft, topo)),
-        h('div', { class: res.ok ? 'ok' : 'fail' }, `Auf der Arbeitsfläche aktuell: ${res.ok ? '✔ erfüllt' : '✘ nicht erfüllt'} (${res.detail})`),
+        h('div', {}, h('b', {}, t('taskPanel.rule')), describeCheck(draft, topo)),
+        h('div', { class: res.ok ? 'ok' : 'fail' }, t('taskPanel.currently', { state: res.ok ? t('taskPanel.met') : t('taskPanel.notMet'), detail: res.detail })),
       );
     };
 
@@ -315,9 +316,9 @@ export class TaskPanel {
       };
       const fields: HTMLElement[] = [
         row(
-          'Art der Prüfung',
+          t('taskPanel.kind'),
           select(
-            (Object.keys(CHECK_TYPE_LABELS) as CheckType[]).map((t) => [t, CHECK_TYPE_LABELS[t]]),
+            (Object.keys(CHECK_TYPE_LABELS) as CheckType[]).map((ct) => [ct, CHECK_TYPE_LABELS[ct]]),
             d.type,
             (v) => {
               draft = { ...defaultCheck(v as CheckType, topo), points: d.points, hint: d.hint };
@@ -331,32 +332,32 @@ export class TaskPanel {
         case 'ping': {
           const isDev = !!findRef(topo, d.to);
           fields.push(
-            row('Von (Endgerät)', select(hostOpts(), toId(d.from), (v) => set('from', v))),
-            row('Ziel (Gerät)', select([['', '– IP-Adresse/Name unten –'], ...deviceOpts()], isDev ? toId(d.to) : '', (v) => { set('to', v); build(); })),
-            isDev ? h('span') : row('… oder Ziel als IP-Adresse / Hostname', input(d.to, (v) => set('to', v.trim()), 'z. B. 8.8.8.8 oder www.example.com')),
-            row('Erwartung', expectSel(d.expect, 'erreichbar', 'NICHT erreichbar (z. B. Gastnetz)')),
+            row(t('taskPanel.fromHost'), select(hostOpts(), toId(d.from), (v) => set('from', v))),
+            row(t('taskPanel.toDevice'), select([['', t('taskPanel.ipBelow')], ...deviceOpts()], isDev ? toId(d.to) : '', (v) => { set('to', v); build(); })),
+            isDev ? h('span') : row(t('taskPanel.orTarget'), input(d.to, (v) => set('to', v.trim()), t('taskPanel.egTarget'))),
+            row(t('taskPanel.expectation'), expectSel(d.expect, t('taskPanel.reachable'), t('taskPanel.notReachable'))),
           );
           break;
         }
         case 'dhcp':
           fields.push(
-            row('Endgerät', select(hostOpts(), toId(d.device), (v) => set('device', v))),
-            row('Adresse muss im Netz liegen (CIDR, optional)', input(d.network, (v) => set('network', v.trim()), 'z. B. 192.168.1.0/24')),
+            row(t('taskPanel.host'), select(hostOpts(), toId(d.device), (v) => set('device', v))),
+            row(t('taskPanel.inNetwork'), input(d.network, (v) => set('network', v.trim()), t('taskPanel.egNetwork'))),
           );
           break;
         case 'dns':
           fields.push(
-            row('Von (Endgerät)', select(hostOpts(), toId(d.from), (v) => set('from', v))),
-            row('Name', input(d.name, (v) => set('name', v.trim()), 'www.schule.lan')),
-            row('Erwartete IP (optional)', input(d.expectIp, (v) => set('expectIp', v.trim()))),
+            row(t('taskPanel.fromHost'), select(hostOpts(), toId(d.from), (v) => set('from', v))),
+            row(t('taskPanel.name'), input(d.name, (v) => set('name', v.trim()), 'www.schule.lan')),
+            row(t('taskPanel.expectedIp'), input(d.expectIp, (v) => set('expectIp', v.trim()))),
           );
           break;
         case 'http':
           fields.push(
-            row('Von (Endgerät)', select(hostOpts(), toId(d.from), (v) => set('from', v))),
-            row('Adresse', input(d.url, (v) => set('url', v.trim()), 'www.schule.lan')),
-            row('Seite muss enthalten (optional)', input(d.contains, (v) => set('contains', v))),
-            row('Erwartung', expectSel(d.expect, 'Seite lädt', 'Seite lädt NICHT')),
+            row(t('taskPanel.fromHost'), select(hostOpts(), toId(d.from), (v) => set('from', v))),
+            row(t('taskPanel.address'), input(d.url, (v) => set('url', v.trim()), 'www.schule.lan')),
+            row(t('taskPanel.mustContain'), input(d.contains, (v) => set('contains', v))),
+            row(t('taskPanel.expectation'), expectSel(d.expect, t('taskPanel.loads'), t('taskPanel.notLoads'))),
           );
           break;
         case 'config': {
@@ -364,29 +365,29 @@ export class TaskPanel {
           const fieldOpts = (Object.keys(CONFIG_FIELD_LABELS) as ConfigField[]).map((f): [string, string] => [f, CONFIG_FIELD_LABELS[f]]);
           const isBool = BOOLEAN_FIELDS.includes(d.field);
           fields.push(
-            row('Gerät', select(deviceOpts(), toId(d.device), (v) => { set('device', v); build(); })),
-            row('Eigenschaft', select(fieldOpts, d.field, (v) => { set('field', v); set('value', BOOLEAN_FIELDS.includes(v as ConfigField) ? 'true' : ''); build(); })),
+            row(t('taskPanel.device'), select(deviceOpts(), toId(d.device), (v) => { set('device', v); build(); })),
+            row(t('taskPanel.property'), select(fieldOpts, d.field, (v) => { set('field', v); set('value', BOOLEAN_FIELDS.includes(v as ConfigField) ? 'true' : ''); build(); })),
           );
           if ((d.field === 'ip' || d.field === 'mask' || d.field === 'dhcpRelay' || d.field === 'portVlan' || d.field === 'ip6') && dev) {
-            fields.push(row('Schnittstelle', select(dev.ports.map((p, i): [string, string] => [String(i), p.name]), String(d.port), (v) => set('port', Number(v)))));
+            fields.push(row(t('taskPanel.iface'), select(dev.ports.map((p, i): [string, string] => [String(i), p.name]), String(d.port), (v) => set('port', Number(v)))));
           }
           fields.push(
             isBool
-              ? row('Soll-Wert', select([['true', 'ja / aktiv'], ['false', 'nein / aus']], d.value || 'true', (v) => set('value', v)))
-              : row('Soll-Wert', input(d.value, (v) => set('value', v), d.field === 'dnsRecord' ? 'www.schule.lan 192.168.1.10' : '')),
+              ? row(t('taskPanel.target'), select([['true', t('taskPanel.yesActive')], ['false', t('taskPanel.noOff')]], d.value || 'true', (v) => set('value', v)))
+              : row(t('taskPanel.target'), input(d.value, (v) => set('value', v), d.field === 'dnsRecord' ? 'www.schule.lan 192.168.1.10' : '')),
           );
           break;
         }
         case 'devices':
           fields.push(
-            row('Gerätetyp', select(DEVICE_TYPES.map((t): [string, string] => [t, DEVICE_LABELS[t]]), d.deviceType, (v) => set('deviceType', v))),
-            row('Mindestanzahl', input(String(d.min), (v) => set('min', Math.max(0, parseInt(v, 10) || 0)))),
+            row(t('taskPanel.deviceType'), select(DEVICE_TYPES.map((dt): [string, string] => [dt, DEVICE_LABELS[dt]]), d.deviceType, (v) => set('deviceType', v))),
+            row(t('taskPanel.minCount'), input(String(d.min), (v) => set('min', Math.max(0, parseInt(v, 10) || 0)))),
           );
           break;
         case 'link':
           fields.push(
-            row('Gerät A', select(deviceOpts(), toId(d.a), (v) => set('a', v))),
-            row('Gerät B', select(deviceOpts(), toId(d.b), (v) => set('b', v))),
+            row(t('taskPanel.deviceA'), select(deviceOpts(), toId(d.a), (v) => set('a', v))),
+            row(t('taskPanel.deviceB'), select(deviceOpts(), toId(d.b), (v) => set('b', v))),
           );
           break;
       }
@@ -394,8 +395,8 @@ export class TaskPanel {
         h(
           'div',
           { class: 'grid2' },
-          row('Punkte', input(String(d.points), (v) => set('points', Math.max(1, parseInt(v, 10) || 1)))),
-          row('Hinweis für Schüler bei Fehler (optional)', input(d.hint ?? '', (v) => set('hint', v))),
+          row(t('taskPanel.points'), input(String(d.points), (v) => set('points', Math.max(1, parseInt(v, 10) || 1)))),
+          row(t('taskPanel.hint'), input(d.hint ?? '', (v) => set('hint', v))),
         ),
       );
       form.replaceChildren(...fields);
@@ -404,12 +405,12 @@ export class TaskPanel {
     build();
 
     openModal(
-      existing ? 'Prüfregel bearbeiten' : 'Neue Prüfregel',
+      existing ? t('taskPanel.editCheck') : t('taskPanel.newCheck'),
       [form, preview],
       [
-        { label: 'Abbrechen' },
+        { label: t('common.cancel') },
         {
-          label: 'Übernehmen',
+          label: t('common.apply'),
           primary: true,
           onClick: () => {
             const c = normalizeRefs(draft, task, topo);
@@ -433,14 +434,14 @@ export class TaskPanel {
     const existing = new Set(task.checks.map((c) => describeCheck(c, topo)));
     const sugg = suggestChecks(topo).filter((c) => !existing.has(describeCheck(c, topo)));
     if (!sugg.length) {
-      app.toast('Keine weiteren Vorschläge – baue zuerst die Lösung auf der Arbeitsfläche.');
+      app.toast(t('taskPanel.noSuggestions'));
       return;
     }
     const chosen = new Set(sugg.map((c) => c.id));
     const boxes = sugg.map((c) => {
       const i = h('input', { type: 'checkbox', checked: true });
       i.addEventListener('change', () => (i.checked ? chosen.add(c.id) : chosen.delete(c.id)));
-      return { i, el: h('label', { class: 'check sugg' }, i, ` ${describeCheck(c, topo)}`, h('span', { class: 'muted' }, `  (${c.points} P.)`)) };
+      return { i, el: h('label', { class: 'check sugg' }, i, ` ${describeCheck(c, topo)}`, h('span', { class: 'muted' }, t('taskPanel.pointsParen', { n: c.points }))) };
     });
     const all = (v: boolean) => boxes.forEach((b, k) => {
       b.i.checked = v;
@@ -448,23 +449,23 @@ export class TaskPanel {
       else chosen.delete(sugg[k].id);
     });
     openModal(
-      'Vorschläge aus dem aktuellen Netz',
+      t('taskPanel.suggestTitle'),
       [
-        h('p', { class: 'muted' }, 'Diese Regeln sind auf der Arbeitsfläche erfüllt. Wähle aus, was die Schüler erreichen sollen.'),
-        h('div', { class: 'task-actions' }, h('button', { onClick: () => all(true) }, 'Alle'), h('button', { onClick: () => all(false) }, 'Keine')),
+        h('p', { class: 'muted' }, t('taskPanel.suggestInfo')),
+        h('div', { class: 'task-actions' }, h('button', { onClick: () => all(true) }, t('taskPanel.all')), h('button', { onClick: () => all(false) }, t('taskPanel.none'))),
         h('div', { class: 'sugg-list' }, ...boxes.map((b) => b.el)),
       ],
       [
-        { label: 'Abbrechen' },
+        { label: t('common.cancel') },
         {
-          label: 'Übernehmen',
+          label: t('common.apply'),
           primary: true,
           onClick: () => {
             const add = sugg.filter((c) => chosen.has(c.id)).map((c) => normalizeRefs(c, task, topo));
             task.checks.push(...add);
             app.saveTaskState();
             this.update();
-            app.toast(`${add.length} Regel(n) übernommen.`);
+            app.toast(t('taskPanel.added', { n: add.length }));
           },
         },
       ],

@@ -4,6 +4,7 @@ import { h } from './dom';
 import { FILTER_PROTOS, frameColor, IPV6_PROTOS, PROTO_COLORS, type Proto } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
 import { inbound, LAYER_NAMES } from './osi';
+import { t } from '../i18n';
 
 export class SimPanel {
   private readonly modeRt: HTMLButtonElement;
@@ -37,36 +38,36 @@ export class SimPanel {
     private readonly app: App,
     el: HTMLElement,
   ) {
-    this.modeRt = h('button', { onClick: () => app.setMode('realtime') }, '⏱ Echtzeit');
-    this.modeSim = h('button', { onClick: () => app.setMode('simulation') }, '🔍 Simulation');
-    this.playBtn = h('button', { onClick: () => app.togglePlay() }, '▶ Abspielen');
-    const stepBtn = h('button', { onClick: () => app.step(), title: 'Einen Schritt weiter (Leertaste)' }, '⏭ Schritt');
+    this.modeRt = h('button', { onClick: () => app.setMode('realtime') }, t('simPanel.realtime'));
+    this.modeSim = h('button', { onClick: () => app.setMode('simulation') }, t('simPanel.simulation'));
+    this.playBtn = h('button', { onClick: () => app.togglePlay() }, t('simPanel.play'));
+    const stepBtn = h('button', { onClick: () => app.step(), title: t('simPanel.stepTitle') }, t('simPanel.step'));
     const speed = h('input', {
       type: 'range',
       min: '0.25',
       max: '4',
       step: '0.25',
       value: String(app.speed),
-      title: 'Abspielgeschwindigkeit',
+      title: t('simPanel.speedTitle'),
     });
     speed.addEventListener('input', () => {
       app.speed = Number(speed.value);
     });
-    this.simControls = h('div', { class: 'sim-controls' }, this.playBtn, stepBtn, h('label', { class: 'speed' }, 'Tempo ', speed));
+    this.simControls = h('div', { class: 'sim-controls' }, this.playBtn, stepBtn, h('label', { class: 'speed' }, t('simPanel.speed'), speed));
     this.timeEl = h('div', { class: 'muted' });
     const resetBtn = h(
       'button',
       {
         onClick: () => app.resetSim(),
-        title: 'Laufende Pakete abbrechen, ARP-, MAC-, NAT- und DHCP-Tabellen sowie Ereignisliste leeren',
+        title: t('simPanel.resetTitle'),
       },
-      '↺ Alles zurücksetzen',
+      t('simPanel.reset'),
     );
 
     // Protokollfilter als Umschalt-Knöpfe
     this.filtersEl = h(
       'div',
-      { class: 'filters', title: 'Nur eingeschaltete Protokolle werden animiert und in der Ereignisliste gezeigt' },
+      { class: 'filters', title: t('simPanel.filtersTitle') },
       ...FILTER_PROTOS.map((p) => {
         const b = h(
           'button',
@@ -80,7 +81,7 @@ export class SimPanel {
       h(
         'span',
         { class: 'filter-all' },
-        (this.allBtn = h('button', { class: 'proto-toggle all-toggle active', title: 'Alle Protokolle ein- bzw. ausschalten', onClick: () => app.setAllFilters(!this.allOn()) }, 'Alle') as HTMLButtonElement),
+        (this.allBtn = h('button', { class: 'proto-toggle all-toggle active', title: t('simPanel.allTitle'), onClick: () => app.setAllFilters(!this.allOn()) }, t('simPanel.all')) as HTMLButtonElement),
       ),
     );
 
@@ -93,8 +94,8 @@ export class SimPanel {
       this.logKey = '';
       this.render();
     };
-    this.simpleBtn = h('button', { onClick: () => setSimple(true), title: 'Nur Ergebnisse: Ping erfolgreich, DHCP-Adresse erhalten, Webseite geladen …' }, 'Einfach') as HTMLButtonElement;
-    this.detailBtn = h('button', { onClick: () => setSimple(false), title: 'Jedes einzelne Paket mit Protokollfiltern' }, 'Detail') as HTMLButtonElement;
+    this.simpleBtn = h('button', { onClick: () => setSimple(true), title: t('simPanel.simpleTitle') }, t('simPanel.simple')) as HTMLButtonElement;
+    this.detailBtn = h('button', { onClick: () => setSimple(false), title: t('simPanel.detailTitle') }, t('simPanel.detail')) as HTMLButtonElement;
     this.maxBtn = h('button', { class: 'mini-btn log-max-btn', onClick: () => this.toggleMax() }) as HTMLButtonElement;
 
     this.logSection = h(
@@ -131,8 +132,8 @@ export class SimPanel {
     this.modeRt.classList.toggle('active', !sim);
     this.modeSim.classList.toggle('active', sim);
     this.simControls.hidden = !sim;
-    this.playBtn.textContent = app.playing ? '⏸ Pause' : '▶ Abspielen';
-    this.timeEl.textContent = `Zeit: ${app.engine.time}  ·  unterwegs: ${app.engine.inFlight().length} Paket(e)`;
+    this.playBtn.textContent = app.playing ? t('simPanel.pause') : t('simPanel.play');
+    this.timeEl.textContent = t('simPanel.time', { time: app.engine.time, n: app.engine.inFlight().length });
     const simple = !!app.view.logSimple;
     this.simpleBtn.classList.toggle('active', simple);
     this.detailBtn.classList.toggle('active', !simple);
@@ -140,18 +141,18 @@ export class SimPanel {
     // Beschriftung zeigt, was ein Klick bewirkt: alle an → „Keine“, sonst → „Alle“
     queueMicrotask(() => {
       const on = this.allOn();
-      this.allBtn.textContent = on ? 'Keine' : 'Alle';
-      this.allBtn.title = on ? 'Alle Protokolle ausschalten' : 'Alle Protokolle einschalten';
+      this.allBtn.textContent = on ? t('simPanel.none') : t('simPanel.all');
+      this.allBtn.title = on ? t('simPanel.allOff') : t('simPanel.allOn');
     });
     for (const [p, b] of this.filterBtns) {
       b.classList.toggle('active', app.filters.has(p));
       // ICMPv6/NDP/DHCPv6 nur anzeigen, wenn IPv6 im Netz eingeschaltet ist
       b.hidden = IPV6_PROTOS.includes(p) && !app.topo.ipv6;
     }
-    this.maxBtn.textContent = this.maximized ? '✕ Verkleinern' : '⤢ Vergrößern';
-    this.maxBtn.title = this.maximized ? 'Ereignisliste wieder in die Seitenleiste (Esc)' : 'Ereignisliste groß anzeigen';
+    this.maxBtn.textContent = this.maximized ? t('simPanel.shrink') : t('simPanel.enlarge');
+    this.maxBtn.title = this.maximized ? t('simPanel.shrinkTitle') : t('simPanel.enlargeTitle');
     const { logOpen } = app.view;
-    this.logHead.textContent = `${logOpen ? '▾' : '▸'} Ereignisliste`;
+    this.logHead.textContent = `${logOpen ? '▾' : '▸'} ${t('simPanel.eventList')}`;
     this.logSection.hidden = !logOpen && !this.maximized;
     this.renderLog();
   }
@@ -166,7 +167,7 @@ export class SimPanel {
     const atBottom = this.logWrap.scrollTop + this.logWrap.clientHeight >= this.logWrap.scrollHeight - 8;
     if (simple) {
       // Einfach: nur Ergebnisse (Ping erfolgreich, Adresse erhalten, Webseite geladen …) und Warnungen
-      this.logHeadRow.replaceChildren(h('th', {}, 'Zeit'), h('th', {}, 'Gerät'), h('th', {}, 'Ergebnis'));
+      this.logHeadRow.replaceChildren(h('th', {}, t('simPanel.colTime')), h('th', {}, t('simPanel.colDevice')), h('th', {}, t('simPanel.colResult')));
       const rows = log
         .filter((e) => e.result && (!e.proto || app.filters.has(e.proto)))
         .slice(-250)
@@ -184,10 +185,10 @@ export class SimPanel {
       return;
     }
     this.logHeadRow.replaceChildren(
-      h('th', {}, 'Zeit'),
-      h('th', {}, 'Von → Bei'),
-      h('th', { class: 'layer-col', title: 'Bis zu welcher OSI-Schicht der Empfänger ausgepackt hat' }, 'S'),
-      h('th', {}, 'Ereignis'),
+      h('th', {}, t('simPanel.colTime')),
+      h('th', {}, t('simPanel.colFromAt')),
+      h('th', { class: 'layer-col', title: t('simPanel.colLayerTitle') }, t('simPanel.colLayer')),
+      h('th', {}, t('simPanel.colEvent')),
     );
     // Gleiche Frames, die zur selben Zeit vom selben Gerät an mehrere Empfänger gehen (Fluten),
     // werden zu einer Zeile zusammengefasst – sonst verdrängen die Kopien den eigentlichen Ablauf.
@@ -206,7 +207,7 @@ export class SimPanel {
       // Empfänger, die den Frame verworfen haben, werden durchgestrichen
       const dropped = members.filter((m) => m.dropped);
       const allDropped = dropped.length === members.length && dropped.length > 0;
-      const receivers = members.map((m) => (m.dropped ? h('s', { class: 'drop-name', title: `verworfen: ${m.dropped}` }, m.at) : h('span', {}, m.at)));
+      const receivers = members.map((m) => (m.dropped ? h('s', { class: 'drop-name', title: t('simPanel.droppedReason', { reason: m.dropped }) }, m.at) : h('span', {}, m.at)));
       const toCell: (Node | string)[] = [];
       receivers.forEach((r, i) => {
         if (i) toCell.push(', ');
@@ -222,7 +223,7 @@ export class SimPanel {
           {},
           e.from ? `${e.from} → ` : '',
           ...(e.from ? toCell : [e.at]),
-          members.length > 1 ? h('span', { class: 'flood', title: 'An mehrere Ports geflutet' }, ` ×${members.length}`) : null,
+          members.length > 1 ? h('span', { class: 'flood', title: t('simPanel.flooded') }, ` ×${members.length}`) : null,
         ),
         h('td', { class: 'layer-col' }, this.layerBadge(members)),
         h(
@@ -234,15 +235,16 @@ export class SimPanel {
             ? h(
                 'div',
                 { class: 'drop-reason', title: dropped.map((m) => `${m.at}: ${m.dropped}`).join('\n') },
-                `✕ ${members.length > 1 ? `${dropped.length} verworfen` : 'verworfen'}: ${dropped[0].dropped}${dropped.length > 1 && new Set(dropped.map((m) => m.dropped)).size > 1 ? ' …' : ''}`,
+                (members.length > 1 ? t('simPanel.droppedN', { n: dropped.length, reason: dropped[0].dropped ?? '' }) : t('simPanel.dropped1', { reason: dropped[0].dropped ?? '' })) +
+                  (dropped.length > 1 && new Set(dropped.map((m) => m.dropped)).size > 1 ? ' …' : ''),
               )
             : null,
         ),
       );
       const frame = e.frame;
       if (frame) {
-        tr.title = 'Klicken: Header und Inhalt anzeigen';
-        tr.addEventListener('click', () => app.selectFrame(`Zeit ${e.time}: ${e.from ?? ''} → ${toText}`, frame, e.id, e.link));
+        tr.title = t('simPanel.clickDetails');
+        tr.addEventListener('click', () => app.selectFrame(t('simPanel.frameTitle', { time: e.time, from: e.from ?? '', to: toText }), frame, e.id, e.link));
       }
       return tr;
     });
@@ -271,9 +273,10 @@ export class SimPanel {
     const kept = all.filter((x) => x.r.verdict !== 'drop');
     const best = (kept.length ? kept : all).reduce((a, b) => (b.r.layer > a.r.layer ? b : a));
     const drop = !kept.length;
-    const what = drop ? 'verworfen' : best.r.verdict === 'forward' ? 'weitergeleitet' : 'verarbeitet';
+    const verdict = (v: string) => (v === 'drop' ? t('simPanel.verdictDrop') : v === 'forward' ? t('simPanel.verdictForward') : t('simPanel.verdictDeliver'));
+    const what = verdict(drop ? 'drop' : best.r.verdict);
     const title = all
-      .map((x) => `${x.m.at}: bis Schicht ${x.r.layer} (${LAYER_NAMES[x.r.layer]}) ausgepackt – ${x.r.verdict === 'drop' ? 'verworfen' : x.r.verdict === 'forward' ? 'weitergeleitet' : 'verarbeitet'}`)
+      .map((x) => t('simPanel.layerTitle', { at: x.m.at, layer: x.r.layer, name: LAYER_NAMES[x.r.layer], verdict: verdict(x.r.verdict) }))
       .join('\n');
     return h('span', { class: `layer-badge l${best.r.layer}${drop ? ' dropped' : ''}`, title: title || what }, `${drop ? '✕' : ''}${best.r.layer}`);
   }

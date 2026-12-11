@@ -7,6 +7,7 @@ import { PROTO_COLORS, frameColor, protoOf, summarize, type Frame } from '../net
 import { isValidMask, prefixLength } from '../net/addr';
 import type { Delivery } from '../sim/engine';
 import { ROLE_LABELS, STATE_LABELS, SwitchDevice } from '../sim/devices/switch';
+import { t } from '../i18n';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -80,15 +81,15 @@ export class Canvas {
     this.svg.append(this.world);
     wrap.append(this.svg);
 
-    this.zoomLabel = h('button', { class: 'zoom-level', title: 'Zoom auf 100 % (Taste 0)', onClick: () => this.resetZoom() });
+    this.zoomLabel = h('button', { class: 'zoom-level', title: t('canvas.zoom100'), onClick: () => this.resetZoom() });
     wrap.append(
       h(
         'div',
         { class: 'zoom-bar' },
-        h('button', { title: 'Verkleinern (−)', onClick: () => this.zoomBy(1 / 1.25) }, '−'),
+        h('button', { title: t('canvas.zoomOut'), onClick: () => this.zoomBy(1 / 1.25) }, '−'),
         this.zoomLabel,
-        h('button', { title: 'Vergrößern (+)', onClick: () => this.zoomBy(1.25) }, '+'),
-        h('button', { title: 'Alles einpassen (F)', onClick: () => this.fit() }, '⤢'),
+        h('button', { title: t('canvas.zoomIn'), onClick: () => this.zoomBy(1.25) }, '+'),
+        h('button', { title: t('canvas.fitAll'), onClick: () => this.fit() }, '⤢'),
       ),
     );
 
@@ -112,6 +113,12 @@ export class Canvas {
   private screen(e: { clientX: number; clientY: number }): { x: number; y: number } {
     const r = this.svg.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  /** Bildschirmrechteck eines Geräts (Symbol samt Beschriftung) oder null, falls nicht gezeichnet */
+  deviceRect(id: string): DOMRect | null {
+    const el = this.svg.querySelector(`g.dev[data-id="${CSS.escape(id)}"]`);
+    return el ? el.getBoundingClientRect() : null;
   }
 
   /** Weltkoordinaten (Gerätepositionen) unter dem Mauszeiger */
@@ -237,7 +244,7 @@ export class Canvas {
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const len = Math.hypot(dx, dy) || 1;
-      const t = Math.min(0.45, 62 / len);
+      const frac = Math.min(0.45, 62 / len);
       const label = (d: DeviceConfig, port: number, tt: number) => {
         if (!view.showPorts) return '';
         const p = d.ports[port];
@@ -245,7 +252,7 @@ export class Canvas {
         let suffix = '';
         if (d.type === 'switch' && p) {
           const usesVlans = d.ports.some((x) => x.mode === 'trunk' || (x.vlan ?? 1) !== 1);
-          if (p.mode === 'trunk') suffix = ' · Trunk';
+          if (p.mode === 'trunk') suffix = ` · ${t('devices.trunk')}`;
           else if (usesVlans) suffix = ` · V${p.vlan ?? 1}`;
         }
         return `<text class="port" x="${(a.x + dx * tt).toFixed(1)}" y="${(a.y + dy * tt).toFixed(1)}">${esc((p?.name ?? '') + suffix)}</text>`;
@@ -253,9 +260,9 @@ export class Canvas {
       s += `<g class="link" data-link="${esc(l.id)}">
         <line class="hit" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>
         <line class="wire" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>
-        <circle class="led ${this.ledClass(a.id, l.a.port)}" cx="${(a.x + dx * t * 0.62).toFixed(1)}" cy="${(a.y + dy * t * 0.62).toFixed(1)}" r="3.5"><title>${esc(this.ledTitle(a.id, l.a.port))}</title></circle>
-        <circle class="led ${this.ledClass(b.id, l.b.port)}" cx="${(b.x - dx * t * 0.62).toFixed(1)}" cy="${(b.y - dy * t * 0.62).toFixed(1)}" r="3.5"><title>${esc(this.ledTitle(b.id, l.b.port))}</title></circle>
-        ${label(a, l.a.port, t)}${label(b, l.b.port, 1 - t)}
+        <circle class="led ${this.ledClass(a.id, l.a.port)}" cx="${(a.x + dx * frac * 0.62).toFixed(1)}" cy="${(a.y + dy * frac * 0.62).toFixed(1)}" r="3.5"><title>${esc(this.ledTitle(a.id, l.a.port))}</title></circle>
+        <circle class="led ${this.ledClass(b.id, l.b.port)}" cx="${(b.x - dx * frac * 0.62).toFixed(1)}" cy="${(b.y - dy * frac * 0.62).toFixed(1)}" r="3.5"><title>${esc(this.ledTitle(b.id, l.b.port))}</title></circle>
+        ${label(a, l.a.port, frac)}${label(b, l.b.port, 1 - frac)}
       </g>`;
     }
     this.linkLayer.innerHTML = s;
@@ -293,7 +300,7 @@ export class Canvas {
   private ledTitle(deviceId: string, port: number): string {
     const sim = this.app.engine.device(deviceId);
     const name = sim?.cfg.ports[port]?.name ?? '';
-    if (!(sim instanceof SwitchDevice)) return `${name}: aktiv`;
+    if (!(sim instanceof SwitchDevice)) return t('canvas.portActive', { port: name });
     return `${name}: ${ROLE_LABELS[sim.portRole(port)]} – ${STATE_LABELS[sim.portState(port)]}`;
   }
 
@@ -324,7 +331,7 @@ export class Canvas {
       const x = dev.x + n * 4;
       const y = dev.y - n * 4;
       s += `<g class="pkt waiting" data-wait="${esc(w.key)}" transform="translate(${x},${y})">
-        <title>${esc(`${summarize(w.frame)} – wartet auf ARP-Antwort für ${w.nextHop}`)}</title>
+        <title>${esc(t('canvas.waitingArp', { summary: summarize(w.frame), hop: w.nextHop }))}</title>
         ${envelope(w.frame)}
         <circle cx="12" cy="-8" r="7" class="wait-badge"/>
         <text x="12" y="-4.5" class="wait-icon" text-anchor="middle">⏳</text>
@@ -338,8 +345,8 @@ export class Canvas {
       const x = a.x + (b.x - a.x) * p;
       const y = a.y + (b.y - a.y) * p;
       // Neues Paket „ploppt“ aus dem Gerät: am Anfang klein, wächst schnell auf volle Größe
-      const t = raw ?? 1;
-      const scale = t < 0.15 ? 0.45 + (t / 0.15) * 0.55 : 1;
+      const age = raw ?? 1;
+      const scale = age < 0.15 ? 0.45 + (age / 0.15) * 0.55 : 1;
       s += `<g class="pkt" data-pkt="${d.id}" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${scale.toFixed(3)})">
         <title>${esc(summarize(d.frame))}</title>
         ${envelope(d.frame)}
@@ -356,7 +363,7 @@ export class Canvas {
       dropStack.set(dr.device, n + 1);
       const fade = dr.sticky ? 1 : Math.max(0, 1 - (now - dr.start) / DROP_MS);
       s += `<g class="pkt dropped" data-drop="${dr.key}" opacity="${(0.9 * fade).toFixed(2)}" transform="translate(${dev.x + 18 + n * 5},${dev.y - 20 - n * 5}) scale(0.85)">
-        <title>${esc(`Verworfen bei ${dev.name}: ${dr.reason}\n${summarize(dr.frame)}`)}</title>
+        <title>${esc(`${t('canvas.droppedAt', { device: dev.name, reason: dr.reason })}\n${summarize(dr.frame)}`)}</title>
         ${envelope(dr.frame)}
         <path d="M-14 -10 L14 10 M-14 10 L14 -10" stroke="#d32f2f" stroke-width="3" stroke-linecap="round"/>
       </g>`;
@@ -609,7 +616,7 @@ export class Canvas {
     if (!dev) return;
     const free = freePorts(this.app.topo, dev);
     if (free.length === 0) {
-      this.app.toast(`${dev.name}: Kein freier Port mehr.`);
+      this.app.toast(t('canvas.noFreePort', { name: dev.name }));
       return;
     }
     const choose = (port: number) => {
@@ -647,7 +654,7 @@ export class Canvas {
     const menu = h(
       'div',
       { class: 'port-menu' },
-      h('div', { class: 'menu-title' }, `${dev.name}: Port wählen`),
+      h('div', { class: 'menu-title' }, t('canvas.choosePort', { name: dev.name })),
       ...dev.ports.map((p, i) => {
         if (p.parent !== undefined) return null; // Subinterfaces sind keine Steckplätze
         const used = !free.includes(i);
@@ -660,7 +667,7 @@ export class Canvas {
               choose(i);
             },
           },
-          p.name + (used ? ' (belegt)' : ''),
+          p.name + (used ? t('canvas.portUsed') : ''),
         );
       }),
     );
@@ -685,22 +692,22 @@ export class Canvas {
     if (devId) {
       const dev = this.device(devId);
       const multi = app.selection.has(devId) && app.selection.size > 1;
-      entries.push(h('div', { class: 'menu-title' }, multi ? `${app.selection.size} Geräte ausgewählt` : dev?.name ?? ''));
-      if (!multi) entries.push(btn('⚙ Konfigurieren', () => app.dialog.open(devId)));
+      entries.push(h('div', { class: 'menu-title' }, multi ? t('canvas.selectedCount', { n: app.selection.size }) : dev?.name ?? ''));
+      if (!multi) entries.push(btn(t('canvas.configure'), () => app.dialog.open(devId)));
       entries.push(
-        btn('⧉ Kopieren (Strg+C)', () => {
+        btn(t('canvas.copy'), () => {
           if (!multi) app.setSelection([devId], false);
           app.copySelection();
         }),
       );
       entries.push(
-        btn(multi ? `🗑 ${app.selection.size} Geräte löschen (Entf)` : '🗑 Löschen (Entf)', () => (multi ? app.deleteSelection() : app.deleteDevice(devId)), 'danger'),
+        btn(multi ? t('canvas.deleteMany', { n: app.selection.size }) : t('canvas.delete'), () => (multi ? app.deleteSelection() : app.deleteDevice(devId)), 'danger'),
       );
     } else if (linkId) {
-      entries.push(h('div', { class: 'menu-title' }, 'Verbindung'), btn('🗑 Verbindung löschen', () => app.deleteLink(linkId), 'danger'));
+      entries.push(h('div', { class: 'menu-title' }, t('canvas.link')), btn(t('canvas.deleteLink'), () => app.deleteLink(linkId), 'danger'));
     } else {
       if (!app.hasClipboard()) return;
-      entries.push(btn('📋 Hier einfügen (Strg+V)', () => app.paste()));
+      entries.push(btn(t('canvas.pasteHere'), () => app.paste()));
     }
     const r = this.wrap.getBoundingClientRect();
     const menu = h('div', { class: 'port-menu ctx-menu' }, ...entries);
@@ -740,8 +747,8 @@ function ipLines(dev: DeviceConfig, v6: boolean): string[] {
       const p = dev.ports[0];
       const lines: string[] = [];
       if (p?.ip) lines.push(`${p.ip}/${maskBits(p.mask)}${p.ip.startsWith('169.254.') ? ' (APIPA)' : ''}`);
-      else if (!v6 || dev.dhcpClient) lines.push(dev.dhcpClient ? 'DHCP …' : 'keine IP');
-      if (v6) lines.push(p?.ip6 ? `${p.ip6}/${p.prefix6 ?? 64}` : (dev.ip6Mode ?? 'slaac') === 'slaac' ? 'SLAAC …' : 'keine IPv6');
+      else if (!v6 || dev.dhcpClient) lines.push(dev.dhcpClient ? 'DHCP …' : t('canvas.noIp'));
+      if (v6) lines.push(p?.ip6 ? `${p.ip6}/${p.prefix6 ?? 64}` : (dev.ip6Mode ?? 'slaac') === 'slaac' ? 'SLAAC …' : t('canvas.noIpv6'));
       return lines;
     }
   }

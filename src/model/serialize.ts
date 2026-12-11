@@ -1,5 +1,6 @@
 // Speichern/Laden der Topologie als JSON.
 import { DEVICE_TYPES, INTERNET_IP6, type DeviceConfig, type LinkConfig, type Topology } from './topology';
+import { t } from '../i18n';
 
 export const FILE_FORMAT = 'packetviewer';
 export const FILE_VERSION = 1;
@@ -13,17 +14,17 @@ export function fromJson(text: string): Topology {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error('Die Datei ist kein gültiges JSON.');
+    throw new Error(t('file.invalidJson'));
   }
   const obj = data as { devices?: unknown; links?: unknown; ipv6?: unknown; stp?: unknown };
   if (!obj || !Array.isArray(obj.devices) || !Array.isArray(obj.links)) {
-    throw new Error('Keine gültige PacketViewer-Datei.');
+    throw new Error(t('file.notPv'));
   }
   const devices = obj.devices as DeviceConfig[];
   const ids = new Set<string>();
   for (const d of devices) {
     if (!d || typeof d.id !== 'string' || !DEVICE_TYPES.includes(d.type) || !Array.isArray(d.ports)) {
-      throw new Error('Die Datei enthält ein ungültiges Gerät.');
+      throw new Error(t('file.badDevice'));
     }
     ids.add(d.id);
     d.name = typeof d.name === 'string' ? d.name : d.type;

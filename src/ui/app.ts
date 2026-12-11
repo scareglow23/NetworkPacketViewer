@@ -18,7 +18,7 @@ import {
   type LinkEnd,
   type Topology,
 } from '../model/topology';
-import { createExample, createHubVsSwitch, createStarter, createStormDemo } from '../model/example';
+import { createExample, createHubVsSwitch, createStarter, createStaticRouting, createStormDemo } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
 import { FILTER_PROTOS, protoOf, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
@@ -43,6 +43,7 @@ import {
 } from '../model/task';
 import { evaluate, score, summarizeResults } from '../task/checker';
 import { EXAMPLE_TASKS } from '../task/examples';
+import { getLang, setLang, t, tn, type Lang } from '../i18n';
 
 const STORAGE_TOPO = 'packetviewer.topology.v1';
 const STORAGE_VIEW = 'packetviewer.view.v1';
@@ -218,11 +219,11 @@ export class App {
       ...[
         h(
         'button',
-        { title: v.toolbar ? 'Werkzeugleiste ausblenden (T)' : 'Werkzeugleiste einblenden (T)', onClick: () => this.setView({ toolbar: !v.toolbar }) },
-        v.toolbar ? '▲ Leiste' : '▼ Werkzeuge',
+        { title: v.toolbar ? t('app.hideToolbar') : t('app.showToolbar'), onClick: () => this.setView({ toolbar: !v.toolbar }) },
+        v.toolbar ? t('app.toolbarOpen') : t('app.toolbarClosed'),
       ),
       this.task && !v.taskPanel
-        ? h('button', { class: 'active', title: 'Aufgabenbereich einblenden (A)', onClick: () => this.setView({ taskPanel: true }) }, '📋 Aufgabe ⟩')
+        ? h('button', { class: 'active', title: t('app.showTaskPanel'), onClick: () => this.setView({ taskPanel: true }) }, t('app.taskPanelBtn'))
         : null,
       ].filter((x): x is HTMLButtonElement => x !== null),
     );
@@ -231,49 +232,49 @@ export class App {
     const extra: HTMLElement[] = [];
     if (!v.sidebar) {
       extra.push(
-        h('button', { class: sim ? '' : 'active', title: 'Echtzeit', onClick: () => this.setMode('realtime') }, '⏱'),
-        h('button', { class: sim ? 'active' : '', title: 'Simulation', onClick: () => this.setMode('simulation') }, '🔍'),
+        h('button', { class: sim ? '' : 'active', title: t('app.realtime'), onClick: () => this.setMode('realtime') }, '⏱'),
+        h('button', { class: sim ? 'active' : '', title: t('app.simulation'), onClick: () => this.setMode('simulation') }, '🔍'),
       );
       if (sim) {
         extra.push(
-          h('button', { title: this.playing ? 'Pause' : 'Abspielen', onClick: () => this.togglePlay() }, this.playing ? '⏸' : '▶'),
-          h('button', { title: 'Schritt (Leertaste)', onClick: () => this.step() }, '⏭'),
+          h('button', { title: this.playing ? t('app.pause') : t('app.play'), onClick: () => this.togglePlay() }, this.playing ? '⏸' : '▶'),
+          h('button', { title: t('app.step'), onClick: () => this.step() }, '⏭'),
         );
       }
-      extra.push(h('button', { title: 'Zurücksetzen (ARP-, MAC-, NAT-, DHCP-Tabellen leeren)', onClick: () => this.resetSim() }, '↺'));
+      extra.push(h('button', { title: t('app.resetTitle'), onClick: () => this.resetSim() }, '↺'));
     }
     this.floatRight.replaceChildren(
       ...extra,
       h(
         'button',
-        { title: v.sidebar ? 'Seitenleiste ausblenden (S)' : 'Seitenleiste einblenden (S)', onClick: () => this.setView({ sidebar: !v.sidebar }) },
-        v.sidebar ? 'Simulation ⟩' : '⟨ Simulation',
+        { title: v.sidebar ? t('app.hideSidebar') : t('app.showSidebar'), onClick: () => this.setView({ sidebar: !v.sidebar }) },
+        v.sidebar ? t('app.sidebarOpen') : t('app.sidebarClosed'),
       ),
     );
   }
 
   private hint(): string {
-    const t = this.tool;
-    switch (t.kind) {
+    const tool = this.tool;
+    switch (tool.kind) {
       case 'place':
-        return `${DEVICE_LABELS[t.type]} platzieren`;
+        return t('toolbar.place', { device: DEVICE_LABELS[tool.type] });
       case 'cable':
-        return t.first ? 'Verbindung: zweites Gerät' : 'Verbindung: erstes Gerät';
+        return tool.first ? t('app.hintCableSecond') : t('app.hintCableFirst');
       case 'delete':
-        return 'Löschen';
+        return t('app.hintDelete');
       case 'pdu':
-        return t.from ? 'Paket: Ziel' : 'Paket: Quelle';
+        return tool.from ? t('app.hintPduTarget') : t('app.hintPduSource');
       default:
         return '';
     }
   }
 
   toast(msg: string, kind: 'info' | 'warn' = 'info'): void {
-    const t = h('div', { class: `toast ${kind}` }, msg);
-    this.root.append(t);
+    const el = h('div', { class: `toast ${kind}` }, msg);
+    this.root.append(el);
     const ms = kind === 'warn' ? 6000 : 2600;
-    setTimeout(() => t.classList.add('hide'), ms);
-    setTimeout(() => t.remove(), ms + 600);
+    setTimeout(() => el.classList.add('hide'), ms);
+    setTimeout(() => el.remove(), ms + 600);
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -338,8 +339,8 @@ export class App {
 
   // ---------- Werkzeuge & Bearbeitung ----------
 
-  setTool(t: Tool): void {
-    this.tool = t;
+  setTool(tool: Tool): void {
+    this.tool = tool;
     this.canvas.closeMenu();
     this.toolbar.render();
     this.renderAll();
@@ -360,7 +361,15 @@ export class App {
     if (on) this.engine.startIpv6();
     this.toolbar.render();
     this.renderAll();
-    this.toast(on ? 'IPv6 eingeschaltet: Router mit RA verteilen Präfixe, Endgeräte bilden ihre Adressen per SLAAC.' : 'IPv6 ausgeschaltet.');
+    this.toast(on ? t('app.ipv6On') : t('app.ipv6Off'));
+  }
+
+  /** Sprache umstellen: Netz und Aufgabe sind gespeichert, die Oberfläche wird neu geladen. */
+  setLanguage(lang: Lang): void {
+    this.save();
+    this.saveTaskState();
+    setLang(lang);
+    location.reload();
   }
 
   /** SLAAC anstoßen (Router Solicitation), z. B. nach Kabel anstecken oder Umschalten auf "automatisch" */
@@ -389,7 +398,7 @@ export class App {
 
   placeDevice(type: DeviceType, x: number, y: number): void {
     if (!this.canAdd()) {
-      this.toast('In dieser Aufgabe dürfen keine Geräte hinzugefügt werden.');
+      this.toast(t('app.noAdd'));
       this.setTool({ kind: 'select' });
       return;
     }
@@ -468,7 +477,7 @@ export class App {
   copySelection(): boolean {
     const devs = this.topo.devices.filter((d) => this.selection.has(d.id) && d.type !== 'internet');
     if (!devs.length) {
-      if (this.selection.size) this.toast('Die Internet-Wolke kann nicht kopiert werden.');
+      if (this.selection.size) this.toast(t('app.noCopyInternet'));
       return false;
     }
     const ids = new Set(devs.map((d) => d.id));
@@ -477,7 +486,7 @@ export class App {
       links: structuredClone(this.topo.links.filter((l) => ids.has(l.a.device) && ids.has(l.b.device))),
     };
     this.pasteCount = 0;
-    this.toast(`${devs.length} Gerät${devs.length > 1 ? 'e' : ''} kopiert – Einfügen mit Strg+V`);
+    this.toast(tn('app.copied', devs.length));
     return true;
   }
 
@@ -485,7 +494,7 @@ export class App {
     const cb = this.clipboard;
     if (!cb) return;
     if (!this.canAdd()) {
-      this.toast('In dieser Aufgabe dürfen keine Geräte hinzugefügt werden.');
+      this.toast(t('app.noAdd'));
       return;
     }
     this.pasteCount++;
@@ -503,7 +512,7 @@ export class App {
     this.structureChanged();
     this.setSelection(devices.map((d) => d.id));
     if (devices.some((d) => d.ports.some((p) => p.ip) && !d.dhcpClient && d.type !== 'switch')) {
-      this.toast('Eingefügt – die IP-Adressen wurden mitkopiert. Bitte anpassen, sonst gibt es Adresskonflikte.');
+      this.toast(t('app.pastedIps'));
     }
   }
 
@@ -530,8 +539,8 @@ export class App {
   private deleteBlocked(id: string): string | null {
     const l = this.studentLocks;
     if (!l || !this.task) return null;
-    if (l.readonly.includes(id)) return 'Dieses Gerät ist in der Aufgabe schreibgeschützt.';
-    if (!l.allowDelete && this.task.start.devices.some((d) => d.id === id)) return 'Geräte aus dem Startnetz dürfen in dieser Aufgabe nicht gelöscht werden.';
+    if (l.readonly.includes(id)) return t('app.readonlyDevice');
+    if (!l.allowDelete && this.task.start.devices.some((d) => d.id === id)) return t('app.noDeleteStart');
     return null;
   }
 
@@ -577,7 +586,7 @@ export class App {
   }
 
   startAuthoring(): void {
-    if (this.task && !confirm('Die aktuelle Aufgabe schließen und eine neue erstellen?')) return;
+    if (this.task && !confirm(t('app.confirmNewTask'))) return;
     this.task = emptyTask(this.topo);
     this.taskMode = 'author';
     this.view.taskPanel = true;
@@ -585,24 +594,24 @@ export class App {
     this.taskPanel.invalidate();
     this.toolbar.render();
     this.renderAll();
-    this.toast('Aufgaben-Editor: Das aktuelle Netz ist das Startnetz. Baue jetzt die Lösung und lege Prüfregeln an.');
+    this.toast(t('app.authoringStarted'));
   }
 
   loadExampleTask(i: number): void {
     const ex = EXAMPLE_TASKS[i];
     if (!ex) return;
-    if (this.topo.devices.length && !confirm(`Beispielaufgabe „${ex.task.title}“ laden? Das aktuelle Netz wird ersetzt.`)) return;
+    if (this.topo.devices.length && !confirm(t('app.confirmExampleTask', { title: ex.task.title }))) return;
     this.loadTask(structuredClone(ex.task), 'student');
   }
 
   editTask(): void {
-    const t = this.task;
-    if (!t) return;
-    if (t.locks.passwordHash) {
-      const pw = prompt('Lehrer-Passwort:');
+    const task = this.task;
+    if (!task) return;
+    if (task.locks.passwordHash) {
+      const pw = prompt(t('app.teacherPassword'));
       if (pw === null) return;
-      if (passwordHash(pw, t.salt) !== t.locks.passwordHash) {
-        this.toast('Falsches Passwort.');
+      if (passwordHash(pw, task.salt) !== task.locks.passwordHash) {
+        this.toast(t('app.wrongPassword'));
         return;
       }
     }
@@ -620,12 +629,12 @@ export class App {
     this.taskPanel.invalidate();
     this.toolbar.render();
     this.renderAll();
-    this.toast('Schüleransicht (Sperren aktiv). Zurück: Aufgabe-Menü → „Aufgabe bearbeiten“.');
+    this.toast(t('app.studentView'));
   }
 
   closeTask(): void {
     if (!this.task) return;
-    if (!confirm('Aufgabe schließen? Das Netz bleibt auf der Arbeitsfläche.')) return;
+    if (!confirm(t('app.confirmCloseTask'))) return;
     this.task = null;
     this.taskMode = null;
     this.saveTaskState();
@@ -640,35 +649,34 @@ export class App {
     this.task.locks.readonly = this.task.locks.readonly.filter((id) => this.topo.devices.some((d) => d.id === id));
     this.saveTaskState();
     this.taskPanel.invalidate();
-    this.toast('Startnetz übernommen.');
+    this.toast(t('app.startTaken'));
   }
 
   loadTaskStart(): void {
     if (!this.task) return;
-    if (!confirm('Startnetz auf die Arbeitsfläche laden? Nicht gespeicherte Änderungen an der Lösung gehen verloren.')) return;
-    const t = this.task;
+    if (!confirm(t('app.confirmLoadStart'))) return;
     const mode = this.taskMode ?? 'author';
-    this.loadTask(t, mode);
+    this.loadTask(this.task, mode);
   }
 
   restartTask(): void {
     if (!this.task) return;
-    if (!confirm('Mit dem Startnetz von vorn beginnen? Dein bisheriger Stand geht verloren.')) return;
+    if (!confirm(t('app.confirmRestart'))) return;
     this.loadTask(this.task, 'student');
   }
 
   exportTask(): void {
-    const t = this.task;
-    if (!t) return;
-    if (!t.checks.length && !confirm('Die Aufgabe hat noch keine Prüfregeln. Trotzdem exportieren?')) return;
-    this.download(`${t.title || 'aufgabe'}.pva`, encodeTaskFile({ format: 'packetviewer-task', version: 1, task: t }));
-    this.toast('Aufgabe exportiert – diese Datei können die Schüler öffnen.');
+    const task = this.task;
+    if (!task) return;
+    if (!task.checks.length && !confirm(t('app.confirmExportNoChecks'))) return;
+    this.download(`${task.title || t('app.taskFileBase')}.pva`, encodeTaskFile({ format: 'packetviewer-task', version: 1, task }));
+    this.toast(t('app.exported'));
   }
 
   submitResult(): void {
-    const t = this.task;
-    if (!t) return;
-    const student = prompt('Dein Name für die Abgabe:', '')?.trim();
+    const task = this.task;
+    if (!task) return;
+    const student = prompt(t('app.studentNamePrompt'), '')?.trim();
     if (!student) return;
     const results = this.taskPanel.evaluateNow();
     const { points, max } = score(results);
@@ -680,12 +688,12 @@ export class App {
       score: points,
       max,
       results: summarizeResults(results),
-      task: t,
+      task,
       work: structuredClone(this.topo),
     };
     const file: ResultFile = { ...base, hash: resultHash(base) };
-    this.download(`${t.title || 'aufgabe'} - ${student}.pvr`, encodeResultFile(file));
-    this.toast(`Abgabe gespeichert: ${points} / ${max} Punkte. Gib die .pvr-Datei bei deiner Lehrkraft ab.`);
+    this.download(`${task.title || t('app.taskFileBase')} - ${student}.pvr`, encodeResultFile(file));
+    this.toast(t('app.submitted', { points, max }));
   }
 
   /** Lehrkraft öffnet eine Abgabe: Prüfsumme kontrollieren und alles neu nachprüfen. */
@@ -696,23 +704,23 @@ export class App {
     const { points, max } = score(results);
     const date = new Date(f.date);
     openModal(
-      `Abgabe von ${f.student}`,
+      t('app.reviewTitle', { student: f.student }),
       [
         h(
           'table',
           { class: 'tbl' },
           h('tbody', {},
-            h('tr', {}, h('th', {}, 'Aufgabe'), h('td', {}, f.task.title)),
-            h('tr', {}, h('th', {}, 'Abgegeben'), h('td', {}, Number.isNaN(date.getTime()) ? f.date : date.toLocaleString('de-DE'))),
-            h('tr', {}, h('th', {}, 'Angegebenes Ergebnis'), h('td', {}, `${f.score} / ${f.max} Punkte`)),
-            h('tr', {}, h('th', {}, 'Nachgeprüft'), h('td', {}, h('b', {}, `${points} / ${max} Punkte`))),
-            h('tr', {}, h('th', {}, 'Prüfsumme'), h('td', { class: hashOk ? 'ok' : 'fail' }, hashOk ? '✔ unverändert' : '✘ Datei wurde verändert!')),
+            h('tr', {}, h('th', {}, t('app.reviewTask')), h('td', {}, f.task.title)),
+            h('tr', {}, h('th', {}, t('app.reviewSubmitted')), h('td', {}, Number.isNaN(date.getTime()) ? f.date : date.toLocaleString(getLang()))),
+            h('tr', {}, h('th', {}, t('app.reviewClaimed')), h('td', {}, t('app.points', { points: f.score, max: f.max }))),
+            h('tr', {}, h('th', {}, t('app.reviewChecked')), h('td', {}, h('b', {}, t('app.points', { points, max })))),
+            h('tr', {}, h('th', {}, t('app.reviewHash')), h('td', { class: hashOk ? 'ok' : 'fail' }, hashOk ? t('app.hashOk') : t('app.hashBad'))),
           ),
         ),
-        h('ol', { class: 'checklist' }, ...results.map((r) => h('li', { class: r.ok ? 'ok' : 'fail' }, h('span', { class: 'mark' }, r.ok ? '✔' : '✘'), h('div', { class: 'check-body' }, h('div', {}, r.label), h('div', { class: 'muted' }, r.detail)), h('span', { class: 'pts' }, `${r.check.points} P.`)))),
-        h('p', { class: 'muted' }, 'Nach dem Schließen wird das Netz der Abgabe auf der Arbeitsfläche angezeigt.'),
+        h('ol', { class: 'checklist' }, ...results.map((r) => h('li', { class: r.ok ? 'ok' : 'fail' }, h('span', { class: 'mark' }, r.ok ? '✔' : '✘'), h('div', { class: 'check-body' }, h('div', {}, r.label), h('div', { class: 'muted' }, r.detail)), h('span', { class: 'pts' }, t('app.pointsShort', { n: r.check.points }))))),
+        h('p', { class: 'muted' }, t('app.reviewAfterClose')),
       ],
-      [{ label: 'Netz ansehen', primary: true, onClick: () => this.loadTask(f.task, 'student', f.work) }],
+      [{ label: t('app.viewNetwork'), primary: true, onClick: () => this.loadTask(f.task, 'student', f.work) }],
       true,
     );
   }
@@ -787,38 +795,38 @@ export class App {
   // ---------- Einfaches Paket (PDU) ----------
 
   pduClick(id: string): void {
-    const t = this.tool;
-    if (t.kind !== 'pdu') return;
+    const tool = this.tool;
+    if (tool.kind !== 'pdu') return;
     const dev = this.engine.device(id);
-    if (!t.from) {
+    if (!tool.from) {
       if (!(dev instanceof HostDevice)) {
-        this.toast('Quelle muss ein Endgerät oder Server sein.');
+        this.toast(t('app.pduSourceHost'));
         return;
       }
       if (!dev.hasIp()) {
-        this.toast(`${dev.cfg.name} hat keine IP-Adresse.`);
+        this.toast(t('app.noIp', { name: dev.cfg.name }));
         return;
       }
       this.setTool({ kind: 'pdu', from: id });
       return;
     }
-    if (id === t.from) return;
+    if (id === tool.from) return;
     const target = this.topo.devices.find((d) => d.id === id);
     const ip = target?.ports.find((p) => isValidIp(p.ip))?.ip;
     if (!target || !ip) {
-      this.toast(`${target?.name ?? 'Ziel'} hat keine IP-Adresse.`);
+      this.toast(t('app.noIp', { name: target?.name ?? t('app.target') }));
       return;
     }
-    const from = t.from;
+    const from = tool.from;
     const fromName = this.engine.name(from);
     this.setTool({ kind: 'select' }); // nach dem Senden wieder Auswahl
     if (this.terminal(from).busy) {
-      this.toast(`${fromName} ist noch beschäftigt.`);
+      this.toast(t('app.busy', { name: fromName }));
       return;
     }
     executeCommand(this, from, `ping -n 1 ${ip}`, (lines) => {
       const ok = lines.some((l) => l.startsWith('Antwort von') && l.includes('Bytes='));
-      this.toast(`${ok ? '✔ Erfolgreich' : '✘ Fehlgeschlagen'}: ${fromName} → ${target.name} (${ip})`);
+      this.toast(t(ok ? 'app.pingOk' : 'app.pingFail', { from: fromName, to: target.name, ip }));
     });
   }
 
@@ -848,20 +856,20 @@ export class App {
     this.canvas.clearDrops();
     this.anim = null;
     this.selected = null;
-    for (const t of this.terminals.values()) {
-      if (t.busy) {
-        t.busy = false;
-        t.lines.push('(abgebrochen)', '');
+    for (const term of this.terminals.values()) {
+      if (term.busy) {
+        term.busy = false;
+        term.lines.push('(abgebrochen)', '');
       }
     }
     for (const b of this.browsers.values()) {
       if (b.loading) {
         b.loading = false;
-        b.error = 'Abgebrochen.';
+        b.error = t('app.aborted');
       }
     }
     this.renderAll();
-    this.toast('Zurückgesetzt: ARP-, MAC-, NAT- und DHCP-Tabellen sowie Ereignisliste sind leer.');
+    this.toast(t('app.resetDone'));
   }
 
   /** Klick auf einen Umschlag: PDU-Popup neben dem Paket öffnen (Simulation pausiert). */
@@ -870,7 +878,7 @@ export class App {
     if (!d) return;
     const title = `${this.engine.name(d.from.device)} → ${this.engine.name(d.to.device)}`;
     const link = { from: d.from, to: d.to };
-    this.selected = { title: `Unterwegs: ${title}`, frame: d.frame, link, sentAt: d.sentAt, phase: 'sending' };
+    this.selected = { title: t('app.inTransit', { title }), frame: d.frame, link, sentAt: d.sentAt, phase: 'sending' };
     this.playing = false;
     this.renderAll();
     this.pdu.open({ frame: d.frame, title, link, sentAt: d.sentAt, phase: 'sending' }, at);
@@ -889,7 +897,7 @@ export class App {
 
   /** Klick auf ein durchgestrichenes (verworfenes) Paket */
   showDropped(info: { device: string; frame: Frame; reason: string }, at?: { x: number; y: number }): void {
-    const title = `${this.engine.name(info.device)} – verworfen: ${info.reason}`;
+    const title = t('app.droppedTitle', { device: this.engine.name(info.device), reason: info.reason });
     // Den zugehörigen Empfang im Protokoll suchen: Damit zeigt die OSI-Ansicht die Entkapselung bis zum Verwerfen
     const entry = this.engine.log.find((e) => e.frame === info.frame);
     const link = entry?.link;
@@ -976,7 +984,7 @@ export class App {
       if (!(dev instanceof L3Device)) continue;
       dev.waiting().forEach((w, i) => {
         const port = dev.cfg.ports[w.port];
-        const frame: Frame = { src: port?.mac ?? '?', dst: '(noch unbekannt – ARP läuft)', payload: w.packet };
+        const frame: Frame = { src: port?.mac ?? '?', dst: t('app.arpPendingDst'), payload: w.packet };
         if (!this.filters.has(protoOf(frame))) return;
         out.push({ key: `${dev.cfg.id}|${i}`, device: dev.cfg.id, frame, nextHop: w.nextHop });
       });
@@ -988,7 +996,7 @@ export class App {
   selectWaiting(key: string, at?: { x: number; y: number }): void {
     const w = this.waitingPackets().find((x) => x.key === key);
     if (!w) return;
-    const title = `${this.engine.name(w.device)} – wartet auf ARP für ${w.nextHop}`;
+    const title = t('app.waitingArp', { device: this.engine.name(w.device), hop: w.nextHop });
     this.selected = { title, frame: w.frame, phase: 'sending', sender: w.device };
     this.playing = false;
     this.renderAll();
@@ -998,12 +1006,12 @@ export class App {
   // ---------- Endgeräte: Terminal, Browser, DHCP ----------
 
   terminal(id: string): TerminalState {
-    let t = this.terminals.get(id);
-    if (!t) {
-      t = { lines: [], busy: false, history: [], runId: 0 };
-      this.terminals.set(id, t);
+    let term = this.terminals.get(id);
+    if (!term) {
+      term = { lines: [], busy: false, history: [], runId: 0 };
+      this.terminals.set(id, term);
     }
-    return t;
+    return term;
   }
 
   browser(id: string): BrowserState {
@@ -1031,7 +1039,7 @@ export class App {
         st.status = r.status;
         st.ip = r.ip;
       } else {
-        st.error = r.error ?? 'Unbekannter Fehler';
+        st.error = r.error ?? t('app.unknownError');
       }
       this.scheduleUi();
     });
@@ -1099,22 +1107,22 @@ export class App {
       this.restartTask();
       return;
     }
-    if (this.topo.devices.length && !confirm('Das aktuelle Netzwerk verwerfen und neu beginnen?')) return;
+    if (this.topo.devices.length && !confirm(t('app.confirmNew'))) return;
     this.replaceTopology({ devices: [], links: [] });
   }
 
-  /** Beispielnetz laden: "klein" = Switch + 3 Endgeräte, "schule" = Schulnetz mit Router, Server und Internet */
-  loadExample(kind: 'klein' | 'schule' | 'hub' | 'sturm' = 'schule'): void {
+  /** Beispielnetz laden: "klein" = Switch + 3 Endgeräte, "schule" = Schulnetz mit Router, Server und Internet, "routing" = statisches Routing über 3 Router */
+  loadExample(kind: 'klein' | 'schule' | 'routing' | 'hub' | 'sturm' = 'schule'): void {
     if (this.task && this.taskMode === 'student') {
-      if (!confirm('Die Aufgabe schließen und das Beispielnetz laden?')) return;
+      if (!confirm(t('app.confirmExampleCloseTask'))) return;
       this.task = null;
       this.taskMode = null;
       this.saveTaskState();
       this.taskPanel.invalidate();
-    } else if (this.topo.devices.length && !confirm('Das aktuelle Netzwerk durch das Beispielnetz ersetzen?')) {
+    } else if (this.topo.devices.length && !confirm(t('app.confirmReplaceExample'))) {
       return;
     }
-    const build = { klein: createStarter, schule: createExample, hub: createHubVsSwitch, sturm: createStormDemo }[kind];
+    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, hub: createHubVsSwitch, sturm: createStormDemo }[kind];
     this.replaceTopology(build());
     // Beispiel mittig zeigen (nie größer als 100 %)
     requestAnimationFrame(() => this.canvas.fit(1));
@@ -1132,7 +1140,7 @@ export class App {
         if (decoded.kind === 'task') {
           const tf = decoded.file;
           this.loadTask(tf.task, tf.draft ? 'author' : 'student', tf.work);
-          this.toast(tf.draft ? `Aufgaben-Entwurf „${tf.task.title}“ geöffnet.` : `Aufgabe „${tf.task.title}“ geöffnet.`);
+          this.toast(t(tf.draft ? 'app.draftOpened' : 'app.taskOpened', { title: tf.task.title }));
         } else if (decoded.kind === 'result') {
           this.reviewResult(decoded.file);
         } else {
@@ -1144,10 +1152,10 @@ export class App {
             this.taskPanel.invalidate();
           }
           this.replaceTopology(topo);
-          this.toast(`„${f.name}“ wurde geladen.`);
+          this.toast(t('app.fileLoaded', { name: f.name }));
         }
       } catch (err) {
-        this.toast(`Fehler beim Laden: ${(err as Error).message}`);
+        this.toast(t('app.loadError', { msg: (err as Error).message }));
       }
     });
     input.click();
@@ -1155,23 +1163,21 @@ export class App {
 
   /** Speichern: normales Netz als .json; in einer Aufgabe der Arbeitsstand bzw. der Entwurf als .pva. */
   saveFile(): void {
-    const t = this.task;
-    if (t && this.taskMode === 'student') {
-      this.download(`${t.title || 'aufgabe'} - Stand.pva`, encodeTaskFile({ format: 'packetviewer-task', version: 1, task: t, work: this.topo }));
-      this.toast('Arbeitsstand gespeichert. Später einfach wieder öffnen.');
+    const task = this.task;
+    const title = task?.title || t('app.taskFileBase');
+    if (task && this.taskMode === 'student') {
+      this.download(t('app.workFile', { title }), encodeTaskFile({ format: 'packetviewer-task', version: 1, task, work: this.topo }));
+      this.toast(t('app.workSaved'));
       return;
     }
-    if (t && this.taskMode === 'author') {
-      this.download(
-        `${t.title || 'aufgabe'} - Entwurf.pva`,
-        encodeTaskFile({ format: 'packetviewer-task', version: 1, task: t, work: this.topo, draft: true }),
-      );
-      this.toast('Entwurf (mit Lösung) gespeichert – nicht an Schüler geben! Zum Verteilen „Für Schüler exportieren“.');
+    if (task && this.taskMode === 'author') {
+      this.download(t('app.draftFile', { title }), encodeTaskFile({ format: 'packetviewer-task', version: 1, task, work: this.topo, draft: true }));
+      this.toast(t('app.draftSaved'));
       return;
     }
-    const name = prompt('Dateiname:', 'netzwerk');
+    const name = prompt(t('app.fileNamePrompt'), t('app.fileNameDefault'));
     if (name === null) return;
-    const file = name.trim() || 'netzwerk';
+    const file = name.trim() || t('app.fileNameDefault');
     this.download(file.endsWith('.json') ? file : `${file}.json`, toJson(this.topo), 'application/json');
   }
 
@@ -1183,27 +1189,28 @@ export class App {
       h(
         'div',
         { class: 'dialog help' },
-        h('div', { class: 'dlg-head' }, h('h2', {}, 'Kurzanleitung'), h('button', { class: 'icon-btn', onClick: close }, '✕')),
+        h('div', { class: 'dlg-head' }, h('h2', {}, t('app.help.title')), h('button', { class: 'icon-btn', onClick: close }, '✕')),
         h(
           'div',
           { class: 'dlg-body' },
           h(
             'ol',
             {},
-            h('li', {}, 'Geräte: Symbol in der Leiste anklicken, dann auf die Arbeitsfläche klicken.'),
-            h('li', {}, 'Verbindung: Werkzeug „Verbindung“, dann beide Geräte anklicken – der erste freie Port wird automatisch gewählt (mit Umschalt+Klick selbst wählen). Löschen: Rechtsklick auf Gerät oder Verbindung, oder Entf.'),
-            h('li', {}, 'Konfiguration: Gerät anklicken. Endgeräte statisch oder per DHCP, Router mit IP pro Schnittstelle, Default-Route, NAT und DHCP-Server.'),
-            h('li', {}, 'Testen: Reiter „Eingabeaufforderung“ (ping, tracert, nslookup, ipconfig, arp -a) oder „Browser“.'),
-            h('li', {}, 'Einfaches Paket (Briefumschlag): Quelle und Ziel anklicken – es wird ein einzelner Ping gesendet.'),
-            h('li', {}, 'Simulationsmodus: Pakete werden angehalten. Mit ⏭ Schritt (oder Leertaste) Hop für Hop weiter; Pakete oder Ereignisse anklicken zeigt den Aufbau nach Schichten.'),
-            h('li', {}, 'Speichern/Öffnen: Das Netz wird als .json-Datei gespeichert. Zusätzlich wird automatisch im Browser zwischengespeichert.'),
-            h('li', {}, 'Aufgaben (Knopf „Aufgabe“): Beispielaufgaben öffnen oder eine .pva-Datei laden. Links erscheinen Aufgabentext und eine Checkliste, die live prüft. „Ergebnis abgeben“ erzeugt eine .pvr-Datei für die Lehrkraft.'),
-            h('li', {}, 'Lehrkräfte: „Neue Aufgabe aus aktuellem Netz“ → Startnetz festlegen, Lösung bauen, „💡 Vorschläge“ oder „+ Regel“, dann „Für Schüler exportieren“. Abgaben (.pvr) einfach öffnen – sie werden nachgeprüft.'),
-            h('li', {}, 'Switches: Spanning Tree verhindert Schleifen – LEDs grün = Forwarding, gelb = Learning, orange = blockiert. Priorität und STP an/aus in der Switch-Konfiguration.'),
-            h('li', {}, 'Router: DHCP-Relay (ip helper-address) unten in der Router-Konfiguration einschalten, wenn der DHCP-Server in einem anderen Netz steht.'),
-            h('li', {}, 'Tasten: Strg+Z / Strg+Y = Rückgängig/Wiederholen, Ziehen auf freier Fläche = Auswahlrahmen, Alt+Ziehen oder mittlere Maustaste = Ansicht verschieben, Strg/Umschalt+Klick = Gerät zur Auswahl, Strg+A = alles auswählen, Strg+C / Strg+V = kopieren/einfügen, Strg+D = duplizieren, Entf = Auswahl löschen, Leertaste = Schritt, + − 0 F = Zoom, T/S/A = Werkzeugleiste/Simulation/Aufgabe ein- und ausblenden, Esc = abbrechen.'),
+            h('li', {}, t('app.help.devices')),
+            h('li', {}, t('app.help.cable')),
+            h('li', {}, t('app.help.config')),
+            h('li', {}, t('app.help.test')),
+            h('li', {}, t('app.help.pdu')),
+            h('li', {}, t('app.help.sim')),
+            h('li', {}, t('app.help.save')),
+            h('li', {}, t('app.help.tasks')),
+            h('li', {}, t('app.help.teachers')),
+            h('li', {}, t('app.help.switches')),
+            h('li', {}, t('app.help.router')),
+            h('li', {}, t('app.help.language')),
+            h('li', {}, t('app.help.keys')),
           ),
-          h('p', { class: 'muted' }, 'Internet: 203.0.113.1 ist das Gateway des Providers, 8.8.8.8 ein öffentlicher DNS-Server. Öffentliche Webseiten: siehe Internet-Wolke → Konfiguration.'),
+          h('p', { class: 'muted' }, t('app.help.internet')),
         ),
       ),
     );

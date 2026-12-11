@@ -5,6 +5,7 @@ import type { IpPacket, TcpSegment, UdpDatagram } from '../../net/packets';
 import { DhcpServer, Dhcp6Server, lookupRecord, replyDns, serveDhcp, serveDhcp6, serveHttp } from '../services';
 import { serverPools } from '../../model/topology';
 import { eq6 } from '../../net/ipv6';
+import { t } from '../../i18n';
 
 export class ServerDevice extends HostDevice {
   readonly dhcpServer = new DhcpServer();
@@ -26,17 +27,17 @@ export class ServerDevice extends HostDevice {
     if (s && udp.dstPort === 67 && m.kind === 'DHCP') {
       const pools = serverPools(s).filter((p) => p.enabled);
       if (pools.length && this.hasIp()) serveDhcp(this, this.dhcpServer, pools, m, port, this.ip);
-      else this.drop(`DHCP ${m.op}: DHCP-Dienst ist auf diesem Server aus`);
+      else this.drop(t('sim.server.dhcpOff', { op: m.op }));
       return;
     }
     if (s && udp.dstPort === 547 && m.kind === 'DHCPv6' && pkt.kind === 'IPv6') {
       if (s.dhcp6?.enabled) serveDhcp6(this, this.dhcp6Server, s.dhcp6, pkt, m, port);
-      else this.drop(`DHCPv6 ${m.op}: DHCPv6-Dienst ist auf diesem Server aus`);
+      else this.drop(t('sim.server.dhcp6Off', { op: m.op }));
       return;
     }
     if (s && udp.dstPort === 53 && m.kind === 'DNS' && !m.response) {
       if (!s.dns.enabled) {
-        this.drop('DNS-Anfrage: DNS-Dienst ist auf diesem Server aus');
+        this.drop(t('sim.server.dnsOff'));
         return;
       }
       const qtype = m.qtype ?? 'A';
@@ -69,23 +70,23 @@ export class ServerDevice extends HostDevice {
     const pools = serverPools(s).filter((p) => p.enabled);
     if (pools.length) {
       tables.push({
-        title: 'DHCP-Bereiche',
-        head: ['Bereich', 'Adressen', 'Gateway', 'DNS'],
-        rows: pools.map((p, i) => [p.name || `Bereich ${i + 1}`, `${p.start} (+${p.count})`, p.gateway || '–', p.dns || '–']),
+        title: t('sim.server.ranges'),
+        head: [t('sim.server.colRange'), t('sim.server.colAddrs'), 'Gateway', 'DNS'],
+        rows: pools.map((p, i) => [p.name || t('sim.common.rangeN', { n: i + 1 }), `${p.start} (+${p.count})`, p.gateway || '–', p.dns || '–']),
       });
       tables.push({
-        title: 'DHCP-Vergaben',
-        head: ['MAC-Adresse', 'IP-Adresse'],
+        title: t('sim.common.dhcpLeases'),
+        head: [t('sim.common.mac'), t('sim.common.ip')],
         rows: [...this.dhcpServer.leases],
       });
     }
     if (this.v6 && s?.dhcp6?.enabled) {
-      tables.push({ title: 'DHCPv6-Vergaben', head: ['Client (MAC)', 'IPv6-Adresse'], rows: [...this.dhcp6Server.leases] });
+      tables.push({ title: t('sim.common.dhcp6Leases'), head: [t('sim.common.clientMac'), t('sim.common.ip6')], rows: [...this.dhcp6Server.leases] });
     }
     if (s?.dns.enabled) {
       tables.push({
-        title: 'DNS-Einträge',
-        head: ['Name', 'Typ', 'Adresse'],
+        title: t('sim.server.dnsRecords'),
+        head: [t('sim.common.name'), t('sim.common.type'), t('sim.common.address')],
         rows: s.dns.records.map((r) => [r.name, r.ip.includes(':') ? 'AAAA' : 'A', r.ip]),
       });
     }

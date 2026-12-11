@@ -9,6 +9,7 @@ import { HostDevice } from './devices/host';
 import { ServerDevice } from './devices/server';
 import { RouterDevice } from './devices/router';
 import { InternetDevice } from './devices/internet';
+import { t } from '../i18n';
 
 export interface Endpoint {
   device: string;
@@ -183,7 +184,7 @@ export class Engine {
         this.pushLog({
           time: this.time,
           at: this.name(device),
-          info: `Broadcast-Sturm! Über ${Engine.MAX_IN_FLIGHT} Frames gleichzeitig unterwegs – Schleife ohne Spanning Tree? Weitere Frames werden verworfen.`,
+          info: t('l3.storm', { max: Engine.MAX_IN_FLIGHT }),
         });
       }
       return true;

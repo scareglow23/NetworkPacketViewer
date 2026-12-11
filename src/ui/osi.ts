@@ -9,19 +9,19 @@ import { L3Device } from '../sim/l3';
 import { SwitchDevice } from '../sim/devices/switch';
 import { RouterDevice } from '../sim/devices/router';
 import type { Topology } from '../model/topology';
+import { t, tDyn } from '../i18n';
 
-export const LAYER_NAMES: Record<number, string> = {
-  7: 'Anwendung',
-  6: 'Darstellung',
-  5: 'Sitzung',
-  4: 'Transport',
-  3: 'Vermittlung',
-  2: 'Sicherung',
-  1: 'Bitübertragung',
-};
+/** OSI-Modell: Schicht → Name (in der aktuellen Sprache) */
+export const LAYER_NAMES: Readonly<Record<number, string>> = new Proxy({} as Record<number, string>, {
+  get: (_, layer) => tDyn(`osi.layer.${String(layer)}`),
+});
+
+const TCPIP_KEYS: Record<number, string> = { 7: 'app', 6: 'app', 5: 'app', 4: 'transport', 3: 'internet', 2: 'link', 1: 'link' };
 
 /** TCP/IP-Modell: Schicht → Name */
-export const TCPIP_NAMES: Record<number, string> = { 7: 'Anwendung', 6: 'Anwendung', 5: 'Anwendung', 4: 'Transport', 3: 'Internet', 2: 'Netzzugang', 1: 'Netzzugang' };
+export const TCPIP_NAMES: Readonly<Record<number, string>> = new Proxy({} as Record<number, string>, {
+  get: (_, layer) => tDyn(`osi.tcpip.${TCPIP_KEYS[Number(layer)] ?? 'app'}`),
+});
 
 /** OSI-Schicht → Schicht im TCP/IP-Modell (4 Schichten) */
 const TCPIP_NUM: Record<number, number> = { 7: 4, 6: 4, 5: 4, 4: 3, 3: 2, 2: 1, 1: 1 };
@@ -31,13 +31,13 @@ export type LayerModel = 'osi' | 'tcpip';
 /** Beschriftung einer (OSI-)Schicht im gewählten Modell */
 export function layerLabel(layer: number, model: LayerModel): { num: number; name: string } {
   if (model === 'osi') return { num: layer, name: LAYER_NAMES[layer] };
-  return { num: TCPIP_NUM[layer] ?? layer, name: layer === 1 ? 'Netzzugang (Bits)' : TCPIP_NAMES[layer] };
+  return { num: TCPIP_NUM[layer] ?? layer, name: layer === 1 ? t('osi.tcpip.linkBits') : TCPIP_NAMES[layer] };
 }
 
 /** Schichtnummern in Erklärtexten ins TCP/IP-Modell übertragen ("Schicht 4–7" → "Schicht 3–4") */
 export function relabel(text: string, model: LayerModel): string {
   if (model === 'osi') return text;
-  return text.replace(/(Schicht(?:en)?\s)(\d)(?:\s?([–-])\s?(\d))?/g, (_m, pre: string, a: string, dash?: string, b?: string) => {
+  return text.replace(/((?:Schicht(?:en)?|[Ll]ayers?)\s)(\d)(?:\s?([–-])\s?(\d))?/g, (_m, pre: string, a: string, dash?: string, b?: string) => {
     const x = TCPIP_NUM[Number(a)] ?? Number(a);
     if (!b) return `${pre}${x}`;
     const y = TCPIP_NUM[Number(b)] ?? Number(b);
@@ -77,14 +77,14 @@ function appData(f: Frame): { label: string; detail: string } | null {
     const m = x.payload;
     if (m.kind === 'DHCP') return { label: 'DHCP', detail: m.op };
     if (m.kind === 'DHCPv6') return { label: 'DHCPv6', detail: m.op };
-    return { label: 'DNS', detail: `${m.response ? 'Antwort' : 'Anfrage'} ${m.qtype ?? 'A'} ${m.name}` };
+    return { label: 'DNS', detail: `${m.response ? t('osi.reply') : t('osi.query')} ${m.qtype ?? 'A'} ${m.name}` };
   }
   if (x.kind === 'TCP') {
-    if (x.http) return { label: 'HTTP', detail: x.http.method ? `GET ${x.http.path ?? '/'}` : `${x.http.status} + Seite` };
+    if (x.http) return { label: 'HTTP', detail: x.http.method ? `GET ${x.http.path ?? '/'}` : t('osi.page', { status: x.http.status ?? '' }) };
     return null; // reines TCP-Steuersegment (SYN, ACK …) ohne Nutzdaten
   }
   if ((x.kind === 'ICMP' || x.kind === 'ICMPv6') && (x.type === 'echo-request' || x.type === 'echo-reply')) {
-    return { label: 'ping-Daten', detail: '32 Byte Testdaten' };
+    return { label: t('osi.pingData'), detail: t('osi.testData') };
   }
   return null;
 }
@@ -93,18 +93,18 @@ function appData(f: Frame): { label: string; detail: string } | null {
 function passthrough(f: Frame, role: SenderRole): Segment | null {
   const p = f.payload;
   if (role === 'switch') {
-    if (p.kind === 'IPv4' || p.kind === 'IPv6') return { layer: 3, label: `${p.kind}-Paket`, detail: 'unverändert', kept: true };
-    if (p.kind === 'ARP') return { layer: 3, label: 'ARP-Nachricht', detail: 'unverändert', kept: true };
+    if (p.kind === 'IPv4' || p.kind === 'IPv6') return { layer: 3, label: t('osi.packetOf', { kind: p.kind }), detail: t('osi.unchanged'), kept: true };
+    if (p.kind === 'ARP') return { layer: 3, label: t('osi.arpMsg'), detail: t('osi.unchanged'), kept: true };
     return null;
   }
   if (p.kind !== 'IPv4' && p.kind !== 'IPv6') return null;
   const x = p.payload;
   if (x.kind === 'TCP' || x.kind === 'UDP') {
     const app = appData(f);
-    return { layer: 4, label: app ? `${x.kind} + ${app.label}` : `${x.kind}-Segment`, detail: 'unverändert (außer bei NAT)', kept: true };
+    return { layer: 4, label: app ? `${x.kind} + ${app.label}` : t('osi.segmentOf', { kind: x.kind }), detail: t('osi.unchangedNat'), kept: true };
   }
   const app = appData(f);
-  return { layer: 3, label: app ? `${x.kind} + Daten` : x.kind, detail: 'unverändert (außer bei NAT)', kept: true };
+  return { layer: 3, label: app ? t('osi.plusData', { kind: x.kind }) : x.kind, detail: t('osi.unchangedNat'), kept: true };
 }
 
 /**
@@ -116,9 +116,9 @@ export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[
     return [
       {
         layer: 1,
-        pdu: 'Bits',
+        pdu: t('osi.bits'),
         add: [],
-        note: 'Ein Hub arbeitet nur auf Schicht 1: Er verstärkt das Signal und gibt die Bits unverändert an alle anderen Ports weiter – ohne zu wissen, was darin steht.',
+        note: t('osi.hubNote'),
       },
     ];
   }
@@ -130,14 +130,14 @@ export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[
 
   // Schicht 7: Daten
   if (role === 'origin' && app) {
-    const isPing = app.label === 'ping-Daten';
+    const isPing = app.label === t('osi.pingData');
     steps.push({
       layer: 7,
-      pdu: 'Daten',
+      pdu: t('osi.data'),
       add: [{ layer: 7, label: app.label, detail: app.detail }],
       note: isPing
-        ? 'Das Programm ping erzeugt die Nutzdaten (32 Byte Testdaten). Darstellung (6) und Sitzung (5) spielen hier keine Rolle.'
-        : `Die Anwendung erzeugt die Nutzdaten (${app.label}). Darstellung (6) und Sitzung (5) sind bei TCP/IP in der Anwendung enthalten.`,
+        ? t('osi.pingNote')
+        : t('osi.appNote', { app: app.label }),
     });
   }
 
@@ -147,12 +147,9 @@ export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[
     if (x.kind === 'UDP' || x.kind === 'TCP') {
       steps.push({
         layer: 4,
-        pdu: 'Segment',
-        add: [{ layer: 4, label: `${x.kind}-Header`, detail: `Port ${x.srcPort} → ${x.dstPort}${x.kind === 'TCP' ? ` [${x.flags.join(',')}]` : ''}` }],
-        note:
-          x.kind === 'TCP'
-            ? 'Schicht 4 fügt Ports hinzu (welches Programm?) und bei TCP Sequenznummern und Flags für eine zuverlässige Verbindung.'
-            : 'Schicht 4 fügt Ports hinzu, damit der Empfänger weiß, welches Programm gemeint ist. UDP ist schnell, aber ohne Bestätigung.',
+        pdu: t('osi.segment'),
+        add: [{ layer: 4, label: t('osi.headerOf', { kind: x.kind }), detail: t('osi.portArrow', { src: x.srcPort, dst: x.dstPort }) + (x.kind === 'TCP' ? ` [${x.flags.join(',')}]` : '') }],
+        note: x.kind === 'TCP' ? t('osi.tcpNote') : t('osi.udpNote'),
       });
     }
   }
@@ -161,50 +158,50 @@ export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[
   if (p.kind === 'ARP' && role === 'origin') {
     steps.push({
       layer: 3,
-      pdu: 'ARP-Nachricht',
-      add: [{ layer: 3, label: `ARP ${p.op === 'request' ? 'Anfrage' : 'Antwort'}`, detail: `${p.senderIp} sucht ${p.targetIp}` }],
-      note: 'ARP verbindet Schicht 3 und 2: Es fragt, welche MAC-Adresse zu einer IP-Adresse gehört. Es gibt keinen IP-Header – die ARP-Nachricht kommt direkt in den Ethernet-Rahmen.',
+      pdu: t('osi.arpMsg'),
+      add: [{ layer: 3, label: t('osi.arpLabel', { op: p.op === 'request' ? t('osi.query') : t('osi.reply') }), detail: t('osi.arpSeeks', { sender: p.senderIp, target: p.targetIp }) }],
+      note: t('osi.arpNote'),
     });
   } else if (ip && role !== 'switch') {
     const x = ip.payload;
-    const add: Segment[] = [{ layer: 3, label: `${ip.kind}-Header`, detail: `${ip.src} → ${ip.dst}, ${ip.kind === 'IPv4' ? `TTL ${ip.ttl}` : `Hop Limit ${ip.hopLimit}`}` }];
+    const add: Segment[] = [{ layer: 3, label: t('osi.headerOf', { kind: ip.kind }), detail: `${ip.src} → ${ip.dst}, ${ip.kind === 'IPv4' ? `TTL ${ip.ttl}` : `Hop Limit ${ip.hopLimit}`}` }];
     let note =
       role === 'router'
-        ? `Der Router hat das Paket bis Schicht 3 ausgepackt, das Ziel in der Routingtabelle nachgeschlagen und ${ip.kind === 'IPv4' ? 'die TTL' : 'das Hop Limit'} um 1 verringert. Der Inhalt wird übernommen; die IP-Adressen bleiben (ohne NAT) gleich.`
-        : 'Schicht 3 fügt Quell- und Ziel-IP-Adresse hinzu – sie gelten von Ende zu Ende über alle Router hinweg.';
+        ? t('osi.routerL3Note', { field: ip.kind === 'IPv4' ? t('osi.theTtl') : t('osi.theHopLimit') })
+        : t('osi.l3Note');
     if (role === 'origin' && (x.kind === 'ICMP' || x.kind === 'ICMPv6')) {
       const ndp = x.kind === 'ICMPv6' && isNdp(x);
-      add.push({ layer: 3, label: ndp ? 'NDP' : `${x.kind}-Header`, detail: summarize({ ...f, vlan: undefined }).split(':')[0] });
+      add.push({ layer: 3, label: ndp ? 'NDP' : t('osi.headerOf', { kind: x.kind }), detail: summarize({ ...f, vlan: undefined }).split(':')[0] });
       note = ndp
-        ? 'NDP (Neighbor Discovery, Teil von ICMPv6) ersetzt bei IPv6 ARP. Die Nachricht kommt mit dem IPv6-Header direkt ins Paket – ohne Schicht 4.'
-        : `${x.kind} gehört zur Vermittlungsschicht: Die ${x.kind}-Nachricht kommt zusammen mit dem IP-Header (Quell- und Ziel-IP) direkt ins Paket – ohne TCP/UDP und ohne Ports.`;
+        ? t('osi.ndpNote')
+        : t('osi.icmpNote', { kind: x.kind });
     }
     if (inner) add.push(inner);
-    steps.push({ layer: 3, pdu: 'Paket', add, note });
+    steps.push({ layer: 3, pdu: t('osi.packet'), add, note });
   }
 
   // Schicht 2: Frame
   const tag = f.vlan !== undefined ? `, 802.1Q VLAN ${f.vlan}` : '';
-  const l2: Segment[] = [{ layer: 2, label: p.kind === 'BPDU' ? '802.3-Header' : 'Ethernet-Header', detail: `${f.src} → ${f.dst}${tag}` }];
-  if (p.kind === 'BPDU') l2.push({ layer: 2, label: 'STP-BPDU', detail: `Root ${shortBridge(p.root)}, Kosten ${p.cost}` });
+  const l2: Segment[] = [{ layer: 2, label: p.kind === 'BPDU' ? t('osi.dot3Header') : t('osi.ethHeader'), detail: `${f.src} → ${f.dst}${tag}` }];
+  if (p.kind === 'BPDU') l2.push({ layer: 2, label: 'STP-BPDU', detail: t('osi.bpduDetail', { root: shortBridge(p.root), cost: p.cost }) });
   if (role === 'switch' && inner) l2.push(inner);
-  l2.push({ layer: 2, label: 'FCS', detail: 'Prüfsumme', trailer: true });
+  l2.push({ layer: 2, label: 'FCS', detail: t('osi.checksum'), trailer: true });
   steps.push({
     layer: 2,
-    pdu: 'Frame',
+    pdu: t('osi.frame'),
     add: l2,
     note:
       role === 'switch'
-        ? 'Ein Switch packt nur bis Schicht 2 aus: Er liest die Ziel-MAC und gibt den Frame unverändert weiter (höchstens das VLAN-Tag ändert sich).'
+        ? t('osi.switchL2Note')
         : role === 'router'
-          ? 'Der Router baut einen NEUEN Ethernet-Rahmen: Quell-MAC = sein Ausgangsport, Ziel-MAC = nächster Hop. MAC-Adressen gelten nur für eine Teilstrecke.'
+          ? t('osi.routerL2Note')
           : p.kind === 'BPDU'
-            ? 'Spanning Tree ist ein reines Schicht-2-Protokoll der Switches: Die BPDU kommt direkt in den Rahmen – ohne IP-Adressen.'
-            : 'Schicht 2 fügt die MAC-Adressen für die nächste Teilstrecke hinzu und hängt eine Prüfsumme (FCS) an.',
+            ? t('osi.bpduL2Note')
+            : t('osi.l2Note'),
   });
 
   // Schicht 1: Bits
-  steps.push({ layer: 1, pdu: 'Bits', add: [], note: 'Schicht 1 überträgt den Frame als Folge von Bits (mit Präambel zur Synchronisation) über das Kabel.' });
+  steps.push({ layer: 1, pdu: t('osi.bits'), add: [], note: t('osi.l1Note') });
   return steps;
 }
 
@@ -234,29 +231,25 @@ export interface InStep {
 export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint): InStep[] {
   const cfg = topo.devices.find((d) => d.id === to.device);
   const dev = engine.device(to.device);
-  if (!cfg) return [{ layer: 1, text: 'Das Gerät existiert nicht mehr.' }];
+  if (!cfg) return [{ layer: 1, text: t('osi.in.gone') }];
   const port = cfg.ports[to.port];
-  const steps: InStep[] = [{ layer: 1, text: `Das Signal kommt an Port ${port?.name ?? '?'} an und wird wieder zu einem Frame.`, verdict: 'up' }];
+  const steps: InStep[] = [{ layer: 1, text: t('osi.in.signal', { port: port?.name ?? '?' }), verdict: 'up' }];
   const s = (layer: number, text: string, verdict?: Verdict) => steps.push({ layer, text, verdict });
 
   if (f.payload.kind === 'BPDU') {
     if (cfg.type !== 'switch') {
-      s(2, 'STP-BPDUs sind nur für Switches bestimmt → wird ignoriert.', 'drop');
+      s(2, t('osi.in.bpduNotSwitch'), 'drop');
       return steps;
     }
     const b = f.payload;
-    s(2, `STP: Der Switch vergleicht die BPDU (Root ${shortBridge(b.root)}, Kosten ${b.cost}) mit seinem bisher besten Wissen.`);
-    s(
-      2,
-      'STP: Ist die Root-ID kleiner, wird sie übernommen. Der Port mit dem günstigsten Weg zur Root wird Root-Port; ' +
-        'in jedem Segment wird der Port mit der besten BPDU Designated-Port, alle anderen Switch-Ports werden blockiert.',
-    );
-    s(2, 'BPDUs werden nicht weitergeleitet – jeder Switch erzeugt eigene BPDUs mit seinen Werten.', 'deliver');
+    s(2, t('osi.in.bpduCompare', { root: shortBridge(b.root), cost: b.cost }));
+    s(2, t('osi.in.bpduRoles'));
+    s(2, t('osi.in.bpduOwn'), 'deliver');
     return steps;
   }
 
   if (cfg.type === 'hub') {
-    s(1, 'Hub: Das Signal wird nur verstärkt und an ALLE anderen Ports weitergegeben. Ein Hub liest keine MAC-Adressen – Schicht 2 bis 7 bleiben eingepackt.', 'forward');
+    s(1, t('osi.in.hub'), 'forward');
     return steps;
   }
   if (cfg.type === 'switch') {
@@ -266,25 +259,25 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
       s(
         2,
         sw.isTrunk(to.port)
-          ? `VLAN: ${port.name} ist ein Trunk → der Frame gehört zu VLAN ${v}${f.vlan === undefined ? ' (ungetaggt = Native VLAN)' : ' (802.1Q-Tag)'}.`
-          : `VLAN: ${port.name} ist Access-Port in VLAN ${v} → der Frame gehört zu VLAN ${v}. Er wird nur an Ports dieses VLANs (und passende Trunks) weitergegeben.`,
+          ? t('osi.in.vlanTrunk', { port: port.name, vlan: v, how: f.vlan === undefined ? t('osi.in.untaggedNative') : t('osi.in.tagged') })
+          : t('osi.in.vlanAccess', { port: port.name, vlan: v }),
       );
     }
-    s(2, `Die Quell-MAC ${f.src} wird mit Port ${port?.name} in die MAC-Adresstabelle eingetragen.`);
-    if (f.dst === BROADCAST_MAC) s(2, 'Die Ziel-MAC ist ein Broadcast → der Frame wird an alle anderen Ports geflutet.', 'forward');
-    else s(2, `Die Ziel-MAC ${f.dst} wird in der MAC-Tabelle gesucht → gezielt weiterleiten, falls bekannt, sonst an alle anderen Ports fluten.`, 'forward');
-    s(2, 'Ein Switch schaut nicht in die höheren Schichten – Schicht 3 bis 7 bleiben eingepackt.', 'forward');
+    s(2, t('osi.in.learn', { mac: f.src, port: port?.name ?? '?' }));
+    if (f.dst === BROADCAST_MAC) s(2, t('osi.in.flood'), 'forward');
+    else s(2, t('osi.in.lookup', { mac: f.dst }), 'forward');
+    s(2, t('osi.in.switchSealed'), 'forward');
     return steps;
   }
   if (!port) return steps;
   const multicastMac = f.dst.toUpperCase().startsWith('33:33:');
   if (f.dst !== port.mac && f.dst !== BROADCAST_MAC && !multicastMac) {
-    s(2, `Die Ziel-MAC ${f.dst} ist nicht meine (${port.mac}) → der Frame wird verworfen.`, 'drop');
+    s(2, t('osi.in.notMyMac', { mac: f.dst, own: port.mac }), 'drop');
     return steps;
   }
   s(
     2,
-    `Die Ziel-MAC ${f.dst === BROADCAST_MAC ? 'ist ein Broadcast' : multicastMac ? 'ist eine IPv6-Multicast-MAC' : 'ist meine'} → Ethernet-Header und FCS werden entfernt, der Inhalt geht an ${f.payload.kind}.`,
+    t('osi.in.macOk', { what: f.dst === BROADCAST_MAC ? t('osi.in.isBroadcast') : multicastMac ? t('osi.in.isMcastMac') : t('osi.in.isMine'), kind: f.payload.kind }),
     'up',
   );
   const p = f.payload;
@@ -293,19 +286,19 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
       s(
         3,
         port.ip && p.targetIp === port.ip
-          ? `ARP-Probe: Jemand prüft, ob ${p.targetIp} frei ist – das ist meine Adresse → ich antworte, der Prüfende erkennt den Konflikt.`
-          : `ARP-Probe: Jemand prüft (z. B. nach DHCP), ob ${p.targetIp} frei ist – nicht meine Adresse → ignorieren.`,
+          ? t('osi.in.probeMine', { ip: p.targetIp })
+          : t('osi.in.probeOther', { ip: p.targetIp }),
         port.ip && p.targetIp === port.ip ? 'deliver' : 'drop',
       );
       return steps;
     }
     if (port.ip && p.targetIp === port.ip && p.senderIp !== p.targetIp) {
-      s(3, `ARP: Die Anfrage gilt meiner IP ${port.ip} → ${p.senderIp} = ${p.senderMac} wird in die ARP-Tabelle eingetragen.`, 'deliver');
-      if (p.op === 'request') s(3, `ARP: Eine Antwort mit meiner MAC ${port.mac} wird direkt an ${p.senderMac} gesendet.`, 'deliver');
+      s(3, t('osi.in.arpForMe', { ip: port.ip, sender: p.senderIp, mac: p.senderMac }), 'deliver');
+      if (p.op === 'request') s(3, t('osi.in.arpReply', { mac: port.mac, to: p.senderMac }), 'deliver');
     } else if (p.senderIp === p.targetIp) {
-      s(3, `ARP: Gratuitous ARP – ${p.senderIp} gibt seine Adresse bekannt. Ein vorhandener Eintrag wird aktualisiert.`, 'deliver');
+      s(3, t('osi.in.gratuitous', { ip: p.senderIp }), 'deliver');
     } else {
-      s(3, `ARP: Gesucht wird ${p.targetIp}, nicht meine Adresse → die Anfrage wird ignoriert.`, 'drop');
+      s(3, t('osi.in.arpOther', { ip: p.targetIp }), 'drop');
     }
     return steps;
   }
@@ -314,37 +307,37 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
     const mine = dev instanceof L3Device && dev.isLocalIp6(p.dst);
     if (!mine) {
       if (cfg.type === 'router' && !isMulticast6(p.dst)) {
-        s(3, `Die Ziel-IP ${p.dst} gehört nicht dem Router → IPv6-Routingtabelle, Hop Limit um 1 verringern, in einen neuen Frame packen und weiterleiten.`, 'forward');
+        s(3, t('osi.in.v6Forward', { dst: p.dst }), 'forward');
       } else {
-        s(3, `Die Ziel-IP ${p.dst} ist nicht meine (bzw. Multicast-Gruppe nicht abonniert) → verwerfen.`, 'drop');
+        s(3, t('osi.in.v6NotMine', { dst: p.dst }), 'drop');
       }
       return steps;
     }
-    s(3, `Die Ziel-IP ${p.dst} ${isMulticast6(p.dst) ? 'ist eine Multicast-Gruppe, in der ich bin' : 'gehört mir'} → IPv6-Header entfernen, weiter an ${m.kind}.`, 'up');
+    s(3, t('osi.in.v6Mine', { dst: p.dst, what: isMulticast6(p.dst) ? t('osi.in.mcastMember') : t('osi.in.belongsToMe'), kind: m.kind }), 'up');
     if (m.kind !== 'ICMPv6') {
-      s(4, `${m.kind}: Zielport ${m.dstPort} → ${m.kind}-Header entfernen, Daten an das zuständige Programm bzw. den Dienst.`, 'up');
+      s(4, t('osi.in.l4', { kind: m.kind, port: m.dstPort }), 'up');
       s(7, summarize(f), 'deliver');
       return steps;
     }
     switch (m.type) {
       case 'ns':
-        s(3, `NDP: Gesucht wird ${m.target}. Ist das meine Adresse, antworte ich mit einem Neighbor Advertisement (meine MAC) – das ersetzt ARP.`, 'deliver');
+        s(3, t('osi.in.ns', { target: m.target }), 'deliver');
         break;
       case 'na':
-        s(3, `NDP: ${m.target} = ${m.mac} wird in den Neighbor Cache eingetragen; wartende Pakete können jetzt raus.`, 'deliver');
+        s(3, t('osi.in.na', { target: m.target, mac: m.mac }), 'deliver');
         break;
       case 'rs':
-        if (cfg.type === 'router') s(3, 'NDP: Ein Gerät sucht einen Router → ich antworte mit einem Router Advertisement (Präfix für SLAAC).', 'deliver');
-        else s(3, 'NDP: Router Solicitation – nur Router antworten darauf.', 'drop');
+        if (cfg.type === 'router') s(3, t('osi.in.rsRouter'), 'deliver');
+        else s(3, t('osi.in.rsOther'), 'drop');
         break;
       case 'ra':
-        s(3, `NDP: Router Advertisement mit Präfix ${m.prefix}/${m.prefixLen} → bei SLAAC bildet das Gerät daraus seine Adresse (Präfix + EUI-64 aus der MAC); der Router wird Standard-Gateway.`, 'deliver');
+        s(3, t('osi.in.ra', { prefix: `${m.prefix}/${m.prefixLen}` }), 'deliver');
         break;
       case 'echo-request':
-        s(3, 'ICMPv6: Echo-Anfrage → eine Echo-Antwort wird an den Absender gesendet.', 'deliver');
+        s(3, t('osi.in.echo6'), 'deliver');
         break;
       default:
-        s(3, `ICMPv6: ${summarize(f)} → das Ergebnis wird an ping/tracert gemeldet.`, 'deliver');
+        s(3, t('osi.in.icmp6Result', { summary: summarize(f) }), 'deliver');
     }
     return steps;
   }
@@ -354,34 +347,34 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
     // Regeln mit Port oder TCP/UDP schauen bis in Schicht 4
     const fwLayer = rule && (rule.port.trim() || rule.proto === 'tcp' || rule.proto === 'udp') ? 4 : 3;
     if (fw && !fw.allow) {
-      s(fwLayer, `Firewall: ${fw.reason} → das Paket wird verworfen.`, 'drop');
+      s(fwLayer, t('osi.in.fwDrop', { reason: fw.reason }), 'drop');
       return steps;
     }
-    if (fw) s(3, `Firewall: ${fw.reason} → durchgelassen.`);
+    if (fw) s(3, t('osi.in.fwPass', { reason: fw.reason }));
   }
   const local = p.dst === BROADCAST_IP || (dev instanceof L3Device && dev.isLocalIp(p.dst));
   if (!local) {
     if (cfg.type === 'router') {
-      s(3, `Die Ziel-IP ${p.dst} gehört nicht dem Router → in der Routingtabelle nachsehen, TTL um 1 verringern, in einen neuen Frame packen und weiterleiten.`, 'forward');
-      if (cfg.nat && to.port !== 2) s(3, 'NAT: Geht das Paket über den WAN-Port hinaus, wird die private Quelladresse durch die WAN-Adresse ersetzt.', 'forward');
+      s(3, t('osi.in.v4Forward', { dst: p.dst }), 'forward');
+      if (cfg.nat && to.port !== 2) s(3, t('osi.in.natOut'), 'forward');
     } else if (cfg.type === 'internet') {
-      s(3, `Für die Ziel-IP ${p.dst} gibt es im Internet keinen Server → das Paket wird verworfen.`, 'drop');
+      s(3, t('osi.in.internetDrop', { dst: p.dst }), 'drop');
     } else {
-      s(3, `Die Ziel-IP ${p.dst} ist nicht meine → das Paket wird verworfen (Endgeräte leiten nicht weiter).`, 'drop');
+      s(3, t('osi.in.hostDrop', { dst: p.dst }), 'drop');
     }
     return steps;
   }
   if (cfg.type === 'router' && cfg.nat && to.port === 2 && p.dst === port.ip && p.payload.kind !== 'ICMP') {
-    s(3, 'NAT: Die Antwort an die WAN-Adresse wird über die NAT-Tabelle der inneren Adresse zugeordnet und weitergeleitet.', 'forward');
+    s(3, t('osi.in.natBack'), 'forward');
     return steps;
   }
-  s(3, `Die Ziel-IP ${p.dst} ${p.dst === BROADCAST_IP ? 'ist ein Broadcast' : 'gehört mir'} → IP-Header entfernen, weiter an ${p.payload.kind}.`, 'up');
+  s(3, t('osi.in.v4Mine', { dst: p.dst, what: p.dst === BROADCAST_IP ? t('osi.in.isBroadcast') : t('osi.in.belongsToMe'), kind: p.payload.kind }), 'up');
   const x = p.payload;
   if (x.kind === 'ICMP') {
-    if (x.type === 'echo-request') s(3, 'ICMP: Echo-Anfrage → eine Echo-Antwort wird an den Absender gesendet.', 'deliver');
-    else s(3, `ICMP: ${summarize(f)} → das Ergebnis wird an ping/tracert gemeldet.`, 'deliver');
+    if (x.type === 'echo-request') s(3, t('osi.in.echo'), 'deliver');
+    else s(3, t('osi.in.icmpResult', { summary: summarize(f) }), 'deliver');
   } else {
-    s(4, `${x.kind}: Zielport ${x.dstPort} → ${x.kind}-Header entfernen, Daten an das zuständige Programm bzw. den Dienst.`, 'up');
+    s(4, t('osi.in.l4', { kind: x.kind, port: x.dstPort }), 'up');
     s(7, summarize(f), 'deliver');
   }
   return steps;
@@ -487,6 +480,9 @@ export function previousHop(log: readonly LogEntry[], frame: Frame, link: { from
 
 export interface FieldChange {
   layer: number;
+  /** Sprachunabhängiger Schlüssel des Felds */
+  key: FieldKey;
+  /** Anzeigename des Felds */
   field: string;
   before: string;
   after: string;
@@ -494,24 +490,26 @@ export interface FieldChange {
   why?: string;
 }
 
-function fieldsOf(f: Frame): { layer: number; field: string; value: string }[] {
-  const out = [
-    { layer: 2, field: 'Quell-MAC', value: f.src },
-    { layer: 2, field: 'Ziel-MAC', value: f.dst },
-    { layer: 2, field: 'VLAN-Tag', value: f.vlan !== undefined ? `VLAN ${f.vlan}` : '(keins)' },
+type FieldKey = 'srcMac' | 'dstMac' | 'vlanTag' | 'srcIp' | 'dstIp' | 'ttl' | 'hopLimit' | 'srcPort' | 'dstPort' | 'icmpId';
+
+function fieldsOf(f: Frame): { layer: number; key: FieldKey; value: string }[] {
+  const out: { layer: number; key: FieldKey; value: string }[] = [
+    { layer: 2, key: 'srcMac', value: f.src },
+    { layer: 2, key: 'dstMac', value: f.dst },
+    { layer: 2, key: 'vlanTag', value: f.vlan !== undefined ? `VLAN ${f.vlan}` : t('osi.field.none') },
   ];
   const p = f.payload;
   if (p.kind === 'IPv4' || p.kind === 'IPv6') {
     out.push(
-      { layer: 3, field: 'Quell-IP', value: p.src },
-      { layer: 3, field: 'Ziel-IP', value: p.dst },
-      { layer: 3, field: p.kind === 'IPv4' ? 'TTL' : 'Hop Limit', value: String(p.kind === 'IPv4' ? p.ttl : p.hopLimit) },
+      { layer: 3, key: 'srcIp', value: p.src },
+      { layer: 3, key: 'dstIp', value: p.dst },
+      { layer: 3, key: p.kind === 'IPv4' ? 'ttl' : 'hopLimit', value: String(p.kind === 'IPv4' ? p.ttl : p.hopLimit) },
     );
     const x = p.payload;
     if (x.kind === 'TCP' || x.kind === 'UDP') {
-      out.push({ layer: 4, field: 'Quellport', value: String(x.srcPort) }, { layer: 4, field: 'Zielport', value: String(x.dstPort) });
+      out.push({ layer: 4, key: 'srcPort', value: String(x.srcPort) }, { layer: 4, key: 'dstPort', value: String(x.dstPort) });
     } else if (x.kind === 'ICMP') {
-      out.push({ layer: 3, field: 'ICMP-ID', value: String(x.id) });
+      out.push({ layer: 3, key: 'icmpId', value: String(x.id) });
     }
   }
   return out;
@@ -523,42 +521,42 @@ export function hopChanges(before: Frame, after: Frame, senderType: string): Fie
   const b = fieldsOf(after);
   const isRouter = senderType === 'router' || senderType === 'internet';
   return b.map((f) => {
-    const old = a.find((x) => x.field === f.field)?.value ?? '–';
+    const old = a.find((x) => x.key === f.key)?.value ?? '–';
     const changed = old !== f.value;
     let why: string | undefined;
     if (changed) {
-      switch (f.field) {
-        case 'Quell-MAC':
-          why = isRouter ? 'Neuer Rahmen: Quell-MAC ist jetzt der Ausgangsport des Routers.' : undefined;
+      switch (f.key) {
+        case 'srcMac':
+          why = isRouter ? t('osi.why.srcMac') : undefined;
           break;
-        case 'Ziel-MAC':
-          why = isRouter ? 'Neuer Rahmen: Ziel-MAC ist der nächste Hop (per ARP bzw. NDP ermittelt).' : undefined;
+        case 'dstMac':
+          why = isRouter ? t('osi.why.dstMac') : undefined;
           break;
-        case 'VLAN-Tag':
-          why = after.vlan !== undefined ? 'Trunk-Port: Der Switch fügt das 802.1Q-Tag ein, damit der Nachbar das VLAN kennt.' : 'Access-Port bzw. Router-Subinterface: Das VLAN-Tag wird entfernt.';
+        case 'vlanTag':
+          why = after.vlan !== undefined ? t('osi.why.vlanAdd') : t('osi.why.vlanRemove');
           break;
-        case 'TTL':
-        case 'Hop Limit':
-          why = 'Jeder Router verringert den Wert um 1 – bei 0 wird das Paket verworfen (keine Endlosschleifen).';
+        case 'ttl':
+        case 'hopLimit':
+          why = t('osi.why.ttl');
           break;
-        case 'Quell-IP':
-          why = 'NAT: Die private Quelladresse wird durch die öffentliche WAN-Adresse ersetzt.';
+        case 'srcIp':
+          why = t('osi.why.srcIp');
           break;
-        case 'Ziel-IP':
-          why = 'NAT (Rückweg): Die öffentliche Adresse wird wieder in die private Adresse übersetzt.';
+        case 'dstIp':
+          why = t('osi.why.dstIp');
           break;
-        case 'Quellport':
-        case 'Zielport':
-        case 'ICMP-ID':
-          why = 'PAT: Port bzw. ID werden umgeschrieben, damit mehrere Geräte eine öffentliche Adresse teilen können.';
+        case 'srcPort':
+        case 'dstPort':
+        case 'icmpId':
+          why = t('osi.why.pat');
           break;
       }
       // DHCP-Relay: Broadcast wird zu Unicast an den Server (bzw. zurück)
       const p = after.payload;
-      if ((f.field === 'Quell-IP' || f.field === 'Ziel-IP') && (p.kind === 'IPv4' && p.payload.kind === 'UDP' && p.payload.payload.kind === 'DHCP')) {
-        why = 'DHCP-Relay: Der Router schickt die DHCP-Nachricht als Unicast zum Server bzw. als Broadcast zurück ins Client-Netz.';
+      if ((f.key === 'srcIp' || f.key === 'dstIp') && (p.kind === 'IPv4' && p.payload.kind === 'UDP' && p.payload.payload.kind === 'DHCP')) {
+        why = t('osi.why.relay');
       }
     }
-    return { layer: f.layer, field: f.field, before: old, after: f.value, changed, why };
+    return { layer: f.layer, key: f.key, field: tDyn(`osi.field.${f.key}`), before: old, after: f.value, changed, why };
   });
 }

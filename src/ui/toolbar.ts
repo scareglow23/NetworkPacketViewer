@@ -4,6 +4,7 @@ import { h } from './dom';
 import { deviceIcon, TOOL_ICONS } from './icons';
 import { DEVICE_LABELS, DEVICE_TYPES } from '../model/topology';
 import { EXAMPLE_TASKS } from '../task/examples';
+import { getLang, LANGUAGES, t, type Lang } from '../i18n';
 
 function iconButton(svg: string, label: string, active: boolean, title: string, onClick: () => void): HTMLButtonElement {
   const b = h('button', { class: 'tool-btn' + (active ? ' active' : ''), title, 'aria-pressed': active ? 'true' : 'false', onClick });
@@ -41,7 +42,7 @@ export class Toolbar {
     if (!overflows()) return;
     el.classList.add('compact');
     if (!overflows()) return;
-    const more = h('button', { class: 'tool-btn more-btn', title: 'Weitere Funktionen' }, '⋯') as HTMLButtonElement;
+    const more = h('button', { class: 'tool-btn more-btn', title: t('toolbar.more') }, '⋯') as HTMLButtonElement;
     more.addEventListener('click', () => this.openMenu(more, this.overflowEntries()));
     el.append(more);
     this.moreBtn = more;
@@ -79,41 +80,41 @@ export class Toolbar {
 
   render(): void {
     const app = this.app;
-    const t = app.tool;
-    const is = (kind: Tool['kind']) => t.kind === kind;
+    const tool = app.tool;
+    const is = (kind: Tool['kind']) => tool.kind === kind;
 
     const devices = DEVICE_TYPES.map((type) =>
-      iconButton(deviceIcon(type), DEVICE_LABELS[type], t.kind === 'place' && t.type === type, `${DEVICE_LABELS[type]} platzieren`, () =>
+      iconButton(deviceIcon(type), DEVICE_LABELS[type], tool.kind === 'place' && tool.type === type, t('toolbar.place', { device: DEVICE_LABELS[type] }), () =>
         app.setTool({ kind: 'place', type }),
       ),
     );
     const tools = [
-      iconButton(TOOL_ICONS.select, 'Auswahl', is('select'), 'Auswählen, verschieben, konfigurieren (Esc)', () => app.setTool({ kind: 'select' })),
-      iconButton(TOOL_ICONS.cable, 'Verbindung', is('cable'), 'Zwei Geräte verbinden', () => app.setTool({ kind: 'cable' })),
-      iconButton(TOOL_ICONS.pdu, 'Paket', is('pdu'), 'Einfaches Paket: einzelnen Ping von Quelle zu Ziel senden', () => app.setTool({ kind: 'pdu' })),
+      iconButton(TOOL_ICONS.select, t('toolbar.select'), is('select'), t('toolbar.selectTitle'), () => app.setTool({ kind: 'select' })),
+      iconButton(TOOL_ICONS.cable, t('toolbar.cable'), is('cable'), t('toolbar.cableTitle'), () => app.setTool({ kind: 'cable' })),
+      iconButton(TOOL_ICONS.pdu, t('toolbar.pdu'), is('pdu'), t('toolbar.pduTitle'), () => app.setTool({ kind: 'pdu' })),
     ];
-    const undo = iconButton(TOOL_ICONS.undo, 'Zurück', false, 'Rückgängig (Strg+Z)', () => app.undo());
+    const undo = iconButton(TOOL_ICONS.undo, t('toolbar.undo'), false, t('toolbar.undoTitle'), () => app.undo());
     undo.disabled = !app.canUndo();
-    const redo = iconButton(TOOL_ICONS.redo, 'Vor', false, 'Wiederholen (Strg+Y)', () => app.redo());
+    const redo = iconButton(TOOL_ICONS.redo, t('toolbar.redo'), false, t('toolbar.redoTitle'), () => app.redo());
     redo.disabled = !app.canRedo();
     tools.push(undo, redo);
 
-    const settingsBtn: HTMLButtonElement = iconButton(TOOL_ICONS.settings, 'Einstellungen', false, 'Anzeige und Netz-Einstellungen (IP-Adressen, Port-Namen, IPv6)', () =>
+    const settingsBtn: HTMLButtonElement = iconButton(TOOL_ICONS.settings, t('toolbar.settings'), false, t('toolbar.settingsTitle'), () =>
       this.toggleSettingsMenu(settingsBtn),
     );
-    const taskLabel = app.taskMode === 'author' ? 'Editor' : 'Aufgabe';
-    const taskBtn = iconButton(TOOL_ICONS.task, taskLabel, !!app.task, 'Aufgaben: erstellen, Beispiele, bearbeiten, schließen', () =>
+    const taskLabel = app.taskMode === 'author' ? t('toolbar.editor') : t('toolbar.task');
+    const taskBtn = iconButton(TOOL_ICONS.task, taskLabel, !!app.task, t('toolbar.taskTitle'), () =>
       this.toggleTaskMenu(taskBtn),
     );
 
     const exampleBtnRef: { el: HTMLElement | null } = { el: null };
     const file = [
-      iconButton(TOOL_ICONS.new, 'Neu', false, 'Neues, leeres Netzwerk', () => app.newTopology()),
-      iconButton(TOOL_ICONS.open, 'Öffnen', false, 'Netzwerk aus .json-Datei laden', () => app.openFile()),
-      iconButton(TOOL_ICONS.save, 'Speichern', false, 'Netzwerk als .json-Datei speichern', () => app.saveFile()),
-      iconButton(TOOL_ICONS.example, 'Beispiel', false, 'Beispielnetz laden', () => this.toggleExampleMenu(exampleBtnRef.el!)),
+      iconButton(TOOL_ICONS.new, t('toolbar.new'), false, t('toolbar.newTitle'), () => app.newTopology()),
+      iconButton(TOOL_ICONS.open, t('toolbar.open'), false, t('toolbar.openTitle'), () => app.openFile()),
+      iconButton(TOOL_ICONS.save, t('toolbar.save'), false, t('toolbar.saveTitle'), () => app.saveFile()),
+      iconButton(TOOL_ICONS.example, t('toolbar.example'), false, t('toolbar.exampleTitle'), () => this.toggleExampleMenu(exampleBtnRef.el!)),
       settingsBtn,
-      iconButton(TOOL_ICONS.help, 'Hilfe', false, 'Kurzanleitung', () => app.showHelp()),
+      iconButton(TOOL_ICONS.help, t('toolbar.help'), false, t('toolbar.helpTitle'), () => app.showHelp()),
     ];
 
     exampleBtnRef.el = file[3];
@@ -186,37 +187,44 @@ export class Toolbar {
       return b;
     };
     this.openMenu(anchor, [
-      h('div', { class: 'menu-title' }, 'Anzeige'),
-      check('IP-Adressen anzeigen', app.view.showIps, 'IP-Adressen unter den Geräten', () => app.setView({ showIps: !app.view.showIps })),
-      check('Port-Namen anzeigen', app.view.showPorts, 'Port-Namen an den Verbindungen', () => app.setView({ showPorts: !app.view.showPorts })),
-      h('div', { class: 'menu-title' }, 'Netz'),
-      check('IPv6 verwenden', !!app.topo.ipv6, 'IPv6 in diesem Netz ein-/ausschalten (zusätzliche Felder und Protokolle)', () => app.setIpv6(!app.topo.ipv6)),
+      h('div', { class: 'menu-title' }, t('toolbar.menuView')),
+      check(t('toolbar.showIps'), app.view.showIps, t('toolbar.showIpsTitle'), () => app.setView({ showIps: !app.view.showIps })),
+      check(t('toolbar.showPorts'), app.view.showPorts, t('toolbar.showPortsTitle'), () => app.setView({ showPorts: !app.view.showPorts })),
+      h('div', { class: 'menu-title' }, t('toolbar.menuNet')),
+      check(t('toolbar.useIpv6'), !!app.topo.ipv6, t('toolbar.useIpv6Title'), () => app.setIpv6(!app.topo.ipv6)),
+      h('div', { class: 'menu-title' }, t('toolbar.menuLanguage')),
+      ...(Object.keys(LANGUAGES) as Lang[]).map((lang) =>
+        check(LANGUAGES[lang], getLang() === lang, t('toolbar.languageTitle'), () => {
+          if (lang !== getLang()) app.setLanguage(lang);
+        }),
+      ),
     ]);
   }
 
   private toggleExampleMenu(anchor: HTMLElement): void {
     const app = this.app;
     this.openMenu(anchor, [
-      h('div', { class: 'menu-title' }, 'Beispielnetze'),
-      this.item('Kleines Netz – Switch, 2 PCs, Notebook', () => app.loadExample('klein'), 'Gut zum Einstieg: ein Netz, feste IP-Adressen'),
-      this.item('Schulnetz – Router, Server, DHCP, DNS, Internet', () => app.loadExample('schule')),
-      this.item('Hub vs. Switch', () => app.loadExample('hub'), 'Gleicher Ping links am Hub und rechts am Switch: Der Hub gibt jeden Frame an alle weiter'),
-      this.item('Broadcast-Sturm', () => app.loadExample('sturm'), 'Vier Switches vermascht, Spanning Tree aus: Ein Ping von PC0 an PC1 löst den Sturm aus. Danach STP an den Switches einschalten und vergleichen'),
+      h('div', { class: 'menu-title' }, t('toolbar.examplesTitle')),
+      this.item(t('toolbar.exSmall'), () => app.loadExample('klein'), t('toolbar.exSmallTitle')),
+      this.item(t('toolbar.exSchool'), () => app.loadExample('schule')),
+      this.item(t('toolbar.exRouting'), () => app.loadExample('routing'), t('toolbar.exRoutingTitle')),
+      this.item(t('toolbar.exHub'), () => app.loadExample('hub'), t('toolbar.exHubTitle')),
+      this.item(t('toolbar.exStorm'), () => app.loadExample('sturm'), t('toolbar.exStormTitle')),
     ]);
   }
 
   private toggleTaskMenu(anchor: HTMLElement): void {
     const app = this.app;
     const item = (label: string, onClick: () => void, title = '') => this.item(label, onClick, title);
-    const entries: HTMLElement[] = [h('div', { class: 'menu-title' }, 'Beispielaufgaben')];
+    const entries: HTMLElement[] = [h('div', { class: 'menu-title' }, t('toolbar.exampleTasks'))];
     EXAMPLE_TASKS.forEach((ex, i) => entries.push(item(ex.task.title, () => app.loadExampleTask(i))));
-    entries.push(h('div', { class: 'menu-title' }, 'Aufgabe öffnen / Abgabe prüfen'));
-    entries.push(item('📂 Datei öffnen (.pva / .pvr) …', () => app.openFile()));
-    entries.push(h('div', { class: 'menu-title' }, 'Für Lehrkräfte'));
-    entries.push(item('✚ Neue Aufgabe aus aktuellem Netz', () => app.startAuthoring()));
-    if (app.task && app.taskMode === 'student') entries.push(item('✎ Aufgabe bearbeiten', () => app.editTask()));
-    if (app.task && app.taskMode === 'author') entries.push(item('👁 Als Schüler testen', () => app.testAsStudent()));
-    if (app.task) entries.push(item('✕ Aufgabe schließen', () => app.closeTask()));
+    entries.push(h('div', { class: 'menu-title' }, t('toolbar.openTaskTitle')));
+    entries.push(item(t('toolbar.openTaskFile'), () => app.openFile()));
+    entries.push(h('div', { class: 'menu-title' }, t('toolbar.forTeachers')));
+    entries.push(item(t('toolbar.newTask'), () => app.startAuthoring()));
+    if (app.task && app.taskMode === 'student') entries.push(item(t('toolbar.editTask'), () => app.editTask()));
+    if (app.task && app.taskMode === 'author') entries.push(item(t('toolbar.testAsStudent'), () => app.testAsStudent()));
+    if (app.task) entries.push(item(t('toolbar.closeTask'), () => app.closeTask()));
     this.openMenu(anchor, entries);
   }
 }

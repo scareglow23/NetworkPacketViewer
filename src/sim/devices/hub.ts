@@ -2,6 +2,7 @@
 // ohne MAC-Adressen zu lernen, ohne Spanning Tree. Alle Ports bilden eine Kollisionsdomäne.
 import { SimDevice, type StatusTable } from '../device';
 import type { Frame } from '../../net/packets';
+import { t } from '../../i18n';
 
 export class HubDevice extends SimDevice {
   /** Anzahl weitergegebener Frames (für den Status) */
@@ -24,13 +25,13 @@ export class HubDevice extends SimDevice {
     return [
       {
         title: 'Hub',
-        head: ['Eigenschaft', 'Wert'],
+        head: [t('sim.common.property'), t('sim.common.value')],
         rows: [
-          ['Arbeitsweise', 'Schicht 1: jedes Signal geht an alle anderen Ports'],
-          ['MAC-Tabelle', 'keine – ein Hub kennt keine Adressen'],
-          ['Kollisionsdomäne', 'alle Ports gemeinsam (Halbduplex)'],
-          ['Belegte Ports', used.join(', ') || '–'],
-          ['Weitergegebene Frames', String(this.repeated)],
+          [t('sim.hub.operation'), t('sim.hub.operationVal')],
+          [t('sim.hub.macTable'), t('sim.hub.macTableVal')],
+          [t('sim.hub.collision'), t('sim.hub.collisionVal')],
+          [t('sim.hub.usedPorts'), used.join(', ') || '–'],
+          [t('sim.hub.repeated'), String(this.repeated)],
         ],
       },
     ];

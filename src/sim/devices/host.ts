@@ -5,6 +5,7 @@ import type { ArpPacket, Dhcp6Message, DhcpMessage, HttpMessage, Icmp6Message, I
 import { DHCP6_GROUP } from '../services';
 import { BROADCAST_IP, BROADCAST_MAC, ZERO_MAC, isValidIp } from '../../net/addr';
 import { ALL_ROUTERS, eq6, isValidIp6, norm6, slaacAddress } from '../../net/ipv6';
+import { t } from '../../i18n';
 
 export type Print = (line: string) => void;
 
@@ -156,7 +157,7 @@ export class HostDevice extends L3Device {
     this.resolve(target, (ip) => {
       if (!ip) {
         print(`Ping-Anforderung konnte Host "${target}" nicht finden.`);
-        this.engine.result(this.cfg.id, `Ping: Name "${target}" nicht gefunden (DNS)`, 'fail', 'DNS');
+        this.engine.result(this.cfg.id, t('host.pingDnsFail', { target }), 'fail', 'DNS');
         done();
         return;
       }
@@ -182,19 +183,19 @@ export class HostDevice extends L3Device {
           if (r.kind === 'reply') {
             received++;
             print(`Antwort von ${r.from}: Bytes=32 Zeit=${r.time}ms TTL=${r.ttl}`);
-            res(`Ping an ${target} erfolgreich`, 'ok');
+            res(t('host.pingOk', { target }), 'ok');
           } else if (r.kind === 'unreachable') {
             print(`Antwort von ${r.from}: Zielnetz nicht erreichbar.`);
-            res(`Ping an ${target} fehlgeschlagen – ${r.from} meldet: Ziel nicht erreichbar`, 'fail');
+            res(t('host.pingUnreachable', { target, from: r.from }), 'fail');
           } else if (r.kind === 'ttl') {
             print(`Antwort von ${r.from}: TTL beim Transport abgelaufen.`);
-            res(`Ping an ${target}: TTL abgelaufen bei ${r.from}`, 'fail');
+            res(t('host.pingTtl', { target, from: r.from }), 'fail');
           } else if (r.kind === 'noroute') {
             print('Allgemeiner Fehler: Keine Route zum Ziel (Gateway prüfen).');
-            res(`Ping an ${target} fehlgeschlagen – keine Route (Gateway prüfen)`, 'fail');
+            res(t('host.pingNoRoute', { target }), 'fail');
           } else {
             print('Zeitüberschreitung der Anforderung.');
-            res(`Ping an ${target} fehlgeschlagen – Zeitüberschreitung`, 'fail');
+            res(t('host.pingTimeout', { target }), 'fail');
           }
           next();
         });
@@ -249,7 +250,7 @@ export class HostDevice extends L3Device {
       msg.type === 'echo-reply' ? `${msg.id}:${msg.seq}` : msg.original ? `${msg.original.id}:${msg.original.seq}` : '';
     const w = this.icmpWaiters.get(key);
     if (!w) {
-      this.drop('ICMP-Antwort ohne passende Anfrage');
+      this.drop(t('host.icmpNoRequest'));
       return;
     }
     w({ kind: msg.type === 'echo-reply' ? 'reply' : msg.type === 'time-exceeded' ? 'ttl' : 'unreachable', from: pkt.src, ttl: pkt.ttl });
@@ -259,7 +260,7 @@ export class HostDevice extends L3Device {
     const key = m.type === 'echo-reply' ? `${m.id}:${m.seq}` : m.original ? `${m.original.id}:${m.original.seq}` : '';
     const w = this.icmpWaiters.get(key);
     if (!w) {
-      this.drop('ICMPv6-Antwort ohne passende Anfrage');
+      this.drop(t('host.icmp6NoRequest'));
       return;
     }
     w({ kind: m.type === 'echo-reply' ? 'reply' : m.type === 'time-exceeded' ? 'ttl' : 'unreachable', from: pkt.src, ttl: pkt.hopLimit });
@@ -313,7 +314,7 @@ export class HostDevice extends L3Device {
     const timer = this.engine.setTimer(DHCP_TIMEOUT, () => {
       if (this.dhcp6?.xid !== xid) return;
       this.dhcp6 = null;
-      this.note('DHCPv6: Kein Server hat geantwortet');
+      this.note(t('host.dhcp6NoServer'));
     });
     const state = mode === 'stateful' ? 'solicit' : 'info';
     this.dhcp6 = { xid, mode, state, timer };
@@ -331,7 +332,7 @@ export class HostDevice extends L3Device {
     const d = this.dhcp6;
     const p = this.cfg.ports[0];
     if (!d || m.xid !== d.xid || m.clientMac !== p.mac) {
-      this.drop(`DHCPv6 ${m.op} ist für ein anderes Gerät`);
+      this.drop(t('host.dhcp6Other', { op: m.op }));
       return;
     }
     if (m.op === 'ADVERTISE' && d.state === 'solicit') {
@@ -350,7 +351,7 @@ export class HostDevice extends L3Device {
       this.engine.changed();
       return;
     }
-    this.drop(`DHCPv6 ${m.op} wird nicht erwartet – ignoriert`);
+    this.drop(t('host.dhcp6Unexpected', { op: m.op }));
   }
 
   // ---------- DNS ----------
@@ -481,7 +482,7 @@ export class HostDevice extends L3Device {
     this.cfg.dns = '';
     this.configUpdated();
     print(`Es wurde eine APIPA-Adresse automatisch konfiguriert: ${port.ip} / ${APIPA_MASK}`);
-    this.engine.result(this.cfg.id, `DHCP fehlgeschlagen – kein Server, APIPA-Adresse ${port.ip}`, 'fail', 'DHCP');
+    this.engine.result(this.cfg.id, t('host.dhcpApipa', { ip: port.ip }), 'fail', 'DHCP');
     print('Hinweis: Damit sind nur Geräte im selben Netz mit APIPA-Adresse erreichbar – kein Gateway, kein Internet.');
     this.engine.changed();
   }
@@ -541,7 +542,7 @@ export class HostDevice extends L3Device {
     const d = this.dhcp;
     const port = this.cfg.ports[0];
     if (!d || m.xid !== d.xid || m.clientMac !== port.mac) {
-      this.drop(`DHCP ${m.op} ist für ein anderes Gerät (${m.clientMac})`);
+      this.drop(t('host.dhcpOther', { op: m.op, mac: m.clientMac }));
       return;
     }
     if (m.op === 'OFFER' && d.state === 'discover') {
@@ -560,7 +561,7 @@ export class HostDevice extends L3Device {
         this.applyLease(d, m);
       });
     } else {
-      this.drop(`DHCP ${m.op} wird nicht mehr erwartet (z. B. zweites Angebot) – ignoriert`);
+      this.drop(t('host.dhcpUnexpected', { op: m.op }));
     }
   }
 
@@ -573,7 +574,7 @@ export class HostDevice extends L3Device {
     this.cfg.dns = m.dns ?? '';
     this.configUpdated();
     d.print(`Keine Antwort auf die ARP-Probe – Adresse ${port.ip} wird verwendet.`);
-    this.engine.result(this.cfg.id, `DHCP erfolgreich – Adresse ${port.ip} erhalten`, 'ok', 'DHCP');
+    this.engine.result(this.cfg.id, t('host.dhcpOk', { ip: port.ip }), 'ok', 'DHCP');
     d.print('');
     this.ipconfigLines().forEach(d.print);
     d.done();
@@ -585,17 +586,17 @@ export class HostDevice extends L3Device {
     if (m.kind === 'DHCP' && udp.dstPort === 68) {
       this.onDhcpReply(m);
     } else if (m.kind === 'DHCP') {
-      this.drop(`DHCP ${m.op}: hier läuft kein DHCP-Server`);
+      this.drop(t('host.dhcpNoServerHere', { op: m.op }));
     } else if (m.kind === 'DHCPv6' && udp.dstPort === 546) {
       this.onDhcp6Reply(m);
     } else if (m.kind === 'DHCPv6') {
-      this.drop(`DHCPv6 ${m.op}: hier läuft kein DHCPv6-Server`);
+      this.drop(t('host.dhcp6NoServerHere', { op: m.op }));
     } else if (m.kind === 'DNS' && m.response) {
       const w = this.dnsWaiters.get(m.id);
       if (w) w(m.answer ?? null);
-      else this.drop('DNS-Antwort ohne passende Anfrage');
+      else this.drop(t('host.dnsNoRequest'));
     } else {
-      this.drop('DNS-Anfrage: hier läuft kein DNS-Server');
+      this.drop(t('host.dnsNoServerHere'));
     }
   }
 
@@ -609,17 +610,17 @@ export class HostDevice extends L3Device {
     const host = lit ? lit[1] : slash < 0 ? u : u.slice(0, slash);
     const path = lit ? lit[2] ?? '/' : slash < 0 ? '/' : u.slice(slash);
     if (!host) {
-      done({ ok: false, error: 'Bitte eine Adresse eingeben.' });
+      done({ ok: false, error: t('host.browseEmpty') });
       return;
     }
     if (!this.hasIp() && !(this.v6 && (this.global6(0) || isValidIp6(host)))) {
-      done({ ok: false, error: 'Keine gültige IP-Adresse konfiguriert.' });
+      done({ ok: false, error: t('host.browseNoIp') });
       return;
     }
     this.resolve(host, (ip) => {
       if (!ip) {
-        this.engine.result(this.cfg.id, `Webseite ${host}: Name nicht gefunden (DNS)`, 'fail', 'DNS');
-        done({ ok: false, error: `Der Server "${host}" wurde nicht gefunden (DNS-Auflösung fehlgeschlagen).` });
+        this.engine.result(this.cfg.id, t('host.webDnsFail', { host }), 'fail', 'DNS');
+        done({ ok: false, error: t('host.browseNotFound', { host }) });
         return;
       }
       const lport = this.nextEphemeral();
@@ -630,17 +631,17 @@ export class HostDevice extends L3Device {
         this.engine.clearTimer(c.timer);
         this.engine.result(
           this.cfg.id,
-          r.ok ? `Webseite ${host} geladen (HTTP ${r.status ?? 200})` : `Webseite ${host} nicht geladen – ${r.error ?? `HTTP ${r.status}`}`,
+          r.ok ? t('host.webOk', { host, status: r.status ?? 200 }) : t('host.webFail', { host, error: r.error ?? `HTTP ${r.status}` }),
           r.ok ? 'ok' : 'fail',
           'HTTP',
         );
         done({ ...r, ip });
       };
       const timer = this.engine.setTimer(HTTP_TIMEOUT, () =>
-        finish({ ok: false, error: 'Zeitüberschreitung – der Server antwortet nicht.' }),
+        finish({ ok: false, error: t('host.browseTimeout') }),
       );
       this.tcpConns.set(lport, { remoteIp: ip, remotePort: 80, host, path, state: 'syn-sent', timer, finish });
-      if (!this.sendTcp(ip, lport, 80, ['SYN'], 0, 0)) finish({ ok: false, error: 'Keine Route zum Server (Gateway prüfen).' });
+      if (!this.sendTcp(ip, lport, 80, ['SYN'], 0, 0)) finish({ ok: false, error: t('host.browseNoRoute') });
     });
   }
 
@@ -653,7 +654,7 @@ export class HostDevice extends L3Device {
     const fromRemote = c && (pkt.kind === 'IPv6' ? eq6(pkt.src, c.remoteIp) : pkt.src === c.remoteIp);
     if (c && fromRemote && seg.srcPort === c.remotePort) {
       if (seg.flags.includes('RST')) {
-        c.finish({ ok: false, error: 'Verbindung abgelehnt – auf dem Ziel läuft kein Webserver.' });
+        c.finish({ ok: false, error: t('host.browseRefused') });
       } else if (c.state === 'syn-sent' && seg.flags.includes('SYN') && seg.flags.includes('ACK')) {
         c.state = 'established';
         this.sendTcp(c.remoteIp, seg.dstPort, c.remotePort, ['ACK'], 1, seg.seq + 1);
@@ -681,15 +682,15 @@ export class HostDevice extends L3Device {
     const p = this.cfg.ports[0];
     return [
       {
-        title: 'IP-Konfiguration',
-        head: ['Eigenschaft', 'Wert'],
+        title: t('host.stIpConfig'),
+        head: [t('host.stProperty'), t('host.stValue')],
         rows: [
-          ['Modus', this.cfg.dhcpClient ? (isApipa(p.ip) ? 'DHCP – kein Server erreichbar, APIPA-Adresse' : 'DHCP') : 'statisch'],
-          ['MAC-Adresse', p.mac],
-          ['IP-Adresse', p.ip || '–'],
-          ['Subnetzmaske', p.ip ? p.mask : '–'],
-          ['Standard-Gateway', this.cfg.gateway || '–'],
-          ['DNS-Server', this.cfg.dns || '–'],
+          [t('host.stMode'), this.cfg.dhcpClient ? (isApipa(p.ip) ? t('host.stDhcpApipa') : 'DHCP') : t('host.stStatic')],
+          [t('host.stMac'), p.mac],
+          [t('host.stIp'), p.ip || '–'],
+          [t('host.stMask'), p.ip ? p.mask : '–'],
+          [t('host.stGateway'), this.cfg.gateway || '–'],
+          [t('host.stDns'), this.cfg.dns || '–'],
         ],
       },
       ...super.status(),

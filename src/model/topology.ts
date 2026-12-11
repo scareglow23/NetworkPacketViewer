@@ -1,31 +1,18 @@
 // Datenmodell der Topologie (wird als JSON gespeichert).
 import { randomMac } from '../net/addr';
+import { t, tDyn } from '../i18n';
 
 export type DeviceType = 'pc' | 'laptop' | 'phone' | 'server' | 'switch' | 'hub' | 'router' | 'internet';
 
 export const DEVICE_TYPES: DeviceType[] = ['router', 'switch', 'hub', 'pc', 'laptop', 'phone', 'server', 'internet'];
 
-export const DEVICE_LABELS: Record<DeviceType, string> = {
-  pc: 'PC',
-  laptop: 'Notebook',
-  phone: 'Handy',
-  server: 'Server',
-  switch: 'Switch',
-  hub: 'Hub',
-  router: 'Router',
-  internet: 'Internet',
-};
+/** Anzeigenamen der Gerätetypen in der aktuellen Sprache */
+export const DEVICE_LABELS: Readonly<Record<DeviceType, string>> = new Proxy({} as Record<DeviceType, string>, {
+  get: (_, type) => tDyn(`devices.label.${String(type)}`),
+});
 
-const NAME_BASE: Record<DeviceType, string> = {
-  pc: 'PC',
-  laptop: 'Notebook',
-  phone: 'Handy',
-  server: 'Server',
-  switch: 'Switch',
-  hub: 'Hub',
-  router: 'Router',
-  internet: 'Internet',
-};
+/** Grundname für neue Geräte (PC0, PC1, …) in der aktuellen Sprache */
+const nameBase = (type: DeviceType): string => tDyn(`devices.nameBase.${type}`);
 
 export interface PortConfig {
   name: string;
@@ -198,13 +185,16 @@ export interface Topology {
   ipv6?: boolean;
 }
 
-export const DEFAULT_PAGE = `<!doctype html>
+/** Startseite eines neuen Webservers (in der aktuellen Sprache) */
+export function defaultPage(): string {
+  return `<!doctype html>
 <html>
 <body style="font-family: sans-serif">
-  <h1>Willkommen!</h1>
-  <p>Diese Seite wird vom simulierten Webserver ausgeliefert.</p>
+  <h1>${t('devices.defaultPageTitle')}</h1>
+  <p>${t('devices.defaultPageText')}</p>
 </body>
 </html>`;
+}
 
 export const DEFAULT_INTERNET_RECORDS: DnsRecord[] = [
   { name: 'www.example.com', ip: '93.184.216.34' },
@@ -265,7 +255,7 @@ export function cloneDevices(
     if (src.type === 'internet') continue;
     const d: DeviceConfig = structuredClone(src);
     d.id = uid(d.type);
-    d.name = uniqueName(scratch, NAME_BASE[d.type], false);
+    d.name = uniqueName(scratch, nameBase(d.type), false);
     d.x = Math.round(src.x + dx);
     d.y = Math.round(src.y + dy);
     // Subinterfaces teilen die MAC ihres physischen Ports
@@ -291,7 +281,7 @@ export function createDevice(type: DeviceType, x: number, y: number, topo: Topol
   const d: DeviceConfig = {
     id: uid(type),
     type,
-    name: uniqueName(topo, NAME_BASE[type], type === 'internet'),
+    name: uniqueName(topo, nameBase(type), type === 'internet'),
     x: Math.round(x),
     y: Math.round(y),
     ports: [],
@@ -313,7 +303,7 @@ export function createDevice(type: DeviceType, x: number, y: number, topo: Topol
       d.services = {
         dhcp: defaultPool(),
         dns: { enabled: false, records: [] },
-        http: { enabled: true, page: DEFAULT_PAGE },
+        http: { enabled: true, page: defaultPage() },
       };
       break;
     case 'switch':
@@ -381,13 +371,13 @@ export function isValidVlan(v: number): boolean {
 
 /** Kurzbeschreibung eines Switch-Ports: "VLAN 10" bzw. "Trunk" */
 export function switchPortLabel(p: PortConfig): string {
-  return p.mode === 'trunk' ? 'Trunk' : `VLAN ${p.vlan ?? 1}`;
+  return p.mode === 'trunk' ? t('devices.trunk') : t('devices.vlan', { id: p.vlan ?? 1 });
 }
 
 /** Verbindet zwei Ports. Gibt eine Fehlermeldung zurück oder null bei Erfolg. */
 export function connect(topo: Topology, a: LinkEnd, b: LinkEnd): string | null {
-  if (a.device === b.device) return 'Ein Gerät kann nicht mit sich selbst verbunden werden.';
-  if (linkAt(topo, a) || linkAt(topo, b)) return 'Der Port ist bereits belegt.';
+  if (a.device === b.device) return t('devices.errSelf');
+  if (linkAt(topo, a) || linkAt(topo, b)) return t('devices.errPortUsed');
   topo.links.push({ id: uid('link'), a: { ...a }, b: { ...b } });
   return null;
 }

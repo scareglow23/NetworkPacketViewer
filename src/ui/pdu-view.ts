@@ -8,6 +8,7 @@ import type { LogEntry } from '../sim/engine';
 import { encapsulation, hopChanges, inbound, isResponse, layerLabel, relabel, type LayerModel, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
 import { L3Device } from '../sim/l3';
 import { DEVICE_LABELS } from '../model/topology';
+import { t } from '../i18n';
 
 interface Cell {
   label: string;
@@ -56,12 +57,12 @@ function ethernetHeader(f: Frame): Header {
     width: 0,
     rows: [
       [
-        c('Präambel', '101010…1011', 64),
-        c('Ziel-MAC', f.dst, 48),
-        c('Quell-MAC', f.src, 48),
+        c(t('pdu.preamble'), '101010…1011', 64),
+        c(t('pdu.dstMac'), f.dst, 48),
+        c(t('pdu.srcMac'), f.src, 48),
         ...(f.vlan !== undefined ? [c('802.1Q-Tag', `0x8100 · VLAN ${f.vlan}`, 32)] : []),
-        c('Typ', f.payload.kind === 'ARP' ? '0x0806' : f.payload.kind === 'IPv6' ? '0x86DD' : '0x0800', 16),
-        c('Daten', 'variabel', 56),
+        c(t('pdu.type'), f.payload.kind === 'ARP' ? '0x0806' : f.payload.kind === 'IPv6' ? '0x86DD' : '0x0800', 16),
+        c(t('pdu.data'), t('pdu.variable'), 56),
         c('FCS', '0x00000000', 32),
       ],
     ],
@@ -76,12 +77,12 @@ function headers(f: Frame): Header[] {
       title: 'ARP',
       width: 32,
       rows: [
-        [c('Hardware-Typ', '0x0001', 16), c('Protokoll-Typ', '0x0800', 16)],
-        [c('HLEN', 6, 8), c('PLEN', 4, 8), c('Opcode', p.op === 'request' ? '0x0001 (Anfrage)' : '0x0002 (Antwort)', 16)],
-        [c('Quell-MAC', p.senderMac, 32)],
-        [c('Quell-IP', p.senderIp, 32)],
-        [c('Ziel-MAC', p.targetMac, 32)],
-        [c('Ziel-IP', p.targetIp, 32)],
+        [c(t('pdu.hwType'), '0x0001', 16), c(t('pdu.protoType'), '0x0800', 16)],
+        [c('HLEN', 6, 8), c('PLEN', 4, 8), c('Opcode', p.op === 'request' ? t('pdu.opReq') : t('pdu.opRep'), 16)],
+        [c(t('pdu.srcMac'), p.senderMac, 32)],
+        [c(t('pdu.srcIp'), p.senderIp, 32)],
+        [c(t('pdu.dstMac'), p.targetMac, 32)],
+        [c(t('pdu.dstIp'), p.targetIp, 32)],
       ],
     });
     return out;
@@ -91,17 +92,15 @@ function headers(f: Frame): Header[] {
       title: 'STP – Configuration BPDU (IEEE 802.1D)',
       width: 32,
       rows: [
-        [c('Protokoll-ID', '0x0000', 16), c('Version', 0, 8), c('BPDU-Typ', '0x00 (Config)', 8)],
-        [c('Flags', '0x00', 8), c('Root-ID (Priorität/MAC)', shortBridge(p.root), 24)],
-        [c('Root-Pfadkosten', p.cost, 32)],
-        [c('Bridge-ID (Absender)', shortBridge(p.bridge), 32)],
+        [c(t('pdu.protoId'), '0x0000', 16), c('Version', 0, 8), c(t('pdu.bpduType'), '0x00 (Config)', 8)],
+        [c('Flags', '0x00', 8), c(t('pdu.rootId'), shortBridge(p.root), 24)],
+        [c(t('pdu.rootCost'), p.cost, 32)],
+        [c(t('pdu.bridgeSender'), shortBridge(p.bridge), 32)],
         [c('Port-ID', `${p.portName} (#${p.port + 1})`, 16), c('Message Age', 0, 16)],
         [c('Max Age', '20 s', 16), c('Hello Time', '2 s', 16)],
         [c('Forward Delay', '15 s', 16), c('', '', 16)],
       ],
-      content:
-        'Mit BPDUs wählen die Switches eine Root-Bridge (kleinste Bridge-ID) und bestimmen pro Port die Rolle: ' +
-        'Root-Port (bester Weg zur Root), Designated-Port (bester Port im Segment) oder Alternate (blockiert, verhindert Schleifen).',
+      content: t('pdu.bpduContent'),
     });
     return out;
   }
@@ -115,8 +114,8 @@ function headers(f: Frame): Header[] {
       rows: [
         [c('Ver', 6, 4), c('Traffic Class', '0x00', 8), c('Flow Label', '0x00000', 20)],
         [c('Payload Length', l4Length(p, f), 16), c('Next Header', protoNum, 8), c('Hop Limit', p.hopLimit, 8)],
-        [c('Quelladresse (128 Bit)', p.src, 32)],
-        [c('Zieladresse (128 Bit)', p.dst, 32)],
+        [c(t('pdu.srcAddr128'), p.src, 32)],
+        [c(t('pdu.dstAddr128'), p.dst, 32)],
       ],
     });
   } else {
@@ -124,33 +123,33 @@ function headers(f: Frame): Header[] {
       title: 'IPv4',
       width: 32,
       rows: [
-        [c('Ver', 4, 4), c('IHL', 5, 4), c('DSCP', '0x00', 8), c('Gesamtlänge', 20 + l4Length(p, f), 16)],
-        [c('Identifikation', '0x0000', 16), c('Flags', '0b010', 3), c('Fragment-Offset', 0, 13)],
-        [c('TTL', p.ttl, 8), c('Protokoll', protoNum, 8), c('Prüfsumme', '0x0000', 16)],
-        [c('Quell-IP', p.src, 32)],
-        [c('Ziel-IP', p.dst, 32)],
-        [c('Optionen', '–', 24), c('Padding', 0, 8)],
+        [c('Ver', 4, 4), c('IHL', 5, 4), c('DSCP', '0x00', 8), c(t('pdu.totalLen'), 20 + l4Length(p, f), 16)],
+        [c(t('pdu.ident'), '0x0000', 16), c('Flags', '0b010', 3), c(t('pdu.fragOffset'), 0, 13)],
+        [c('TTL', p.ttl, 8), c(t('pdu.protocol'), protoNum, 8), c(t('pdu.checksum'), '0x0000', 16)],
+        [c(t('pdu.srcIp'), p.src, 32)],
+        [c(t('pdu.dstIp'), p.dst, 32)],
+        [c(t('pdu.options'), '–', 24), c('Padding', 0, 8)],
       ],
     });
   }
   if (l4.kind === 'ICMPv6') {
     const icmpType: Record<string, number> = { 'echo-request': 128, 'echo-reply': 129, rs: 133, ra: 134, ns: 135, na: 136, 'time-exceeded': 3, unreachable: 1 };
-    const rows: Cell[][] = [[c('Typ', `${icmpType[l4.type]} (${summarize({ ...f, vlan: undefined }).split(':')[0]})`, 8), c('Code', 0, 8), c('Prüfsumme', '0x0000', 16)]];
-    if (l4.id !== undefined) rows.push([c('Identifier', l4.id, 16), c('Sequenznummer', l4.seq ?? 0, 16)]);
+    const rows: Cell[][] = [[c(t('pdu.type'), `${icmpType[l4.type]} (${summarize({ ...f, vlan: undefined }).split(':')[0]})`, 8), c('Code', 0, 8), c(t('pdu.checksum'), '0x0000', 16)]];
+    if (l4.id !== undefined) rows.push([c('Identifier', l4.id, 16), c(t('pdu.seqNo'), l4.seq ?? 0, 16)]);
     if (l4.type === 'ra') rows.push([c('Hop Limit', 64, 8), c('Flags', `M=${l4.managed ? 1 : 0} O=${l4.other ? 1 : 0}`, 8), c('Router Lifetime', '1800 s', 16)]);
     if (l4.target) rows.push([c('Target Address', l4.target, 32)]);
-    if (l4.prefix) rows.push([c('Option: Prefix Information', `${l4.prefix}/${l4.prefixLen} (autonom → SLAAC)`, 32)]);
+    if (l4.prefix) rows.push([c('Option: Prefix Information', t('pdu.prefixInfo', { prefix: `${l4.prefix}/${l4.prefixLen}` }), 32)]);
     if (l4.mac) rows.push([c(l4.type === 'na' ? 'Option: Target Link-Layer Address' : 'Option: Source Link-Layer Address', l4.mac, 32)]);
     out.push({
       title: isNdp(l4) ? 'ICMPv6 – Neighbor Discovery (NDP)' : 'ICMPv6',
       width: 32,
       rows,
       content: l4.original
-        ? `Fehlermeldung zu einem Paket an ${l4.original.dst}`
+        ? t('pdu.errorFor', { dst: l4.original.dst })
         : l4.type === 'ra'
-          ? `M-Flag ${l4.managed ? 'gesetzt: Adresse per DHCPv6 holen' : 'nicht gesetzt: Adresse per SLAAC bilden'} · O-Flag ${l4.other ? 'gesetzt: DNS per DHCPv6 holen' : 'nicht gesetzt'}`
+          ? t('pdu.raContent', { m: l4.managed ? t('pdu.mSet') : t('pdu.mUnset'), o: l4.other ? t('pdu.oSet') : t('pdu.oUnset') })
           : l4.type.startsWith('echo')
-            ? '32 Byte Testdaten'
+            ? t('pdu.testData')
             : undefined,
     });
   } else if (l4.kind === 'ICMP') {
@@ -159,12 +158,12 @@ function headers(f: Frame): Header[] {
       title: 'ICMP',
       width: 32,
       rows: [
-        [c('Typ', `${type}`, 8), c('Code', 0, 8), c('Prüfsumme', '0x0000', 16)],
-        [c('Identifier', l4.id, 16), c('Sequenznummer', l4.seq, 16)],
+        [c(t('pdu.type'), `${type}`, 8), c('Code', 0, 8), c(t('pdu.checksum'), '0x0000', 16)],
+        [c('Identifier', l4.id, 16), c(t('pdu.seqNo'), l4.seq, 16)],
       ],
       content: l4.original
-        ? `Fehlermeldung zu einem Paket an ${l4.original.dst} (ID ${l4.original.id}, Sequenz ${l4.original.seq})`
-        : '32 Byte Testdaten: abcdefghijklmnopqrstuvwabcdefghi',
+        ? t('pdu.errorForIcmp', { dst: l4.original.dst, id: l4.original.id, seq: l4.original.seq })
+        : t('pdu.testDataIcmp'),
     });
   } else if (l4.kind === 'UDP') {
     out.push(udpHeader(l4, p, f));
@@ -175,23 +174,23 @@ function headers(f: Frame): Header[] {
         title: 'DHCP',
         width: 32,
         rows: [
-          [c('OP', server ? '2 (Antwort)' : '1 (Anfrage)', 8), c('HTYPE', 1, 8), c('HLEN', 6, 8), c('HOPS', m.hops ?? 0, 8)],
-          [c('Transaktions-ID (XID)', hex(m.xid, 8), 32)],
+          [c('OP', server ? t('pdu.opReply') : t('pdu.opRequest'), 8), c('HTYPE', 1, 8), c('HLEN', 6, 8), c('HOPS', m.hops ?? 0, 8)],
+          [c(t('pdu.xid'), hex(m.xid, 8), 32)],
           [c('SECS', 0, 16), c('FLAGS', '0x8000 (Broadcast)', 16)],
-          [c('CIADDR (Client-IP)', '0.0.0.0', 32)],
-          [c('YIADDR (Deine IP)', m.yourIp ?? '0.0.0.0', 32)],
-          [c('SIADDR (Server-IP)', m.serverIp ?? '0.0.0.0', 32)],
+          [c(t('pdu.ciaddr'), '0.0.0.0', 32)],
+          [c(t('pdu.yiaddr'), m.yourIp ?? '0.0.0.0', 32)],
+          [c(t('pdu.siaddr'), m.serverIp ?? '0.0.0.0', 32)],
           [c('GIADDR (Relay)', m.relayIp ?? '0.0.0.0', 32)],
-          [c('CHADDR (Client-MAC)', m.clientMac, 32)],
+          [c(t('pdu.chaddr'), m.clientMac, 32)],
         ],
         content: [
-          'Optionen:',
-          `  53 Nachrichtentyp: ${m.op}`,
-          m.serverIp ? `  54 DHCP-Server: ${m.serverIp}` : '',
-          m.mask ? `   1 Subnetzmaske: ${m.mask}` : '',
-          m.gateway ? `   3 Router (Gateway): ${m.gateway}` : '',
-          m.dns ? `   6 DNS-Server: ${m.dns}` : '',
-          server ? '  51 Lease-Dauer: 86400 s' : '',
+          t('pdu.optionsHead'),
+          t('pdu.optMsgType', { op: m.op }),
+          m.serverIp ? t('pdu.optServer', { ip: m.serverIp }) : '',
+          m.mask ? t('pdu.optMask', { mask: m.mask }) : '',
+          m.gateway ? t('pdu.optRouter', { gw: m.gateway }) : '',
+          m.dns ? t('pdu.optDns', { dns: m.dns }) : '',
+          server ? t('pdu.optLease') : '',
         ]
           .filter(Boolean)
           .join('\n'),
@@ -203,29 +202,29 @@ function headers(f: Frame): Header[] {
         width: 32,
         rows: [[c('Msg-Type', `${types[m.op]} (${m.op})`, 8), c('Transaction-ID', hex(m.xid & 0xffffff, 6), 24)]],
         content: [
-          'Optionen:',
+          t('pdu.optionsHead'),
           `   1 Client Identifier (DUID-LL): ${m.clientMac}`,
           m.serverId ? `   2 Server Identifier: ${m.serverId}` : '',
-          m.address ? `   3 IA_NA – Adresse: ${m.address}/${m.prefixLen ?? 64}` : m.op === 'SOLICIT' || m.op === 'REQUEST' ? '   3 IA_NA – Adresse wird angefragt' : '',
+          m.address ? t('pdu.optIaAddr', { addr: `${m.address}/${m.prefixLen ?? 64}` }) : m.op === 'SOLICIT' || m.op === 'REQUEST' ? t('pdu.optIaReq') : '',
           m.dns ? `  23 DNS Recursive Name Server: ${m.dns}` : '',
-          m.op === 'INFORMATION-REQUEST' ? '   6 Option Request: DNS-Server (stateless DHCPv6)' : '',
+          m.op === 'INFORMATION-REQUEST' ? t('pdu.optOro') : '',
         ]
           .filter(Boolean)
           .join('\n'),
       });
     } else {
-      const t = m.qtype ?? 'A';
+      const qt = m.qtype ?? 'A';
       out.push({
         title: 'DNS',
         width: 32,
         rows: [
-          [c('ID', hex(m.id, 4), 16), c('Flags', m.response ? '0x8180 (Antwort)' : '0x0100 (Anfrage)', 16)],
-          [c('Fragen', 1, 16), c('Antworten', m.response && m.answer ? 1 : 0, 16)],
-          [c('Autorität', 0, 16), c('Zusätzlich', 0, 16)],
+          [c('ID', hex(m.id, 4), 16), c('Flags', m.response ? t('pdu.dnsFlagsReply') : t('pdu.dnsFlagsQuery'), 16)],
+          [c(t('pdu.questions'), 1, 16), c(t('pdu.answers'), m.response && m.answer ? 1 : 0, 16)],
+          [c(t('pdu.authority'), 0, 16), c(t('pdu.additional'), 0, 16)],
         ],
         content: [
-          `Frage:   ${m.name}  Typ ${t}  Klasse IN`,
-          m.response ? (m.answer ? `Antwort: ${m.name}  ${t}  ${m.answer}  (TTL 86400)` : 'Antwort: – (kein Eintrag dieses Typs, NXDOMAIN)') : '',
+          t('pdu.question', { name: m.name, type: qt }),
+          m.response ? (m.answer ? t('pdu.answer', { name: m.name, type: qt, ip: m.answer }) : t('pdu.noAnswer')) : '',
         ]
           .filter(Boolean)
           .join('\n'),
@@ -244,22 +243,22 @@ function udpHeader(u: UdpDatagram, p: IpPacket, f: Frame): Header {
     title: 'UDP',
     width: 32,
     rows: [
-      [c('Quellport', u.srcPort, 16), c('Zielport', u.dstPort, 16)],
-      [c('Länge', l4Length(p, f), 16), c('Prüfsumme', '0x0000', 16)],
+      [c(t('pdu.srcPort'), u.srcPort, 16), c(t('pdu.dstPort'), u.dstPort, 16)],
+      [c(t('pdu.length'), l4Length(p, f), 16), c(t('pdu.checksum'), '0x0000', 16)],
     ],
   };
 }
 
-function tcpHeader(t: TcpSegment): Header {
+function tcpHeader(seg: TcpSegment): Header {
   return {
     title: 'TCP',
     width: 32,
     rows: [
-      [c('Quellport', t.srcPort, 16), c('Zielport', t.dstPort, 16)],
-      [c('Sequenznummer', t.seq, 32)],
-      [c('Bestätigungsnummer', t.ack, 32)],
-      [c('Offset', 5, 4), c('Res.', 0, 6), c('Flags', t.flags.join(' '), 6), c('Fenster', 65535, 16)],
-      [c('Prüfsumme', '0x0000', 16), c('Urgent-Pointer', 0, 16)],
+      [c(t('pdu.srcPort'), seg.srcPort, 16), c(t('pdu.dstPort'), seg.dstPort, 16)],
+      [c(t('pdu.seqNo'), seg.seq, 32)],
+      [c(t('pdu.ackNo'), seg.ack, 32)],
+      [c('Offset', 5, 4), c('Res.', 0, 6), c('Flags', seg.flags.join(' '), 6), c(t('pdu.window'), 65535, 16)],
+      [c(t('pdu.checksum'), '0x0000', 16), c('Urgent-Pointer', 0, 16)],
     ],
   };
 }
@@ -284,11 +283,8 @@ type PduTab = 'headers' | 'osi' | 'hop';
 
 /** Markierung der Teile, um die es im aktuellen Schritt geht */
 type SegMark = 'new' | 'strip' | 'inspect' | 'use' | '';
-const MARK_TEXT: Record<Exclude<SegMark, '' | 'new'>, string> = {
-  strip: '↑ wird entfernt',
-  inspect: 'wird geprüft',
-  use: 'wird verarbeitet',
-};
+const MARK_KEYS = { strip: 'pdu.markStrip', inspect: 'pdu.markInspect', use: 'pdu.markUse' } as const;
+const markText = (m: Exclude<SegMark, '' | 'new'>): string => t(MARK_KEYS[m]);
 
 type Steps = ReturnType<typeof encapsulation>;
 
@@ -346,9 +342,9 @@ export class PduWindow {
     this.body = h('div', { class: 'pop-body' });
     const head = h(
       'div',
-      { class: 'pop-head', title: 'Zum Verschieben ziehen' },
+      { class: 'pop-head', title: t('common.dragToMove') },
       this.titleEl,
-      h('button', { class: 'icon-btn', title: 'Schließen (Esc)', onClick: () => this.close() }, '✕'),
+      h('button', { class: 'icon-btn', title: t('common.closeEsc'), onClick: () => this.close() }, '✕'),
     );
     this.pop = h('div', { class: 'pdu-pop', role: 'dialog', hidden: true }, head, this.tabsEl, this.body);
     root.append(this.pop);
@@ -394,7 +390,7 @@ export class PduWindow {
     if (this.model === 'osi') return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (n.nodeValue && n.nodeValue.includes('Schicht')) n.nodeValue = relabel(n.nodeValue, this.model);
+      if (n.nodeValue && /Schicht|[Ll]ayer/.test(n.nodeValue)) n.nodeValue = relabel(n.nodeValue, this.model);
     }
     root.querySelectorAll<HTMLElement>('.layer-badge').forEach((b) => {
       const d = /^\d$/.test(b.textContent ?? '') ? Number(b.textContent) : 0;
@@ -425,7 +421,7 @@ export class PduWindow {
     if (!d) return;
     this.open({
       frame: d.frame,
-      title: `${this.deviceName(d.from.device)} → ${this.deviceName(d.to.device)} (angekommen)`,
+      title: t('pdu.arrived', { from: this.deviceName(d.from.device), to: this.deviceName(d.to.device) }),
       link: { from: d.from, to: d.to },
       sentAt: d.sentAt,
       phase: 'arrived',
@@ -497,7 +493,7 @@ export class PduWindow {
     const dev = e.device(device);
     if (!cands.length && dev instanceof L3Device) {
       for (const w of dev.waiting()) {
-        const frame: Frame = { src: dev.cfg.ports[w.port]?.mac ?? '?', dst: '(noch unbekannt – ARP läuft)', payload: w.packet };
+        const frame: Frame = { src: dev.cfg.ports[w.port]?.mac ?? '?', dst: t('pdu.arpPending'), payload: w.packet };
         if (match(frame)) cands.push({ frame, port: w.port, sentAt: Infinity });
       }
     }
@@ -581,11 +577,11 @@ export class PduWindow {
     this.titleEl.textContent = `PDU – ${info.title}`;
     const prev = this.prevHop(info);
     const flow = this.flow(info);
-    const osiLabel = !flow ? null : flow.kind === 'encap' ? 'OSI: Kapselung' : flow.kind === 'decap' ? 'OSI: Entkapselung' : 'OSI: In/Out';
+    const osiLabel = !flow ? null : flow.kind === 'encap' ? t('pdu.osiEncap') : flow.kind === 'decap' ? t('pdu.osiDecap') : t('pdu.osiInOut');
     const tabs: [PduTab, string][] = [
-      ['headers', 'Header & Inhalt'],
+      ['headers', t('pdu.tabHeaders')],
       ...(osiLabel ? ([['osi', osiLabel]] as [PduTab, string][]) : []),
-      ...(prev ? ([['hop', 'Änderung am Hop']] as [PduTab, string][]) : []),
+      ...(prev ? ([['hop', t('pdu.tabHop')]] as [PduTab, string][]) : []),
     ];
     if (!tabs.some(([id]) => id === this.tab)) this.tab = 'headers';
     this.tabsEl.replaceChildren(
@@ -624,7 +620,7 @@ export class PduWindow {
         h(
           'section',
           { class: 'pdu-header' },
-          h('h3', {}, hd.title, hd.width ? h('span', { class: 'muted' }, `  ·  Zeilen à ${hd.width} Bit`) : null),
+          h('h3', {}, hd.title, hd.width ? h('span', { class: 'muted' }, t('pdu.rowsOf', { bits: hd.width })) : null),
           hd.rows.length
             ? h(
                 'div',
@@ -636,7 +632,7 @@ export class PduWindow {
                     ...row.map((cell) =>
                       h(
                         'div',
-                        { class: 'pdu-cell', style: `flex: ${cell.bits} 1 0`, title: `${cell.label}: ${cell.bits} Bit` },
+                        { class: 'pdu-cell', style: `flex: ${cell.bits} 1 0`, title: t('pdu.cellBits', { label: cell.label, bits: cell.bits }) },
                         h('span', { class: 'pdu-label' }, cell.label),
                         h('span', { class: 'pdu-value' }, cell.value),
                       ),
@@ -648,7 +644,7 @@ export class PduWindow {
           hd.content ? h('pre', { class: 'pdu-content' }, hd.content) : null,
         ),
       ),
-      h('p', { class: 'muted' }, 'Prüfsummen und einige Längen sind in der Simulation vereinfacht.'),
+      h('p', { class: 'muted' }, t('pdu.simplified')),
     ];
   }
 
@@ -661,14 +657,14 @@ export class PduWindow {
     return h(
       'div',
       { class: 'encap-controls' },
-      h('button', { title: 'Von vorne', disabled: this.shown === 0, onClick: () => go(0) }, '⏮ Neu'),
-      h('button', { disabled: this.shown === 0, onClick: () => go(this.shown - 1) }, '◀ Zurück'),
-      h('button', { class: 'primary', disabled: this.shown >= total, onClick: () => go(this.shown + 1) }, 'Schritt ▶'),
-      h('button', { disabled: this.shown >= total, onClick: () => go(total) }, 'Alles'),
-      h('span', { class: 'muted encap-progress' }, `Schritt ${this.shown} von ${total}`),
+      h('button', { title: t('pdu.fromStart'), disabled: this.shown === 0, onClick: () => go(0) }, t('pdu.restart')),
+      h('button', { disabled: this.shown === 0, onClick: () => go(this.shown - 1) }, t('pdu.back')),
+      h('button', { class: 'primary', disabled: this.shown >= total, onClick: () => go(this.shown + 1) }, t('pdu.step')),
+      h('button', { disabled: this.shown >= total, onClick: () => go(total) }, t('pdu.all')),
+      h('span', { class: 'muted encap-progress' }, t('pdu.stepOf', { n: this.shown, total })),
       h(
         'span',
-        { class: 'seg-toggle', title: 'Schichtenmodell für die Beschriftung' },
+        { class: 'seg-toggle', title: t('pdu.modelTitle') },
         ...(['osi', 'tcpip'] as LayerModel[]).map((m) =>
           h('button', { class: m === this.model ? 'active' : '', onClick: () => this.setModel(m) }, m === 'osi' ? 'OSI (7)' : 'TCP/IP (4)'),
         ),
@@ -695,7 +691,7 @@ export class PduWindow {
       );
       if (!vis) {
         const sealed = rowClass(i).includes('sealed');
-        grid.append(h('div', { class: 'encap-empty', style: `grid-row: ${row}; grid-column: 2 / span ${order.length}` }, sealed ? 'bleibt eingepackt' : ''));
+        grid.append(h('div', { class: 'encap-empty', style: `grid-row: ${row}; grid-column: 2 / span ${order.length}` }, sealed ? t('pdu.sealed') : ''));
         return;
       }
       if (st.layer === 1) {
@@ -717,7 +713,7 @@ export class PduWindow {
       { class: `encap-seg l${sg.layer}${own && m ? ` ${m}` : ''}${sg.kept ? ' kept' : ''}`, style, title: `${sg.label}: ${sg.detail}` },
       h('span', { class: 'encap-seg-label' }, sg.label),
       h('span', { class: 'encap-seg-detail' }, sg.detail),
-      own && m && m !== 'new' ? h('span', { class: 'encap-seg-action' }, MARK_TEXT[m]) : null,
+      own && m && m !== 'new' ? h('span', { class: 'encap-seg-action' }, markText(m)) : null,
     );
   }
 
@@ -742,7 +738,7 @@ export class PduWindow {
     const grid = h('div', { class: 'inout-grid', style: `grid-template-columns: repeat(${nIn}, auto) 112px repeat(${nOut}, auto)` });
     grid.append(
       h('div', { class: `inout-head${inActive ? ' active' : ''}`, style: `grid-row: 1; grid-column: 1 / span ${nIn}` }, h('b', {}, inHead[0]), h('span', { class: 'muted' }, ` – ${inHead[1]}`)),
-      h('div', { class: 'inout-head mid', style: `grid-row: 1; grid-column: ${mid}` }, 'Schicht'),
+      h('div', { class: 'inout-head mid', style: `grid-row: 1; grid-column: ${mid}` }, t('pdu.layer')),
       h('div', { class: `inout-head${inActive ? '' : ' active'}`, style: `grid-row: 1; grid-column: ${mid + 1} / span ${nOut}` }, h('b', {}, outHead[0]), h('span', { class: 'muted' }, ` – ${outHead[1]}`)),
     );
     const bits = '1010 … 1011 | 0110 1001 0011 …';
@@ -754,7 +750,7 @@ export class PduWindow {
       if (ii >= 0) {
         const span = `grid-row: ${row}; grid-column: 1 / span ${nIn}`;
         if (!inVisible.has(ii)) {
-          grid.append(h('div', { class: 'encap-empty', style: span }, inDone && layer > p.stop ? 'bleibt eingepackt' : ''));
+          grid.append(h('div', { class: 'encap-empty', style: span }, inDone && layer > p.stop ? t('pdu.sealed') : ''));
         } else if (layer === 1) {
           grid.append(h('div', { class: 'encap-seg l1 bits', style: span }, bits));
         } else {
@@ -797,8 +793,8 @@ export class PduWindow {
         ? h(
             'div',
             { class: `encap-note l${p.steps[currentIdx].layer}` },
-            h('b', {}, `Schicht ${p.steps[currentIdx].layer} – ${layerLabel(p.steps[currentIdx].layer, this.model).name}: `),
-            ...(p.texts.get(currentIdx) ?? []).map((t) => h('div', {}, t.text)),
+            h('b', {}, t('pdu.noteHead', { layer: p.steps[currentIdx].layer, name: layerLabel(p.steps[currentIdx].layer, this.model).name })),
+            ...(p.texts.get(currentIdx) ?? []).map((st) => h('div', {}, st.text)),
           )
         : null;
     return { grid, note };
@@ -813,7 +809,7 @@ export class PduWindow {
       (i) => (i === shown - 1 ? 'new' : ''),
     );
     const cur = shown > 0 ? p.steps[shown - 1] : null;
-    const note = cur ? h('div', { class: `encap-note l${cur.layer}` }, h('b', {}, `Schicht ${cur.layer} – ${cur.pdu}: `), cur.note) : null;
+    const note = cur ? h('div', { class: `encap-note l${cur.layer}` }, h('b', {}, t('pdu.noteHead', { layer: cur.layer, name: cur.pdu })), cur.note) : null;
     return { grid, note };
   }
 
@@ -822,7 +818,7 @@ export class PduWindow {
     const shown = Math.min(this.shown, total);
     const done = shown >= total;
     const cfg = this.app.topo.devices.find((d) => d.id === f.device);
-    const who = cfg ? `${cfg.name} (${DEVICE_LABELS[cfg.type]})` : 'Das Gerät';
+    const who = cfg ? `${cfg.name} (${DEVICE_LABELS[cfg.type]})` : t('pdu.theDevice');
     const out: (HTMLElement | null)[] = [];
 
     if (f.kind === 'encap' && f.out) {
@@ -831,21 +827,21 @@ export class PduWindow {
         h(
           'p',
           {},
-          role === 'origin' ? `${who} erzeugt das Paket – Kapselung von oben nach unten.` : `${who} gibt das Paket weiter – Kapselung für den Ausgang.`,
+          role === 'origin' ? t('pdu.creates', { who }) : t('pdu.passes', { who }),
         ),
         this.controls(total),
       );
       const r = this.renderOut(f.out, shown);
-      out.push(r.grid, r.note ?? h('div', { class: 'encap-note l1' }, 'Noch ist nichts da. Klicke auf „Schritt ▶“: Die oberste beteiligte Schicht beginnt.'));
-      if (done) out.push(h('div', { class: 'verdict up' }, `Fertig verpackt – der Frame geht als Bits auf das Kabel${f.out.ports.length ? ` (Port ${f.out.ports.join(', ')})` : ''}.`));
+      out.push(r.grid, r.note ?? h('div', { class: 'encap-note l1' }, t('pdu.nothingYet')));
+      if (done) out.push(h('div', { class: 'verdict up' }, t('pdu.packedDone', { ports: f.out.ports.length ? t('pdu.portsSuffix', { ports: f.out.ports.join(', ') }) : '' })));
       return out;
     }
 
     if (f.kind === 'decap' && f.in) {
       const p = f.in;
-      out.push(h('p', {}, `${who} packt aus – Entkapselung von unten nach oben.`), this.controls(total));
+      out.push(h('p', {}, t('pdu.unpacks', { who })), this.controls(total));
       const r = this.renderIn(p, shown);
-      out.push(r.grid, r.note ?? h('div', { class: 'encap-note l1' }, 'Klicke auf „Schritt ▶“: Die Bits kommen am Port an.'));
+      out.push(r.grid, r.note ?? h('div', { class: 'encap-note l1' }, t('pdu.bitsArrive')));
       if (done) out.push(this.verdictBox(p));
       return out;
     }
@@ -861,31 +857,31 @@ export class PduWindow {
         'p',
         {},
         isReply
-          ? `${who} bekommt eine Anfrage und antwortet: In = die Anfrage wird bis Schicht ${p.stop} ausgepackt und verarbeitet, Out = die Antwort wird neu erzeugt und eingepackt.`
-          : `${who} leitet weiter: Beim Hereinkommen wird bis Schicht ${p.stop} ausgepackt, für den Ausgang wird von dort wieder eingepackt.`,
+          ? t('pdu.answers1', { who, stop: p.stop })
+          : t('pdu.forwards', { who, stop: p.stop }),
       ),
       this.controls(total),
     );
     if (f.out) {
       const outPorts = f.out.ports.join(', ');
-      const outSub = isReply ? 'Antwort erzeugen und einpacken' : f.out.ports.length > 1 ? 'geflutet, an jedem Port derselbe Frame' : 'wieder einpacken';
+      const outSub = isReply ? t('pdu.outReply') : f.out.ports.length > 1 ? t('pdu.outFlood') : t('pdu.outRepack');
       out.push(
-        this.inOutGrid(p, f.out, shown, inActive, [`⬆ In über ${inPort}`, isReply ? 'Anfrage auspacken' : `auspacken bis Schicht ${p.stop}`], [`⬇ Out über ${outPorts}`, outSub]),
+        this.inOutGrid(p, f.out, shown, inActive, [t('pdu.inVia', { port: inPort }), isReply ? t('pdu.unpackRequest') : t('pdu.unpackTo', { stop: p.stop })], [t('pdu.outVia', { ports: outPorts }), outSub]),
       );
       const note = inActive ? this.renderIn(p, shown).note : this.renderOut(f.out, shown - inSteps).note;
-      out.push(note ?? h('div', { class: 'encap-note l1' }, 'Klicke auf „Schritt ▶“: Die Bits kommen am Port an.'));
+      out.push(note ?? h('div', { class: 'encap-note l1' }, t('pdu.bitsArrive')));
       if (done) {
         out.push(
           isReply
-            ? h('div', { class: 'verdict deliver' }, `Angekommen und beantwortet: ${summarize(f.out.frame)} geht über ${outPorts} zurück.`)
-            : h('div', { class: 'verdict forward' }, `Weitergeleitet: In über ${inPort}, Out über ${outPorts}.`),
+            ? h('div', { class: 'verdict deliver' }, t('pdu.answeredBack', { summary: summarize(f.out.frame), ports: outPorts }))
+            : h('div', { class: 'verdict forward' }, t('pdu.forwardedVia', { in: inPort, out: outPorts })),
         );
       }
     } else {
-      out.push(h('h3', { class: 'flow-head' }, `⬆ In über ${inPort}`, h('span', { class: 'muted' }, ` – auspacken bis Schicht ${p.stop}`)));
+      out.push(h('h3', { class: 'flow-head' }, t('pdu.inVia', { port: inPort }), h('span', { class: 'muted' }, t('pdu.unpackToDash', { stop: p.stop }))));
       const rin = this.renderIn(p, shown);
       out.push(rin.grid, rin.note);
-      out.push(h('p', { class: 'muted' }, 'Der weitergeleitete Frame ist noch nicht unterwegs (z. B. weil das Gerät erst per ARP die MAC-Adresse des nächsten Hops ermittelt). Simulation weiterlaufen lassen.'));
+      out.push(h('p', { class: 'muted' }, t('pdu.notYetOut')));
       if (done) out.push(this.verdictBox(p));
     }
     return out;
@@ -895,10 +891,10 @@ export class PduWindow {
     const verdict = p.final?.verdict ?? 'deliver';
     const text =
       verdict === 'drop'
-        ? `Verworfen auf Schicht ${p.stop}`
+        ? t('pdu.droppedAt', { stop: p.stop })
         : verdict === 'forward'
-          ? `Weitergeleitet – ausgepackt bis Schicht ${p.stop}, darüber bleibt alles eingepackt`
-          : `Angekommen und verarbeitet (Schicht ${p.stop})`;
+          ? t('pdu.forwardedSealed', { stop: p.stop })
+          : t('pdu.delivered', { stop: p.stop });
     return h('div', { class: `verdict ${verdict}` }, text);
   }
 
@@ -913,18 +909,18 @@ export class PduWindow {
     const now = `${this.deviceName(info.link.from.device)} → ${this.deviceName(info.link.to.device)}`;
     const summary =
       sender?.type === 'hub'
-        ? 'Der Hub gibt die Bits unverändert an alle anderen Ports weiter – er kennt keine Adressen.'
+        ? t('pdu.hubSummary')
         : sender?.type === 'switch'
         ? any
-          ? 'Der Switch gibt den Frame weiter – nur das VLAN-Tag ändert sich.'
-          : 'Der Switch hat den Frame völlig unverändert weitergegeben.'
-        : 'Merke: Die MAC-Adressen gelten nur für eine Teilstrecke und werden an jedem Router neu gesetzt. Die IP-Adressen bleiben von Ende zu Ende gleich – außer bei NAT.';
+          ? t('pdu.switchVlan')
+          : t('pdu.switchSame')
+        : t('pdu.routerSummary');
     return [
-      h('p', {}, `Vergleich: Was hat ${sender?.name ?? 'das Zwischengerät'} am Paket geändert?`),
+      h('p', {}, t('pdu.compare', { name: sender?.name ?? t('pdu.middleDevice') })),
       h(
         'table',
         { class: 'tbl hop-diff' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Feld'), h('th', {}, `vorher (${before})`), h('th', {}, `jetzt (${now})`))),
+        h('thead', {}, h('tr', {}, h('th', {}, t('pdu.colField')), h('th', {}, t('pdu.before', { hop: before })), h('th', {}, t('pdu.now', { hop: now })))),
         h(
           'tbody',
           {},

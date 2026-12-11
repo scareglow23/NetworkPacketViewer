@@ -7,6 +7,7 @@ import { BROADCAST_IP } from '../../net/addr';
 import { eq6, isLinkLocal, isMulticast6, isValidIp6, norm6 } from '../../net/ipv6';
 import { escapeHtml, lookupRecord, replyDns, serveHttp } from '../services';
 import type { RouteResult } from '../l3';
+import { t } from '../../i18n';
 
 export const PUBLIC_DNS = '8.8.8.8';
 /** Öffentlicher DNS-Server über IPv6 */
@@ -58,8 +59,8 @@ export class InternetDevice extends L3Device {
 
   protected handleIp(pkt: Ipv4Packet, port: number): void {
     if (pkt.dst !== BROADCAST_IP && !this.isLocalIp(pkt.dst)) {
-      this.note(`Ziel ${pkt.dst} ist im Internet nicht erreichbar – Paket verworfen`);
-      this.drop(`Ziel ${pkt.dst} gibt es im Internet nicht`);
+      this.note(t('sim.internet.unreachableNote', { dst: pkt.dst }));
+      this.drop(t('sim.internet.noSuchDst', { dst: pkt.dst }));
       return;
     }
     super.handleIp(pkt, port);
@@ -67,21 +68,21 @@ export class InternetDevice extends L3Device {
 
   protected handleIp6(pkt: Ipv6Packet, port: number): void {
     if (!this.isLocalIp6(pkt.dst)) {
-      this.drop(isMulticast6(pkt.dst) ? `Multicast-Gruppe ${pkt.dst} nicht abonniert` : `Ziel ${pkt.dst} gibt es im Internet nicht`);
+      this.drop(isMulticast6(pkt.dst) ? t('sim.internet.mcast', { dst: pkt.dst }) : t('sim.internet.noSuchDst', { dst: pkt.dst }));
       return;
     }
     super.handleIp6(pkt, port);
   }
 
   protected noRoute(dst: string): void {
-    if (isValidIp6(dst)) this.note(`Antwort an ${dst} nicht zustellbar – keine Route zurück zum Kundennetz`);
-    else this.note(`Antwort an ${dst} nicht zustellbar: Private Adressen werden im Internet nicht geroutet (NAT am Router aktivieren?)`);
+    if (isValidIp6(dst)) this.note(t('sim.internet.noRouteBack', { dst }));
+    else this.note(t('sim.internet.privateNotRouted', { dst }));
   }
 
   protected onUdp(pkt: IpPacket, udp: UdpDatagram): void {
     const m = udp.payload;
     if (udp.dstPort === 53 && m.kind === 'DNS' && !m.response) replyDns(this, pkt, udp, m, lookupRecord(this.records(), m.name, m.qtype ?? 'A'));
-    else this.drop(`kein Dienst auf UDP-Port ${udp.dstPort}`);
+    else this.drop(t('l3.noUdpService', { port: udp.dstPort }));
   }
 
   protected onTcp(pkt: IpPacket, seg: TcpSegment, port: number): void {
@@ -102,7 +103,7 @@ export class InternetDevice extends L3Device {
 <html>
 <body style="font-family: sans-serif">
   <h1>${name}</h1>
-  <p>Diese Seite kommt aus dem simulierten Internet (Server ${escapeHtml(ip)}${isValidIp6(ip) ? ', über IPv6' : ''}).</p>
+  <p>${escapeHtml(t('sim.internet.page', { ip, v6: isValidIp6(ip) ? t('sim.internet.viaV6') : '' }))}</p>
 </body>
 </html>`;
   }
@@ -110,11 +111,11 @@ export class InternetDevice extends L3Device {
   status(): StatusTable[] {
     return [
       {
-        title: 'Öffentliche Server (DNS-Einträge)',
-        head: ['Name', 'Typ', 'Adresse'],
+        title: t('sim.internet.publicServers'),
+        head: [t('sim.common.name'), t('sim.common.type'), t('sim.common.address')],
         rows: [
-          ['(DNS-Server)', 'A', PUBLIC_DNS],
-          ...(this.v6 ? [['(DNS-Server)', 'AAAA', PUBLIC_DNS6]] : []),
+          [t('sim.common.dnsServerLabel'), 'A', PUBLIC_DNS],
+          ...(this.v6 ? [[t('sim.common.dnsServerLabel'), 'AAAA', PUBLIC_DNS6]] : []),
           ...this.records()
             .filter((r) => this.v6 || !isValidIp6(r.ip))
             .map((r) => [r.name, isValidIp6(r.ip) ? 'AAAA' : 'A', r.ip]),

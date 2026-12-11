@@ -28,6 +28,7 @@ import {
   sameSubnet,
 } from '../net/addr';
 import type { Route6Config, RouteConfig } from '../model/topology';
+import { t } from '../i18n';
 
 export const ARP_TIMEOUT = 20;
 
@@ -178,7 +179,7 @@ export abstract class L3Device extends SimDevice {
     if (frame.vlan !== undefined) {
       const sub = this.cfg.ports.findIndex((p) => p.parent === physPort && p.vlan === frame.vlan);
       if (sub < 0) {
-        this.drop(`getaggter Frame (VLAN ${frame.vlan}) – kein Subinterface für dieses VLAN`);
+        this.drop(t('l3.taggedNoSubif', { vlan: frame.vlan ?? '' }));
         return;
       }
       port = sub;
@@ -187,7 +188,7 @@ export abstract class L3Device extends SimDevice {
     if (!me) return;
     const ipv6Multicast = this.v6 && isMulticastMac(frame.dst);
     if (frame.dst !== me.mac && frame.dst !== BROADCAST_MAC && !ipv6Multicast) {
-      this.drop(`Ziel-MAC ${frame.dst} ist nicht meine`);
+      this.drop(t('l3.notMyMac', { mac: frame.dst }));
       return;
     }
     const p = frame.payload;
@@ -195,8 +196,8 @@ export abstract class L3Device extends SimDevice {
     else if (p.kind === 'IPv4') this.handleIp(p, port);
     else if (p.kind === 'IPv6') {
       if (this.v6) this.handleIp6(p, port);
-      else this.drop('IPv6 ist in diesem Netz ausgeschaltet');
-    } else this.drop('STP-BPDUs sind nur für Switches');
+      else this.drop(t('l3.ipv6Off'));
+    } else this.drop(t('l3.bpduOnlySwitch'));
   }
 
   // =====================================================================
@@ -342,7 +343,7 @@ export abstract class L3Device extends SimDevice {
         const q = this.pending6.get(nextHop);
         if (!q) return;
         this.pending6.delete(nextHop);
-        this.note(`NDP: Keine Antwort für ${nextHop} – ${q.packets.length} Paket(e) verworfen`);
+        this.note(t('l3.ndpNoAnswer', { hop: nextHop, n: q.packets.length }));
       });
       p = { port: r.port, packets: [], timer };
       this.pending6.set(nextHop, p);
@@ -374,13 +375,13 @@ export abstract class L3Device extends SimDevice {
 
   protected handleIp6(pkt: Ipv6Packet, port: number): void {
     if (this.isLocalIp6(pkt.dst)) this.deliver6(pkt, port);
-    else if (isMulticast6(pkt.dst)) this.drop(`Multicast-Gruppe ${pkt.dst} nicht abonniert`);
+    else if (isMulticast6(pkt.dst)) this.drop(t('l3.mcastNotJoined', { group: pkt.dst }));
     else this.forward6(pkt, port);
   }
 
   /** Endgeräte leiten nicht weiter – nur der Router überschreibt das. */
   protected forward6(pkt: Ipv6Packet, _inPort: number): void {
-    this.drop(`Ziel-IP ${pkt.dst} ist nicht meine – Endgeräte leiten nicht weiter`);
+    this.drop(t('l3.notMyIpHost', { ip: pkt.dst }));
   }
 
   protected deliver6(pkt: Ipv6Packet, port: number): void {
@@ -397,7 +398,7 @@ export abstract class L3Device extends SimDevice {
     switch (m.type) {
       case 'ns':
         if (!m.target || !this.ownsAddr6(m.target, port)) {
-          this.drop(`NDP: Gesucht wird ${m.target}, nicht meine Adresse`);
+          this.drop(t('l3.ndpNotMine', { target: m.target }));
           return;
         }
         if (m.mac && !eq6(pkt.src, UNSPECIFIED)) this.learn6(pkt.src, m.mac, port);
@@ -436,7 +437,7 @@ export abstract class L3Device extends SimDevice {
   }
 
   protected onRouterSolicit(_pkt: Ipv6Packet, _port: number): void {
-    this.drop('Router Solicitation – nur Router antworten');
+    this.drop(t('l3.rsOnlyRouters'));
   }
 
   protected onRouterAdvert(pkt: Ipv6Packet, m: Icmp6Message, port: number): void {
@@ -448,7 +449,7 @@ export abstract class L3Device extends SimDevice {
   protected handleArp(a: ArpPacket, port: number): void {
     const me = this.cfg.ports[port];
     if (me.ip && a.senderIp === me.ip && a.senderMac !== me.mac) {
-      this.alert(`IP-Adressenkonflikt: ${a.senderIp} wird auch von ${a.senderMac} verwendet!`);
+      this.alert(t('l3.ipConflict', { ip: a.senderIp, mac: a.senderMac }));
       return;
     }
     // Vorhandene Einträge werden durch jede ARP-Nachricht aktualisiert (z. B. Gratuitous ARP),
@@ -456,11 +457,11 @@ export abstract class L3Device extends SimDevice {
     const known = this.arp.has(a.senderIp);
     if (known) this.arp.set(a.senderIp, { mac: a.senderMac, port });
     if (a.senderIp === a.targetIp) {
-      if (!known) this.drop('Gratuitous ARP – kein Eintrag für diese Adresse, ignoriert');
+      if (!known) this.drop(t('l3.gratuitousIgnored'));
       return;
     }
     if (!me.ip || a.targetIp !== me.ip) {
-      this.drop(a.op === 'request' ? `ARP-Anfrage gilt nicht mir (gesucht: ${a.targetIp})` : 'ARP-Antwort ist nicht für mich');
+      this.drop(a.op === 'request' ? t('sim.arpNotMe', { ip: a.targetIp }) : t('sim.arpReplyNotMe'));
       return;
     }
     this.learn(a.senderIp, a.senderMac, port);
@@ -498,7 +499,7 @@ export abstract class L3Device extends SimDevice {
 
   /** Endgeräte leiten nicht weiter – nur der Router überschreibt das. */
   protected forward(pkt: Ipv4Packet, _inPort: number): void {
-    this.drop(`Ziel-IP ${pkt.dst} ist nicht meine – Endgeräte leiten nicht weiter`);
+    this.drop(t('l3.notMyIpHost', { ip: pkt.dst }));
   }
 
   /** Versendet ein IP-Paket (inkl. ARP-Auflösung des nächsten Hops). */
@@ -529,7 +530,7 @@ export abstract class L3Device extends SimDevice {
         const q = this.pending.get(nextHop);
         if (!q) return;
         this.pending.delete(nextHop);
-        this.note(`ARP-Anfrage für ${nextHop} blieb unbeantwortet – ${q.packets.length} Paket(e) verworfen`);
+        this.note(t('l3.arpNoAnswer', { hop: nextHop, n: q.packets.length }));
       });
       p = { port: r.port, packets: [], timer };
       this.pending.set(nextHop, p);
@@ -552,14 +553,14 @@ export abstract class L3Device extends SimDevice {
   }
 
   protected noRoute(dst: string): void {
-    this.note(`Keine Route zu ${dst} – Paket verworfen`);
+    this.note(t('l3.noRoute', { dst }));
   }
 
   protected sendFrame(port: number, dstMac: string, pkt: Ipv4Packet | Ipv6Packet): void {
     const me = this.cfg.ports[port];
     if (!me) return;
     if (!this.send(port, { src: me.mac, dst: dstMac, payload: pkt })) {
-      this.note(`Port ${me.name} ist nicht verbunden – Paket verworfen`);
+      this.note(t('l3.portDown', { port: me.name }));
     }
   }
 
@@ -588,7 +589,7 @@ export abstract class L3Device extends SimDevice {
   protected onIcmp(_pkt: Ipv4Packet, _msg: IcmpMessage, _port: number): void {}
 
   protected onUdp(_pkt: IpPacket, udp: UdpDatagram, _port: number): void {
-    this.drop(`kein Dienst auf UDP-Port ${udp.dstPort}`);
+    this.drop(t('l3.noUdpService', { port: udp.dstPort }));
   }
 
   /** Standard: kein Dienst auf dem Port → Verbindung mit RST ablehnen. */
@@ -620,15 +621,15 @@ export abstract class L3Device extends SimDevice {
   status(): StatusTable[] {
     const tables: StatusTable[] = [
       {
-        title: 'ARP-Tabelle',
-        head: ['IP-Adresse', 'MAC-Adresse', 'Schnittstelle'],
+        title: t('l3.arpTable'),
+        head: [t('l3.colIp'), t('l3.colMac'), t('l3.colIface')],
         rows: [...this.arp].map(([ip, e]) => [ip, e.mac, this.cfg.ports[e.port]?.name ?? '?']),
       },
     ];
     if (this.v6) {
       tables.push({
-        title: 'IPv6-Neighbor-Cache (NDP)',
-        head: ['IPv6-Adresse', 'MAC-Adresse', 'Schnittstelle'],
+        title: t('l3.ndCache'),
+        head: [t('l3.colIp6'), t('l3.colMac'), t('l3.colIface')],
         rows: [...this.nd].map(([ip, e]) => [ip, e.mac, this.cfg.ports[e.port]?.name ?? '?']),
       });
     }

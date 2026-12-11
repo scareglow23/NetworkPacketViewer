@@ -1,5 +1,6 @@
 // Aufgaben: Startnetz, Aufgabentext, Prüfregeln, Sperren; Dateiformate für Aufgabe (.pva) und Abgabe (.pvr).
 import { DEVICE_LABELS, type DeviceConfig, type DeviceType, type Topology } from './topology';
+import { t, tDyn } from '../i18n';
 
 export type ConfigField =
   | 'ip'
@@ -19,24 +20,15 @@ export type ConfigField =
   | 'portVlan'
   | 'ip6';
 
-export const CONFIG_FIELD_LABELS: Record<ConfigField, string> = {
-  ip: 'IP-Adresse',
-  mask: 'Subnetzmaske',
-  gateway: 'Standard-Gateway',
-  dns: 'DNS-Server (Client)',
-  dhcpClient: 'nutzt DHCP',
-  nat: 'NAT aktiv (Router)',
-  defaultRoute: 'Default-Route (Router)',
-  dhcpServer: 'DHCP-Server aktiv',
-  dnsServer: 'DNS-Server-Dienst aktiv',
-  httpServer: 'Webserver aktiv',
-  dnsRecord: 'DNS-Eintrag vorhanden („Name IP“)',
-  dhcpRelay: 'DHCP-Relay aktiv → Server-IP (Router)',
-  stpRoot: 'ist STP-Root-Bridge (Switch)',
-  stp: 'Spanning Tree aktiv (Switch)',
-  portVlan: 'Switch-Port: VLAN-Nummer oder „trunk“',
-  ip6: 'IPv6-Adresse (z. B. 2001:db8:1::1/64)',
-};
+const CONFIG_FIELDS: ConfigField[] = ['ip', 'mask', 'gateway', 'dns', 'dhcpClient', 'nat', 'defaultRoute', 'dhcpServer', 'dnsServer', 'httpServer', 'dnsRecord', 'dhcpRelay', 'stpRoot', 'stp', 'portVlan', 'ip6'];
+
+/** Anzeigenamen der Konfigurationsfelder (aktuelle Sprache) */
+export const CONFIG_FIELD_LABELS: Readonly<Record<ConfigField, string>> = new Proxy({} as Record<ConfigField, string>, {
+  get: (_, f) => tDyn(`task.field.${String(f)}`),
+  has: (_, f) => (CONFIG_FIELDS as string[]).includes(String(f)),
+  ownKeys: () => CONFIG_FIELDS,
+  getOwnPropertyDescriptor: (_, f) => ({ enumerable: true, configurable: true, value: tDyn(`task.field.${String(f)}`) }),
+});
 
 /** Felder mit Ja/Nein-Wert */
 export const BOOLEAN_FIELDS: ConfigField[] = ['dhcpClient', 'nat', 'dhcpServer', 'dnsServer', 'httpServer', 'stpRoot', 'stp'];
@@ -109,15 +101,15 @@ type DistOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 /** Regel ohne id (Omit verteilt sich über die Union) */
 export type CheckDraft = DistOmit<Check, 'id'>;
 
-export const CHECK_TYPE_LABELS: Record<CheckType, string> = {
-  ping: 'Erreichbarkeit (Ping)',
-  dhcp: 'DHCP funktioniert',
-  dns: 'DNS-Auflösung',
-  http: 'Webseite abrufbar (HTTP)',
-  config: 'Konfigurationswert',
-  devices: 'Anzahl Geräte',
-  link: 'Kabelverbindung',
-};
+const CHECK_TYPES: CheckType[] = ['ping', 'dhcp', 'dns', 'http', 'config', 'devices', 'link'];
+
+/** Anzeigenamen der Regeltypen (aktuelle Sprache) */
+export const CHECK_TYPE_LABELS: Readonly<Record<CheckType, string>> = new Proxy({} as Record<CheckType, string>, {
+  get: (_, type) => tDyn(`task.type.${String(type)}`),
+  has: (_, type) => (CHECK_TYPES as string[]).includes(String(type)),
+  ownKeys: () => CHECK_TYPES,
+  getOwnPropertyDescriptor: (_, type) => ({ enumerable: true, configurable: true, value: tDyn(`task.type.${String(type)}`) }),
+});
 
 export interface TaskLocks {
   /** Geräte (IDs), deren Konfiguration Schüler nicht ändern und die sie nicht löschen dürfen */
@@ -178,8 +170,8 @@ export function newId(): string {
 
 export function emptyTask(start: Topology): Task {
   return {
-    title: 'Neue Aufgabe',
-    text: 'Beschreibe hier, was die Schülerinnen und Schüler tun sollen.',
+    title: t('task.newTitle'),
+    text: t('task.newText'),
     start: structuredClone(start),
     checks: [],
     locks: { readonly: [], allowAdd: true, allowDelete: true, passwordHash: '' },
@@ -188,24 +180,25 @@ export function emptyTask(start: Topology): Task {
 }
 
 /** Normalisiert eine geladene Aufgabe (fehlende Felder ergänzen). */
-export function normalizeTask(t: Task): Task {
-  t.title ??= 'Aufgabe';
-  t.text ??= '';
-  t.checks ??= [];
-  const l = (t.locks ?? {}) as Partial<TaskLocks>;
-  t.locks = {
+export function normalizeTask(task: Task): Task {
+  const t0 = task;
+  t0.title ??= t('task.defaultTitle');
+  t0.text ??= '';
+  t0.checks ??= [];
+  const l = (t0.locks ?? {}) as Partial<TaskLocks>;
+  t0.locks = {
     readonly: Array.isArray(l.readonly) ? l.readonly : [],
     allowAdd: l.allowAdd ?? true,
     allowDelete: l.allowDelete ?? true,
     passwordHash: l.passwordHash ?? '',
   };
-  t.salt ??= newId();
-  t.start ??= { devices: [], links: [] };
-  for (const c of t.checks) {
+  t0.salt ??= newId();
+  t0.start ??= { devices: [], links: [] };
+  for (const c of t0.checks) {
     c.id ??= newId();
     c.points = Number.isFinite(c.points) && c.points > 0 ? c.points : 1;
   }
-  return t;
+  return t0;
 }
 
 export function findRef(topo: Topology, ref: string): DeviceConfig | undefined {
@@ -247,17 +240,17 @@ export function describeCheck(c: Check, topo: Topology): string {
   const n = (ref: string) => refName(topo, ref);
   switch (c.type) {
     case 'ping':
-      return `${n(c.from)} erreicht ${n(c.to)}${c.expect ? '' : ' NICHT'} (Ping)`;
+      return t(c.expect ? 'task.d.ping' : 'task.d.pingNot', { from: n(c.from), to: n(c.to) });
     case 'dhcp':
-      return `${n(c.device)} erhält per DHCP eine Adresse${c.network ? ` aus ${c.network}` : ''}`;
+      return c.network ? t('task.d.dhcpFrom', { device: n(c.device), network: c.network }) : t('task.d.dhcp', { device: n(c.device) });
     case 'dns':
-      return `${n(c.from)} löst „${c.name}“ per DNS auf${c.expectIp ? ` (→ ${c.expectIp})` : ''}`;
+      return t('task.d.dns', { from: n(c.from), name: c.name }) + (c.expectIp ? t('task.d.dnsExpect', { ip: c.expectIp }) : '');
     case 'http':
-      return `${n(c.from)} ${c.expect ? 'kann' : 'kann NICHT'} http://${c.url} öffnen${c.contains && c.expect ? ` (Inhalt „${c.contains}“)` : ''}`;
+      return t(c.expect ? 'task.d.http' : 'task.d.httpNot', { from: n(c.from), url: c.url }) + (c.contains && c.expect ? t('task.d.httpContains', { text: c.contains }) : '');
     case 'devices':
-      return `Mindestens ${c.min} × ${DEVICE_LABELS[c.deviceType]} vorhanden`;
+      return t('task.d.devices', { min: c.min, type: DEVICE_LABELS[c.deviceType] });
     case 'link':
-      return `Kabel zwischen ${n(c.a)} und ${n(c.b)}`;
+      return t('task.d.link', { a: n(c.a), b: n(c.b) });
     case 'config': {
       const dev = findRef(topo, c.device);
       const dn = n(c.device);
@@ -267,39 +260,39 @@ export function describeCheck(c: Check, topo: Topology): string {
         case 'mask':
           return `${dn} ${dev?.ports[c.port]?.name ?? ''}: ${CONFIG_FIELD_LABELS[c.field]} = ${c.value}`;
         case 'gateway':
-          return `${dn}: Standard-Gateway = ${c.value}`;
+          return t('task.d.gateway', { dev: dn, value: c.value });
         case 'dns':
-          return `${dn}: DNS-Server = ${c.value}`;
+          return t('task.d.dns2', { dev: dn, value: c.value });
         case 'defaultRoute':
-          return `${dn}: Default-Route = ${c.value}`;
+          return t('task.d.defaultRoute', { dev: dn, value: c.value });
         case 'dhcpClient':
-          return `${dn} ${yes ? 'bezieht seine Adresse per DHCP' : 'ist statisch konfiguriert'}`;
+          return t(yes ? 'task.d.dhcpYes' : 'task.d.dhcpNo', { dev: dn });
         case 'nat':
-          return `${dn}: NAT ist ${yes ? 'aktiviert' : 'deaktiviert'}`;
+          return t(yes ? 'task.d.natYes' : 'task.d.natNo', { dev: dn });
         case 'dhcpServer':
-          return `${dn}: DHCP-Server ist ${yes ? 'aktiv' : 'aus'}`;
+          return t(yes ? 'task.d.dhcpSrvYes' : 'task.d.dhcpSrvNo', { dev: dn });
         case 'dnsServer':
-          return `${dn}: DNS-Server ist ${yes ? 'aktiv' : 'aus'}`;
+          return t(yes ? 'task.d.dnsSrvYes' : 'task.d.dnsSrvNo', { dev: dn });
         case 'httpServer':
-          return `${dn}: Webserver ist ${yes ? 'aktiv' : 'aus'}`;
+          return t(yes ? 'task.d.httpYes' : 'task.d.httpNo', { dev: dn });
         case 'dnsRecord':
-          return `${dn}: DNS-Eintrag ${c.value.trim().replace(/\s+/, ' → ')}`;
+          return t('task.d.dnsRecord', { dev: dn, value: c.value.trim().replace(/\s+/, ' → ') });
         case 'dhcpRelay':
-          return `${dn} ${dev?.ports[c.port]?.name ?? ''}: DHCP-Relay aktiv → ${c.value}`;
+          return t('task.d.relay', { dev: dn, port: dev?.ports[c.port]?.name ?? '', value: c.value });
         case 'stpRoot':
-          return `${dn} ${yes ? 'ist' : 'ist NICHT'} die Root-Bridge (STP)`;
+          return t(yes ? 'task.d.rootYes' : 'task.d.rootNo', { dev: dn });
         case 'stp':
-          return `${dn}: Spanning Tree ${yes ? 'aktiv' : 'aus'}`;
+          return t(yes ? 'task.d.stpYes' : 'task.d.stpNo', { dev: dn });
         case 'ip6':
-          return `${dn} ${dev?.ports[c.port]?.name ?? ''}: IPv6-Adresse = ${c.value}`;
+          return t('task.d.ip6', { dev: dn, port: dev?.ports[c.port]?.name ?? '', value: c.value });
         case 'portVlan': {
-          const pn = dev?.ports[c.port]?.name ?? `Port ${c.port + 1}`;
-          return c.value.trim().toLowerCase() === 'trunk' ? `${dn} ${pn} ist ein Trunk` : `${dn} ${pn} ist Access-Port in VLAN ${c.value.trim()}`;
+          const pn = dev?.ports[c.port]?.name ?? t('task.d.portN', { n: c.port + 1 });
+          return c.value.trim().toLowerCase() === 'trunk' ? t('task.d.trunk', { dev: dn, port: pn }) : t('task.d.access', { dev: dn, port: pn, vlan: c.value.trim() });
         }
       }
     }
   }
-  return 'Regel';
+  return t('task.d.rule');
 }
 
 // ---------- Prüfsumme & Verschleierung ----------
@@ -370,7 +363,7 @@ export function decodeFile(text: string): DecodedFile {
         const bytes = scramble(fromBase64(trimmed.slice(prefix.length).replace(/\s+/g, '')));
         obj = JSON.parse(new TextDecoder().decode(bytes));
       } catch {
-        throw new Error('Die Aufgaben-/Abgabedatei ist beschädigt.');
+        throw new Error(t('task.corrupt'));
       }
     }
   }

@@ -1,5 +1,6 @@
 // Einfaches modales Fenster (für Regel-Editor, Vorschläge, Abgabe-Prüfung).
 import { h, makeDraggable } from './dom';
+import { t } from '../i18n';
 
 export interface ModalButton {
   label: string;
@@ -37,7 +38,7 @@ export function openModal(title: string, content: HTMLElement | HTMLElement[], b
       ),
     ),
   );
-  const head = h('div', { class: 'dlg-head', title: 'Zum Verschieben ziehen' }, h('h2', {}, title), h('button', { class: 'icon-btn', title: 'Schließen', onClick: close }, '✕'));
+  const head = h('div', { class: 'dlg-head', title: t('common.dragToMove') }, h('h2', {}, title), h('button', { class: 'icon-btn', title: t('common.close'), onClick: close }, '✕'));
   const box = h('div', { class: 'dialog' + (wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true' }, head, body, foot);
   makeDraggable(box, head);
   const overlay = h('div', { class: 'overlay modal' }, box);

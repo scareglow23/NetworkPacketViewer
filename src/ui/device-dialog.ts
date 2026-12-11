@@ -1,6 +1,6 @@
 // Gerätedialog mit Reitern: Konfiguration, Dienste, Eingabeaufforderung, Browser, Status.
 import type { App } from './app';
-import { h, makeDraggable, placeInView } from './dom';
+import { h, makeDraggable, placeBeside, placeInView } from './dom';
 import { abortCommand, executeCommand } from './terminal';
 import {
   DEVICE_LABELS,
@@ -23,16 +23,11 @@ import { isValidIp6, isValidPrefixLen, linkLocal } from '../net/ipv6';
 import type { StatusTable } from '../sim/device';
 import { PUBLIC_DNS } from '../sim/devices/internet';
 import { isValidAddrSpec, isValidPortSpec } from '../sim/firewall';
+import { t, tDyn } from '../i18n';
 
 type TabId = 'config' | 'services' | 'cmd' | 'browser' | 'status';
 
-const TAB_LABELS: Record<TabId, string> = {
-  config: 'Konfiguration',
-  services: 'Dienste',
-  cmd: 'Eingabeaufforderung',
-  browser: 'Browser',
-  status: 'Status',
-};
+const tabLabel = (tab: TabId): string => tDyn(`dialog.tabs.${tab}`);
 
 function tabsFor(cfg: DeviceConfig): TabId[] {
   switch (cfg.type) {
@@ -119,8 +114,8 @@ function parseRoutes(text: string): RouteConfig[] {
     .map((l) => l.trim())
     .filter(Boolean)
     .map((l) => {
-      const t = l.split(/\s+/).filter((x) => x.toLowerCase() !== 'via');
-      let [network = '', mask = '', nextHop = ''] = t;
+      const parts = l.split(/\s+/).filter((x) => x.toLowerCase() !== 'via');
+      let [network = '', mask = '', nextHop = ''] = parts;
       if (network.includes('/')) {
         const [n, p] = network.split('/');
         nextHop = mask;
@@ -139,19 +134,19 @@ function parseRecords(text: string): DnsRecord[] {
     .map(([name, ip]) => ({ name, ip }));
 }
 
-function renderTable(t: StatusTable): HTMLElement {
+function renderTable(tbl: StatusTable): HTMLElement {
   return h(
     'section',
     {},
-    h('h3', {}, t.title),
-    t.rows.length
+    h('h3', {}, tbl.title),
+    tbl.rows.length
       ? h(
           'table',
           { class: 'tbl' },
-          h('thead', {}, h('tr', {}, ...t.head.map((c) => h('th', {}, c)))),
-          h('tbody', {}, ...t.rows.map((r) => h('tr', {}, ...r.map((c) => h('td', { class: 'mono' }, c))))),
+          h('thead', {}, h('tr', {}, ...tbl.head.map((c) => h('th', {}, c)))),
+          h('tbody', {}, ...tbl.rows.map((r) => h('tr', {}, ...r.map((c) => h('td', { class: 'mono' }, c))))),
         )
-      : h('p', { class: 'muted' }, '(leer)'),
+      : h('p', { class: 'muted' }, t('dialog.empty')),
   );
 }
 
@@ -181,17 +176,20 @@ export class DeviceDialog {
     this.body = h('div', { class: 'dlg-body' });
     const head = h(
       'div',
-      { class: 'dlg-head', title: 'Zum Verschieben ziehen' },
-      h('button', { class: 'icon-btn nav-btn', title: 'Vorheriges Gerät', onClick: () => this.step(-1) }, '‹'),
-      h('button', { class: 'icon-btn nav-btn', title: 'Nächstes Gerät', onClick: () => this.step(1) }, '›'),
+      { class: 'dlg-head', title: t('common.dragToMove') },
+      h('button', { class: 'icon-btn nav-btn', title: t('dialog.prevDevice'), onClick: () => this.step(-1) }, '‹'),
+      h('button', { class: 'icon-btn nav-btn', title: t('dialog.nextDevice'), onClick: () => this.step(1) }, '›'),
       this.titleEl,
-      h('button', { class: 'icon-btn', title: 'Schließen (Esc)', onClick: () => this.close() }, '✕'),
+      h('button', { class: 'icon-btn', title: t('common.closeEsc'), onClick: () => this.close() }, '✕'),
     );
     this.box = h('div', { class: 'dialog', role: 'dialog' }, head, this.tabsEl, this.body);
     // Nicht-modal wie in Packet Tracer: Arbeitsfläche bleibt sichtbar und bedienbar, Fenster ist verschiebbar
     this.overlay = h('div', { class: 'overlay floating', hidden: true }, this.box);
     makeDraggable(this.box, head);
     root.append(this.overlay);
+    // Größe ändert sich (Reiterwechsel, Fenstergröße) → Fenster bleibt vollständig sichtbar
+    new ResizeObserver(() => this.keepInView()).observe(this.box);
+    window.addEventListener('resize', () => this.keepInView());
   }
 
   isOpen(): boolean {
@@ -220,10 +218,24 @@ export class DeviceDialog {
   open(id: string): void {
     this.id = id;
     this.tab = 'config';
+    const wasOpen = !this.overlay.hidden;
     this.overlay.hidden = false;
     this.renderAll();
-    // Wurde das Fenster verschoben, bleibt es dort – aber immer im sichtbaren Bereich
-    if (this.box.style.position === 'fixed') placeInView(this.box, this.box.offsetLeft, this.box.offsetTop);
+    // Nur beim ersten Öffnen neben das Gerät legen; ein offenes Fenster bleibt, wo es ist
+    if (wasOpen) this.keepInView();
+    else this.placeNearDevice();
+  }
+
+  /** Legt das Fenster neben das Gerät, damit es dieses nicht verdeckt – immer vollständig sichtbar. */
+  private placeNearDevice(): void {
+    const r = this.id ? this.app.canvas.deviceRect(this.id) : null;
+    if (r) placeBeside(this.box, r);
+    else if (this.box.style.position === 'fixed') this.keepInView();
+  }
+
+  /** Hält das (fest platzierte) Fenster vollständig im sichtbaren Bereich, z. B. nach Reiterwechsel. */
+  private keepInView(): void {
+    if (!this.overlay.hidden && this.box.style.position === 'fixed') placeInView(this.box, this.box.offsetLeft, this.box.offsetTop);
   }
 
   close(): void {
@@ -270,17 +282,17 @@ export class DeviceDialog {
     if (!tabs.includes(this.tab)) this.tab = tabs[0];
     this.titleEl.textContent = `${cfg.name} (${DEVICE_LABELS[cfg.type]})`;
     this.tabsEl.replaceChildren(
-      ...tabs.map((t) =>
+      ...tabs.map((tab) =>
         h(
           'button',
           {
-            class: t === this.tab ? 'active' : '',
+            class: tab === this.tab ? 'active' : '',
             onClick: () => {
-              this.tab = t;
+              this.tab = tab;
               this.renderAll();
             },
           },
-          TAB_LABELS[t],
+          tabLabel(tab),
         ),
       ),
     );
@@ -328,7 +340,7 @@ export class DeviceDialog {
     let nodes = content.filter((c): c is HTMLElement => c !== null);
     if ((this.tab === 'config' || this.tab === 'services') && this.app.isReadonly(cfg.id)) {
       nodes = [
-        h('p', { class: 'hint' }, '🔒 Dieses Gerät ist in der Aufgabe schreibgeschützt. Du kannst seine Konfiguration ansehen, aber nicht ändern.'),
+        h('p', { class: 'hint' }, t('dialog.readonly')),
         h('fieldset', { class: 'locked', disabled: true }, ...nodes),
       ];
     }
@@ -341,7 +353,7 @@ export class DeviceDialog {
   // ---------- Konfiguration ----------
 
   private nameField(cfg: DeviceConfig): HTMLElement {
-    return textField('Gerätename', cfg.name, (v) => {
+    return textField(t('dialog.deviceName'), cfg.name, (v) => {
       if (v) cfg.name = v;
       this.commit();
     });
@@ -354,8 +366,8 @@ export class DeviceDialog {
       case 'switch':
         return [
           this.nameField(cfg),
-          h('p', { class: 'muted' }, 'Der Switch arbeitet auf Schicht 2 und braucht keine IP-Konfiguration. Er lernt automatisch, an welchem Port welche MAC-Adresse hängt (siehe Reiter „Status“).'),
-          checkField('Spanning Tree (STP) aktiv – verhindert Schleifen zwischen Switches', cfg.stp !== false, (v) => {
+          h('p', { class: 'muted' }, t('dialog.switchInfo')),
+          checkField(t('dialog.stp'), cfg.stp !== false, (v) => {
             cfg.stp = v;
             this.commit();
           }),
@@ -369,8 +381,7 @@ export class DeviceDialog {
           h(
             'p',
             { class: 'muted' },
-            'Ein Hub hat nichts zu konfigurieren: Er arbeitet nur auf Schicht 1 und gibt jedes Signal an alle anderen Ports weiter – auch Unicast-Frames. ' +
-              'Alle angeschlossenen Geräte bekommen alles mit (eine Kollisionsdomäne). Vergleiche im Simulationsmodus mit einem Switch, der gezielt weiterleitet.',
+            t('dialog.hubInfo'),
           ),
         ];
       default:
@@ -383,12 +394,12 @@ export class DeviceDialog {
     const dis = cfg.dhcpClient;
     return [
       this.nameField(cfg),
-      h('h3', {}, `Schnittstelle ${p.name}`),
-      h('p', { class: 'muted mono' }, `MAC-Adresse: ${p.mac}`),
+      h('h3', {}, t('dialog.iface', { name: p.name })),
+      h('p', { class: 'muted mono' }, t('dialog.mac', { mac: p.mac })),
       h(
         'div',
         { class: 'radio-row' },
-        radio(`ipmode-${cfg.id}`, 'Statisch', !cfg.dhcpClient, () => {
+        radio(`ipmode-${cfg.id}`, t('dialog.static'), !cfg.dhcpClient, () => {
           cfg.dhcpClient = false;
           this.commit();
           this.renderTab();
@@ -400,18 +411,18 @@ export class DeviceDialog {
           this.renderTab();
         }),
         cfg.dhcpClient
-          ? h('button', { onClick: () => executeCommand(this.app, cfg.id, 'ipconfig /renew') }, 'Adresse neu anfordern')
+          ? h('button', { onClick: () => executeCommand(this.app, cfg.id, 'ipconfig /renew') }, t('dialog.renew'))
           : null,
       ),
       h(
         'div',
         { class: 'grid2' },
-        textField('IP-Adresse', p.ip, (v) => ((p.ip = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: 'z. B. 192.168.1.20' }),
-        textField('Subnetzmaske', p.mask, (v) => ((p.mask = v), this.commit()), { validate: isValidMask, disabled: dis, placeholder: '255.255.255.0' }),
-        textField('Standard-Gateway', cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: 'z. B. 192.168.1.1' }),
-        textField('DNS-Server', cfg.dns, (v) => ((cfg.dns = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: 'z. B. 192.168.1.10' }),
+        textField(t('dialog.ip'), p.ip, (v) => ((p.ip = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: t('dialog.egIp', { ip: '192.168.1.20' }) }),
+        textField(t('dialog.mask'), p.mask, (v) => ((p.mask = v), this.commit()), { validate: isValidMask, disabled: dis, placeholder: '255.255.255.0' }),
+        textField(t('dialog.gateway'), cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: t('dialog.egIp', { ip: '192.168.1.1' }) }),
+        textField(t('dialog.dns'), cfg.dns, (v) => ((cfg.dns = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: t('dialog.egIp', { ip: '192.168.1.10' }) }),
       ),
-      dis ? h('p', { class: 'muted' }, 'Die Werte werden per DHCP bezogen.') : null,
+      dis ? h('p', { class: 'muted' }, t('dialog.viaDhcp')) : null,
       this.ipv6HostFields(cfg),
     ];
   }
@@ -428,7 +439,7 @@ export class DeviceDialog {
       h(
         'div',
         { class: 'radio-row' },
-        radio(`ip6mode-${cfg.id}`, 'Automatisch', slaac, () => {
+        radio(`ip6mode-${cfg.id}`, t('dialog.automatic'), slaac, () => {
           cfg.ip6Mode = 'slaac';
           delete p.ip6;
           delete cfg.gateway6;
@@ -437,12 +448,12 @@ export class DeviceDialog {
           this.app.requestSlaac(cfg.id);
           this.renderTab();
         }),
-        radio(`ip6mode-${cfg.id}`, 'Statisch', !slaac, () => {
+        radio(`ip6mode-${cfg.id}`, t('dialog.static'), !slaac, () => {
           cfg.ip6Mode = 'static';
           this.commit();
           this.renderTab();
         }),
-        slaac ? h('button', { onClick: () => this.app.requestSlaac(cfg.id), title: 'Router Solicitation senden' }, 'Router anfragen') : null,
+        slaac ? h('button', { onClick: () => this.app.requestSlaac(cfg.id), title: t('dialog.rsTitle') }, t('dialog.rs')) : null,
       ),
       h('p', { class: 'muted mono' }, `Link-Local: ${linkLocal(p.mac)}`),
       slaac
@@ -450,21 +461,21 @@ export class DeviceDialog {
             'p',
             { class: 'muted mono' },
             p.ip6
-              ? `Adresse: ${p.ip6}/${p.prefix6 ?? 64}  ·  Gateway: ${cfg.gateway6 ?? '–'}${cfg.dns6 ? `  ·  DNS: ${cfg.dns6}` : ''}`
-              : 'Noch keine Adresse – es ist kein Router Advertisement angekommen.',
+              ? t('dialog.v6Addr', { addr: `${p.ip6}/${p.prefix6 ?? 64}`, gw: cfg.gateway6 ?? '–' }) + (cfg.dns6 ? t('dialog.v6Dns', { dns: cfg.dns6 }) : '')
+              : t('dialog.v6None'),
           )
         : h(
             'div',
             { class: 'grid2' },
-            textField('IPv6-Adresse', p.ip6 ?? '', (v) => ((p.ip6 = v), this.commit()), { validate: isValidIp6, placeholder: 'z. B. 2001:db8:1::10' }),
-            textField('Präfixlänge', String(p.prefix6 ?? 64), (v) => ((p.prefix6 = Math.max(0, Math.min(128, parseInt(v, 10) || 64))), this.commit()), {
+            textField(t('dialog.ip6'), p.ip6 ?? '', (v) => ((p.ip6 = v), this.commit()), { validate: isValidIp6, placeholder: t('dialog.egIp', { ip: '2001:db8:1::10' }) }),
+            textField(t('dialog.prefixLen'), String(p.prefix6 ?? 64), (v) => ((p.prefix6 = Math.max(0, Math.min(128, parseInt(v, 10) || 64))), this.commit()), {
               validate: (v) => isValidPrefixLen(Number(v)),
             }),
-            textField('Standard-Gateway (IPv6)', cfg.gateway6 ?? '', (v) => ((cfg.gateway6 = v), this.commit()), {
+            textField(t('dialog.gateway6'), cfg.gateway6 ?? '', (v) => ((cfg.gateway6 = v), this.commit()), {
               validate: isValidIp6,
-              placeholder: 'z. B. 2001:db8:1::1 oder fe80::…',
+              placeholder: t('dialog.egGw6'),
             }),
-            textField('DNS-Server (IPv6)', cfg.dns6 ?? '', (v) => ((cfg.dns6 = v), this.commit()), { validate: isValidIp6, placeholder: 'z. B. 2001:db8:1::10' }),
+            textField(t('dialog.dns6'), cfg.dns6 ?? '', (v) => ((cfg.dns6 = v), this.commit()), { validate: isValidIp6, placeholder: t('dialog.egIp', { ip: '2001:db8:1::10' }) }),
           ),
     );
   }
@@ -475,10 +486,10 @@ export class DeviceDialog {
     const rows = cfg.ports.map((p) => {
       const ra = select(
         [
-          ['off', 'aus'],
+          ['off', t('dialog.raOff')],
           ['slaac', 'SLAAC'],
-          ['slaac-dhcp6', 'SLAAC + DNS per DHCPv6'],
-          ['dhcp6', 'DHCPv6 (Adresse)'],
+          ['slaac-dhcp6', t('dialog.raSlaacDhcp')],
+          ['dhcp6', t('dialog.raDhcp')],
         ],
         p.ra ? p.raMode ?? 'slaac' : 'off',
         (v) => {
@@ -508,16 +519,16 @@ export class DeviceDialog {
       h(
         'p',
         { class: 'muted' },
-        'Router Advertisements (RA) teilen den Endgeräten das Präfix mit. SLAAC: Die Geräte bilden ihre Adresse selbst. DHCPv6: Das RA verweist auf einen DHCPv6-Server (M-/O-Flag). Die Link-Local-Adresse (fe80::) entsteht automatisch aus der MAC.',
+        t('dialog.raInfo'),
       ),
       h(
         'table',
         { class: 'tbl form' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Schnittstelle / Link-Local'), h('th', {}, 'IPv6-Adresse'), h('th', {}, 'Präfix'), h('th', {}, 'RA'))),
+        h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colIfaceLl')), h('th', {}, t('dialog.ip6')), h('th', {}, t('dialog.colPrefix')), h('th', {}, 'RA'))),
         h('tbody', {}, ...rows),
       ),
       textArea(
-        'Statische IPv6-Routen – eine pro Zeile: Präfix/Länge NextHop  (Default-Route: ::/0 NextHop)',
+        t('dialog.routes6'),
         (cfg.routes6 ?? []).map((r) => `${r.prefix}/${r.len} ${r.nextHop}`).join('\n'),
         3,
         (v) => {
@@ -533,7 +544,7 @@ export class DeviceDialog {
         },
         '2001:db8:2::/64 2001:db8:ff::2',
       ),
-      this.pool6Fields((cfg.dhcp6Pool ??= defaultPool6()), 'DHCPv6-Server des Routers – bedient die Schnittstelle, in deren Netz das Präfix liegt.'),
+      this.pool6Fields((cfg.dhcp6Pool ??= defaultPool6()), t('dialog.dhcp6RouterNote')),
     );
   }
 
@@ -542,8 +553,8 @@ export class DeviceDialog {
     return h(
       'fieldset',
       {},
-      h('legend', {}, 'DHCPv6-Server'),
-      checkField('aktiv', pool.enabled, (v) => {
+      h('legend', {}, t('dialog.dhcp6Server')),
+      checkField(t('dialog.active'), pool.enabled, (v) => {
         pool.enabled = v;
         this.commit();
         this.renderTab();
@@ -552,18 +563,18 @@ export class DeviceDialog {
         ? h(
             'div',
             { class: 'grid2' },
-            textField('Präfix', pool.prefix, (v) => ((pool.prefix = v), this.commit()), { validate: isValidIp6, placeholder: '2001:db8:1::' }),
-            textField('Präfixlänge', String(pool.len), (v) => ((pool.len = Math.max(0, Math.min(128, parseInt(v, 10) || 64))), this.commit()), {
+            textField(t('dialog.prefix'), pool.prefix, (v) => ((pool.prefix = v), this.commit()), { validate: isValidIp6, placeholder: '2001:db8:1::' }),
+            textField(t('dialog.prefixLen'), String(pool.len), (v) => ((pool.len = Math.max(0, Math.min(128, parseInt(v, 10) || 64))), this.commit()), {
               validate: (v) => isValidPrefixLen(Number(v)),
             }),
-            textField('Erste Adresse (Hex, hinter dem Präfix)', pool.start, (v) => ((pool.start = v), this.commit()), {
+            textField(t('dialog.firstHex'), pool.start, (v) => ((pool.start = v), this.commit()), {
               validate: (v) => /^[0-9a-fA-F]{1,4}$/.test(v),
               placeholder: '100',
             }),
-            textField('Anzahl Adressen', String(pool.count), (v) => ((pool.count = Math.max(1, Math.min(1000, parseInt(v, 10) || 1))), this.commit()), {
+            textField(t('dialog.count'), String(pool.count), (v) => ((pool.count = Math.max(1, Math.min(1000, parseInt(v, 10) || 1))), this.commit()), {
               validate: (v) => /^\d+$/.test(v),
             }),
-            textField('DNS-Server (IPv6)', pool.dns, (v) => ((pool.dns = v), this.commit()), { validate: isValidIp6, placeholder: '2001:db8:1::10' }),
+            textField(t('dialog.dns6'), pool.dns, (v) => ((pool.dns = v), this.commit()), { validate: isValidIp6, placeholder: '2001:db8:1::10' }),
           )
         : null,
       pool.enabled ? h('p', { class: 'muted' }, note) : null,
@@ -581,30 +592,30 @@ export class DeviceDialog {
         h(
           'tr',
           {},
-          h('td', {}, h('b', {}, p.name), i === 2 ? h('div', { class: 'muted' }, 'außen / Internet') : h('div', { class: 'muted' }, 'innen / LAN')),
-          h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, 'IP-Adresse')),
+          h('td', {}, h('b', {}, p.name), i === 2 ? h('div', { class: 'muted' }, t('dialog.outside')) : h('div', { class: 'muted' }, t('dialog.inside'))),
+          h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'))),
           h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0')),
           h('td', { class: 'mono muted small' }, p.mac),
         ),
       );
     return [
       this.nameField(cfg),
-      h('h3', {}, 'Schnittstellen'),
+      h('h3', {}, t('dialog.interfaces')),
       h(
         'table',
         { class: 'tbl form' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Port'), h('th', {}, 'IP-Adresse'), h('th', {}, 'Subnetzmaske'), h('th', {}, 'MAC'))),
+        h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colPort')), h('th', {}, t('dialog.ip')), h('th', {}, t('dialog.mask')), h('th', {}, t('dialog.colMac')))),
         h('tbody', {}, ...rows),
       ),
       this.subinterfaceFields(cfg),
       this.ipv6RouterFields(cfg),
-      h('h3', {}, 'Routing'),
-      textField('Default-Route (Next Hop, z. B. Gateway des Providers)', cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), {
+      h('h3', {}, t('dialog.routing')),
+      textField(t('dialog.defaultRoute'), cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), {
         validate: isValidIp,
-        placeholder: 'z. B. 203.0.113.1',
+        placeholder: t('dialog.egIp', { ip: '203.0.113.1' }),
       }),
       textArea(
-        'Statische Routen – eine pro Zeile: Netz Maske NextHop  (oder Netz/Präfix NextHop)',
+        t('dialog.routes'),
         (cfg.routes ?? []).map((r) => `${r.network} ${r.mask} ${r.nextHop}`).join('\n'),
         3,
         (v) => {
@@ -614,13 +625,13 @@ export class DeviceDialog {
         '192.168.2.0 255.255.255.0 10.0.0.2',
       ),
       h('h3', {}, 'NAT'),
-      checkField('NAT (PAT) aktivieren: innere Adressen werden beim Weg ins Internet durch die WAN-Adresse ersetzt', !!cfg.nat, (v) => {
+      checkField(t('dialog.nat'), !!cfg.nat, (v) => {
         cfg.nat = v;
         this.commit();
       }),
       this.poolFields(
         cfg.dhcpPool,
-        'Der Router vergibt Adressen an der Schnittstelle, in deren Netz die Start-Adresse liegt.',
+        t('dialog.routerPoolNote'),
       ),
       this.relayFields(cfg),
       this.firewallFields(cfg),
@@ -634,17 +645,17 @@ export class DeviceDialog {
       this.commit();
       this.renderTab();
     };
-    const ifaces: [string, string][] = [['any', 'alle'], ...cfg.ports.map((p): [string, string] => [p.name, p.name])];
+    const ifaces: [string, string][] = [['any', t('dialog.all')], ...cfg.ports.map((p): [string, string] => [p.name, p.name])];
     const rows = fw.rules.map((r, i) => {
-      const port = inlineInput(r.port, (v) => ((r.port = v.trim()), this.commit()), isValidPortSpec, 'alle');
+      const port = inlineInput(r.port, (v) => ((r.port = v.trim()), this.commit()), isValidPortSpec, t('dialog.all'));
       port.classList.add('narrow');
       port.disabled = r.proto === 'icmp';
       return h(
         'tr',
         {},
         h('td', { class: 'muted' }, String(i + 1)),
-        h('td', {}, select([['allow', 'erlauben'], ['deny', 'sperren']], r.action, (v) => ((r.action = v as FirewallAction), redraw()))),
-        h('td', {}, select([['any', 'alle'], ['icmp', 'ICMP'], ['tcp', 'TCP'], ['udp', 'UDP']], r.proto, (v) => ((r.proto = v as FirewallProto), redraw()))),
+        h('td', {}, select([['allow', t('dialog.allow')], ['deny', t('dialog.deny')]], r.action, (v) => ((r.action = v as FirewallAction), redraw()))),
+        h('td', {}, select([['any', t('dialog.all')], ['icmp', 'ICMP'], ['tcp', 'TCP'], ['udp', 'UDP']], r.proto, (v) => ((r.proto = v as FirewallProto), redraw()))),
         h('td', {}, inlineInput(r.src, (v) => ((r.src = v.trim() || 'any'), this.commit()), isValidAddrSpec, 'any')),
         h('td', {}, inlineInput(r.dst, (v) => ((r.dst = v.trim() || 'any'), this.commit()), isValidAddrSpec, 'any')),
         h('td', {}, port),
@@ -652,17 +663,17 @@ export class DeviceDialog {
         h(
           'td',
           { class: 'nowrap' },
-          h('button', { class: 'mini-btn', title: 'nach oben', disabled: i === 0, onClick: () => (fw.rules.splice(i - 1, 0, ...fw.rules.splice(i, 1)), redraw()) }, '↑'),
-          h('button', { class: 'mini-btn', title: 'nach unten', disabled: i === fw.rules.length - 1, onClick: () => (fw.rules.splice(i + 1, 0, ...fw.rules.splice(i, 1)), redraw()) }, '↓'),
-          h('button', { class: 'mini-btn', title: 'Regel löschen', onClick: () => (fw.rules.splice(i, 1), redraw()) }, '✕'),
+          h('button', { class: 'mini-btn', title: t('dialog.up'), disabled: i === 0, onClick: () => (fw.rules.splice(i - 1, 0, ...fw.rules.splice(i, 1)), redraw()) }, '↑'),
+          h('button', { class: 'mini-btn', title: t('dialog.down'), disabled: i === fw.rules.length - 1, onClick: () => (fw.rules.splice(i + 1, 0, ...fw.rules.splice(i, 1)), redraw()) }, '↓'),
+          h('button', { class: 'mini-btn', title: t('dialog.deleteRule'), onClick: () => (fw.rules.splice(i, 1), redraw()) }, '✕'),
         ),
       );
     });
     return h(
       'fieldset',
       {},
-      h('legend', {}, 'Firewall (IPv4)'),
-      checkField('aktiv', fw.enabled, (v) => {
+      h('legend', {}, t('dialog.firewall')),
+      checkField(t('dialog.active'), fw.enabled, (v) => {
         fw.enabled = v;
         redraw();
       }),
@@ -670,25 +681,25 @@ export class DeviceDialog {
         ? h(
             'div',
             {},
-            h('p', { class: 'muted' }, 'Geprüft wird jedes Paket, das am Router ankommt. Die Regeln gelten von oben nach unten – die erste passende entscheidet. Adressen: any, eine IP oder ein Netz wie 192.168.1.0/24. Port = Zielport.'),
+            h('p', { class: 'muted' }, t('dialog.fwInfo')),
             h(
               'table',
               { class: 'tbl form fw-rules' },
-              h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Aktion'), h('th', {}, 'Protokoll'), h('th', {}, 'Quelle'), h('th', {}, 'Ziel'), h('th', {}, 'Port'), h('th', {}, 'Eingang'), h('th', {}, ''))),
+              h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, t('dialog.colAction')), h('th', {}, t('dialog.colProto')), h('th', {}, t('dialog.colSrc')), h('th', {}, t('dialog.colDst')), h('th', {}, t('dialog.colPort')), h('th', {}, t('dialog.colIn')), h('th', {}, ''))),
               h('tbody', {}, ...rows),
             ),
-            h('div', { class: 'task-actions' }, h('button', { onClick: () => (fw.rules.push(newFirewallRule()), redraw()) }, '+ Regel')),
+            h('div', { class: 'task-actions' }, h('button', { onClick: () => (fw.rules.push(newFirewallRule()), redraw()) }, t('dialog.addRule'))),
             h(
               'div',
               { class: 'grid2' },
               h(
                 'label',
                 { class: 'field' },
-                h('span', {}, 'Wenn keine Regel passt'),
-                select([['allow', 'erlauben'], ['deny', 'sperren']], fw.defaultAction, (v) => ((fw.defaultAction = v as FirewallAction), this.commit())),
+                h('span', {}, t('dialog.noMatch')),
+                select([['allow', t('dialog.allow')], ['deny', t('dialog.deny')]], fw.defaultAction, (v) => ((fw.defaultAction = v as FirewallAction), this.commit())),
               ),
             ),
-            checkField('Antworten auf erlaubte Verbindungen immer durchlassen (stateful)', fw.stateful, (v) => {
+            checkField(t('dialog.stateful'), fw.stateful, (v) => {
               fw.stateful = v;
               this.commit();
             }),
@@ -703,14 +714,14 @@ export class DeviceDialog {
     const rows = cfg.ports.map((p, i) => {
       const trunk = p.mode === 'trunk';
       const vlanIn = inlineInput(String(p.vlan ?? 1), (v) => ((p.vlan = Math.max(1, Math.min(4094, parseInt(v, 10) || 1))), this.commit()), (v) => isValidVlan(Number(v)));
-      const allowedIn = inlineInput(p.allowed ?? '', (v) => ((p.allowed = v), this.commit()), (v) => !!parseVlanList(v) || /^(all|alle)?$/i.test(v.trim()), 'alle');
+      const allowedIn = inlineInput(p.allowed ?? '', (v) => ((p.allowed = v), this.commit()), (v) => !!parseVlanList(v) || /^(all|alle)?$/i.test(v.trim()), t('dialog.all'));
       const nativeIn = inlineInput(String(p.native ?? 1), (v) => ((p.native = Math.max(1, Math.min(4094, parseInt(v, 10) || 1))), this.commit()), (v) => isValidVlan(Number(v)));
       vlanIn.classList.add('narrow');
       nativeIn.classList.add('narrow');
       const mode = select(
         [
           ['access', 'Access'],
-          ['trunk', 'Trunk'],
+          ['trunk', t('devices.trunk')],
         ],
         trunk ? 'trunk' : 'access',
         (v) => {
@@ -736,13 +747,12 @@ export class DeviceDialog {
       h(
         'p',
         { class: 'muted' },
-        'Access-Port: gehört zu genau einem VLAN, Frames sind ungetaggt (für Endgeräte). Trunk: transportiert mehrere VLANs mit 802.1Q-Tag ' +
-          '(zwischen Switches oder zum Router mit Subinterfaces). Frames im Native VLAN laufen ungetaggt. Frames werden nur innerhalb desselben VLANs weitergeleitet.',
+        t('dialog.vlanInfo'),
       ),
       h(
         'table',
         { class: 'tbl form vlan-table' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Port'), h('th', {}, 'Modus'), h('th', {}, 'VLAN'), h('th', {}, 'Erlaubte VLANs'), h('th', {}, 'Native'))),
+        h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colPort')), h('th', {}, t('dialog.colMode')), h('th', {}, 'VLAN'), h('th', {}, t('dialog.colAllowed')), h('th', {}, 'Native'))),
         h('tbody', {}, ...rows),
       ),
     );
@@ -785,7 +795,7 @@ export class DeviceDialog {
           }, (v) => isValidVlan(Number(v))),
         ),
         h('td', {}, h('b', {}, p.name)),
-        h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, 'IP-Adresse')),
+        h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'))),
         h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0')),
         h(
           'td',
@@ -794,7 +804,7 @@ export class DeviceDialog {
             'button',
             {
               class: 'icon-btn',
-              title: 'Subinterface löschen',
+              title: t('dialog.deleteSubif'),
               onClick: () => {
                 cfg.ports.splice(i, 1);
                 this.commit();
@@ -820,29 +830,28 @@ export class DeviceDialog {
     return h(
       'fieldset',
       {},
-      h('legend', {}, 'Subinterfaces (Router-on-a-Stick)'),
+      h('legend', {}, t('dialog.subifs')),
       h(
         'p',
         { class: 'muted' },
-        'Für Routing zwischen VLANs über ein einziges Kabel: Pro VLAN ein Subinterface mit eigener IP (Gateway für dieses VLAN). ' +
-          'Der Switch-Port zum Router muss ein Trunk sein. Der Router sendet und empfängt dann Frames mit 802.1Q-Tag.',
+        t('dialog.subifInfo'),
       ),
       subs.length
         ? h(
             'table',
             { class: 'tbl form' },
-            h('thead', {}, h('tr', {}, h('th', {}, 'Port'), h('th', {}, 'VLAN'), h('th', {}, 'Name'), h('th', {}, 'IP-Adresse'), h('th', {}, 'Maske'), h('th', {}, ''))),
+            h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colPort')), h('th', {}, 'VLAN'), h('th', {}, t('dialog.colName')), h('th', {}, t('dialog.ip')), h('th', {}, t('dialog.colMask')), h('th', {}, ''))),
             h('tbody', {}, ...rows),
           )
         : null,
-      h('div', { class: 'task-actions' }, h('button', { onClick: add }, '+ Subinterface')),
+      h('div', { class: 'task-actions' }, h('button', { onClick: add }, t('dialog.addSubif'))),
     );
   }
 
   /** DHCP-Relay (ip helper-address) pro Schnittstelle – standardmäßig aus. */
   private relayFields(cfg: DeviceConfig): HTMLElement {
     const rows = cfg.ports.map((p) => {
-      const ip = inlineInput(p.helper ?? '', (v) => ((p.helper = v), this.commit()), isValidIp, 'IP des DHCP-Servers');
+      const ip = inlineInput(p.helper ?? '', (v) => ((p.helper = v), this.commit()), isValidIp, t('dialog.dhcpServerIp'));
       ip.disabled = !p.relay;
       const on = h('input', { type: 'checkbox', checked: !!p.relay });
       on.addEventListener('change', () => {
@@ -850,20 +859,18 @@ export class DeviceDialog {
         ip.disabled = !on.checked;
         this.commit();
       });
-      return h('tr', {}, h('td', {}, h('b', {}, p.name)), h('td', {}, h('label', { class: 'check' }, on, ' aktiv')), h('td', {}, ip));
+      return h('tr', {}, h('td', {}, h('b', {}, p.name)), h('td', {}, h('label', { class: 'check' }, on, t('dialog.activeSuffix'))), h('td', {}, ip));
     });
     return h(
       'fieldset',
       {},
-      h('legend', {}, 'DHCP-Relay (ip helper-address)'),
+      h('legend', {}, t('dialog.relay')),
       h(
         'p',
         { class: 'muted' },
-        'DHCP-Anfragen sind Broadcasts und werden vom Router nicht in andere Netze weitergeleitet. Steht der DHCP-Server in einem anderen Netz, ' +
-          'muss an der Schnittstelle zum Client-Netz das Relay eingeschaltet werden. Der Router schickt die Anfrage dann als Unicast an den Server ' +
-          'und trägt seine eigene Adresse als GIADDR ein – daran erkennt der Server, aus welchem Netz er eine Adresse vergeben muss.',
+        t('dialog.relayInfo'),
       ),
-      h('table', { class: 'tbl form' }, h('thead', {}, h('tr', {}, h('th', {}, 'Schnittstelle'), h('th', {}, 'Relay'), h('th', {}, 'DHCP-Server'))), h('tbody', {}, ...rows)),
+      h('table', { class: 'tbl form' }, h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colIface')), h('th', {}, t('dialog.colRelay')), h('th', {}, t('dialog.colDhcpServer')))), h('tbody', {}, ...rows)),
     );
   }
 
@@ -877,16 +884,16 @@ export class DeviceDialog {
     const services = cfg.services;
     return [
       this.nameField(cfg),
-      h('p', { class: 'muted' }, 'Die Internet-Wolke spielt den Provider: Sie ist das Gateway für den WAN-Port des Routers und stellt öffentliche Server bereit. Private Adressen (z. B. 192.168.x.x) werden nicht geroutet – dafür braucht der Router NAT.'),
+      h('p', { class: 'muted' }, t('dialog.internetInfo')),
       h(
         'div',
         { class: 'grid2' },
-        textField('IP-Adresse (Provider-Gateway)', p.ip, (v) => ((p.ip = v), this.commit()), { validate: isValidIp }),
-        textField('Subnetzmaske', p.mask, (v) => ((p.mask = v), this.commit()), { validate: isValidMask }),
+        textField(t('dialog.providerIp'), p.ip, (v) => ((p.ip = v), this.commit()), { validate: isValidIp }),
+        textField(t('dialog.mask'), p.mask, (v) => ((p.mask = v), this.commit()), { validate: isValidMask }),
       ),
-      h('p', { class: 'muted' }, `Öffentlicher DNS-Server: ${PUBLIC_DNS} (und ${p.ip || 'Gateway-IP'}). Jede Adresse unten beantwortet Ping und liefert eine Webseite.`),
+      h('p', { class: 'muted' }, t('dialog.publicDns', { dns: PUBLIC_DNS, gw: p.ip || t('dialog.gatewayIp') })),
       textArea(
-        'Öffentliche Server – eine pro Zeile: Name IP-Adresse',
+        t('dialog.publicServers'),
         services.dns.records.map((r) => `${r.name} ${r.ip}`).join('\n'),
         5,
         (v) => {
@@ -905,27 +912,27 @@ export class DeviceDialog {
       h(
         'legend',
         {},
-        opts.legend ?? 'DHCP-Server',
-        opts.onRemove ? h('button', { class: 'mini-btn', title: 'Bereich entfernen', onClick: opts.onRemove, style: 'margin-left:8px' }, '✕ entfernen') : null,
+        opts.legend ?? t('dialog.dhcpServer'),
+        opts.onRemove ? h('button', { class: 'mini-btn', title: t('dialog.removeRange'), onClick: opts.onRemove, style: 'margin-left:8px' }, t('dialog.remove')) : null,
       ),
-      checkField('aktiv', pool.enabled, (v) => {
+      checkField(t('dialog.active'), pool.enabled, (v) => {
         pool.enabled = v;
         this.commit();
       }),
       opts.named
-        ? textField('Name des Bereichs', pool.name ?? '', (v) => ((pool.name = v), this.commit()), { placeholder: 'z. B. Verwaltung, Klassenzimmer' })
+        ? textField(t('dialog.rangeName'), pool.name ?? '', (v) => ((pool.name = v), this.commit()), { placeholder: t('dialog.egRangeName') })
         : null,
       h(
         'div',
         { class: 'grid2' },
-        textField('Start-Adresse', pool.start, (v) => ((pool.start = v), this.commit()), { validate: isValidIp, placeholder: '192.168.1.100' }),
-        textField('Anzahl Adressen', String(pool.count), (v) => {
+        textField(t('dialog.start'), pool.start, (v) => ((pool.start = v), this.commit()), { validate: isValidIp, placeholder: '192.168.1.100' }),
+        textField(t('dialog.count'), String(pool.count), (v) => {
           pool.count = Math.max(1, Math.min(1000, parseInt(v, 10) || 1));
           this.commit();
         }, { validate: (v) => /^\d+$/.test(v) }),
-        textField('Subnetzmaske', pool.mask, (v) => ((pool.mask = v), this.commit()), { validate: isValidMask }),
-        textField('Standard-Gateway', pool.gateway, (v) => ((pool.gateway = v), this.commit()), { validate: isValidIp }),
-        textField('DNS-Server', pool.dns, (v) => ((pool.dns = v), this.commit()), { validate: isValidIp }),
+        textField(t('dialog.mask'), pool.mask, (v) => ((pool.mask = v), this.commit()), { validate: isValidMask }),
+        textField(t('dialog.gateway'), pool.gateway, (v) => ((pool.gateway = v), this.commit()), { validate: isValidIp }),
+        textField(t('dialog.dns'), pool.dns, (v) => ((pool.dns = v), this.commit()), { validate: isValidIp }),
       ),
       h('p', { class: 'muted' }, note),
     );
@@ -935,11 +942,11 @@ export class DeviceDialog {
 
   private servicesTab(cfg: DeviceConfig): (HTMLElement | null)[] {
     const s = cfg.services;
-    if (!s) return [h('p', {}, 'Keine Dienste verfügbar.')];
+    if (!s) return [h('p', {}, t('dialog.noServices'))];
     s.dhcpExtra ??= [];
     const extra = s.dhcpExtra;
     const addPool = () => {
-      extra.push({ name: `Bereich ${extra.length + 2}`, enabled: true, start: '', count: 50, mask: '255.255.255.0', gateway: '', dns: this.cfg?.ports[0]?.ip ?? '' });
+      extra.push({ name: t('dialog.rangeN', { n: extra.length + 2 }), enabled: true, start: '', count: 50, mask: '255.255.255.0', gateway: '', dns: this.cfg?.ports[0]?.ip ?? '' });
       this.commit();
       this.renderTab();
     };
@@ -947,13 +954,12 @@ export class DeviceDialog {
       h(
         'p',
         { class: 'muted' },
-        'Ein DHCP-Server kann mehrere Bereiche (Pools) haben – je einen pro Netz. Er wählt den Bereich, dessen Start-Adresse im Netz des Clients liegt: ' +
-          'ohne Relay das eigene Netz, bei Anfragen über ein DHCP-Relay das Netz der Relay-Adresse (GIADDR). Achtung: Nicht im selben Netz wie der DHCP-Server des Routers betreiben.',
+        t('dialog.servicesInfo'),
       ),
-      this.poolFields(s.dhcp, 'Bereich 1 – meist das Netz, in dem der Server selbst steht.', { legend: 'DHCP-Bereich 1', named: true }),
+      this.poolFields(s.dhcp, t('dialog.range1Note'), { legend: t('dialog.dhcpRangeN', { n: 1 }), named: true }),
       ...extra.map((p, i) =>
-        this.poolFields(p, 'Für ein anderes Netz: Gateway = Router-Adresse in diesem Netz; am Router dort das DHCP-Relay auf diesen Server einschalten.', {
-          legend: `DHCP-Bereich ${i + 2}`,
+        this.poolFields(p, t('dialog.rangeOtherNote'), {
+          legend: t('dialog.dhcpRangeN', { n: i + 2 }),
           named: true,
           onRemove: () => {
             extra.splice(i, 1);
@@ -962,20 +968,20 @@ export class DeviceDialog {
           },
         }),
       ),
-      h('div', { class: 'task-actions' }, h('button', { onClick: addPool }, '+ Weiterer DHCP-Bereich')),
-      this.app.topo.ipv6 ? this.pool6Fields((s.dhcp6 ??= defaultPool6()), 'Clients fragen per DHCPv6, wenn das Router Advertisement das M-Flag (Adresse) oder O-Flag (nur DNS) setzt.') : null,
+      h('div', { class: 'task-actions' }, h('button', { onClick: addPool }, t('dialog.addRange'))),
+      this.app.topo.ipv6 ? this.pool6Fields((s.dhcp6 ??= defaultPool6()), t('dialog.dhcp6ServerNote')) : null,
       h(
         'fieldset',
         {},
-        h('legend', {}, 'DNS-Server'),
-        checkField('aktiv', s.dns.enabled, (v) => {
+        h('legend', {}, t('dialog.dns')),
+        checkField(t('dialog.active'), s.dns.enabled, (v) => {
           s.dns.enabled = v;
           this.commit();
         }),
         textArea(
           this.app.topo.ipv6
-            ? 'Einträge – eine pro Zeile: Name Adresse (IPv4 = A-Record, IPv6 = AAAA-Record)'
-            : 'Einträge (A-Records) – eine pro Zeile: Name IP-Adresse',
+            ? t('dialog.dnsRecords6')
+            : t('dialog.dnsRecords'),
           s.dns.records.map((r) => `${r.name} ${r.ip}`).join('\n'),
           4,
           (v) => {
@@ -984,17 +990,17 @@ export class DeviceDialog {
           },
           'www.schule.lan 192.168.1.10',
         ),
-        h('p', { class: 'muted' }, 'Unbekannte Namen leitet der Server an den DNS-Server weiter, der in seiner eigenen IP-Konfiguration eingetragen ist (z. B. 8.8.8.8).'),
+        h('p', { class: 'muted' }, t('dialog.dnsForward')),
       ),
       h(
         'fieldset',
         {},
-        h('legend', {}, 'Webserver (HTTP, Port 80)'),
-        checkField('aktiv', s.http.enabled, (v) => {
+        h('legend', {}, t('dialog.webServer')),
+        checkField(t('dialog.active'), s.http.enabled, (v) => {
           s.http.enabled = v;
           this.commit();
         }),
-        textArea('Inhalt der Startseite (HTML)', s.http.page, 8, (v) => {
+        textArea(t('dialog.homePage'), s.http.page, 8, (v) => {
           s.http.page = v;
           this.commit();
         }),
@@ -1083,14 +1089,14 @@ export class DeviceDialog {
 
   private browserTab(cfg: DeviceConfig): (HTMLElement | null)[] {
     const st = this.app.browser(cfg.id);
-    const url = h('input', { type: 'text', class: 'url', value: st.url, placeholder: 'z. B. www.example.com', spellcheck: 'false' });
+    const url = h('input', { type: 'text', class: 'url', value: st.url, placeholder: t('dialog.egUrl'), spellcheck: 'false' });
     const go = () => this.app.browse(cfg.id, url.value);
     url.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') go();
     });
     this.browserView = h('div', { class: 'browser-view' });
     this.browserKey = '';
-    return [h('div', { class: 'url-bar' }, h('span', { class: 'muted' }, 'http://'), url, h('button', { onClick: go }, 'Öffnen')), this.browserView];
+    return [h('div', { class: 'url-bar' }, h('span', { class: 'muted' }, 'http://'), url, h('button', { onClick: go }, t('dialog.open'))), this.browserView];
   }
 
   private updateBrowser(): void {
@@ -1100,13 +1106,13 @@ export class DeviceDialog {
     if (key === this.browserKey) return;
     this.browserKey = key;
     if (st.loading) {
-      this.browserView.replaceChildren(h('p', { class: 'muted' }, 'Seite wird geladen … (DNS → TCP-Verbindung → HTTP-Anfrage)'));
+      this.browserView.replaceChildren(h('p', { class: 'muted' }, t('dialog.loading')));
     } else if (st.error) {
       this.browserView.replaceChildren(h('div', { class: 'error' }, st.error));
     } else if (st.html !== undefined) {
-      const frame = h('iframe', { sandbox: '', title: 'Webseite' });
+      const frame = h('iframe', { sandbox: '', title: t('dialog.webPage') });
       frame.srcdoc = st.html;
-      this.browserView.replaceChildren(h('div', { class: 'muted' }, `HTTP ${st.status ?? ''} von ${st.ip ?? ''}`), frame);
+      this.browserView.replaceChildren(h('div', { class: 'muted' }, t('dialog.httpFrom', { status: st.status ?? '', ip: st.ip ?? '' })), frame);
     } else {
       this.browserView.replaceChildren();
     }
