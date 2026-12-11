@@ -244,6 +244,16 @@ svg.net.panning { cursor: grabbing; }
 .dialog > .dlg-head, .dialog > .tabs, .dialog > .dlg-foot { flex: 0 0 auto; }
 .dialog > .dlg-body { flex: 1 1 auto; min-height: 0; }
 .drag-handle { cursor: move; user-select: none; touch-action: none; }
+/* Fenstergröße an den Ecken ändern; unten rechts mit sichtbarem Griff */
+.dialog { position: relative; }
+.resize-grip { position: absolute; z-index: 3; width: 12px; height: 12px; touch-action: none; }
+.resize-grip.nw { left: 0; top: 0; cursor: nwse-resize; }
+.resize-grip.ne { right: 0; top: 0; cursor: nesw-resize; }
+.resize-grip.sw { left: 0; bottom: 0; cursor: nesw-resize; }
+.resize-grip.se {
+  right: 0; bottom: 0; cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 0 50%, #9fb3c8 50% 58%, transparent 58% 70%, #9fb3c8 70% 78%, transparent 78%);
+}
 /* Nicht-modaler Gerätedialog: keine Abdunkelung, Arbeitsfläche bleibt bedienbar */
 .overlay.floating { background: transparent; pointer-events: none; }
 .overlay.floating .dialog { pointer-events: auto; box-shadow: 0 16px 48px rgba(0, 0, 0, .28); border: 1px solid #9fb3c8; }
@@ -366,7 +376,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-bott
   min-width: 320px;
   min-height: 200px;
   overflow: hidden;
-  resize: both;
   background: var(--panel);
   border: 1px solid #9fb3c8;
   border-radius: 10px;

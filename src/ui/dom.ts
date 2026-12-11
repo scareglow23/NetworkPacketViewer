@@ -38,10 +38,11 @@ export function esc(s: string): string {
 }
 
 /**
- * Macht ein Fenster an seiner Titelleiste verschiebbar. Beim ersten Ziehen wird es von der
- * zentrierten Position auf eine feste Position umgestellt; es bleibt immer vollständig im Bild.
+ * Macht ein Fenster an seiner Titelleiste verschiebbar und an den Ecken größenveränderbar. Beim ersten
+ * Ziehen wird es von der zentrierten Position auf eine feste Position umgestellt; es bleibt immer vollständig im Bild.
  */
 export function makeDraggable(box: HTMLElement, handle: HTMLElement): void {
+  makeResizable(box);
   handle.classList.add('drag-handle');
   let off: { x: number; y: number } | null = null;
   handle.addEventListener('pointerdown', (e) => {
@@ -64,6 +65,62 @@ export function makeDraggable(box: HTMLElement, handle: HTMLElement): void {
 }
 
 const VIEW_MARGIN = 8;
+/** Kleinste Fenstergröße beim Ziehen an den Ecken (größere CSS-min-width/-height gelten vorrangig) */
+const MIN_WIDTH = 280;
+const MIN_HEIGHT = 160;
+
+type Corner = 'nw' | 'ne' | 'sw' | 'se';
+
+/**
+ * Griffe an allen vier Ecken: Ziehen ändert die Fenstergröße, die gegenüberliegende Ecke bleibt stehen.
+ * Das Fenster bleibt dabei vollständig im sichtbaren Bereich.
+ */
+export function makeResizable(box: HTMLElement): void {
+  for (const corner of ['nw', 'ne', 'sw', 'se'] as Corner[]) {
+    const grip = h('div', { class: `resize-grip ${corner}`, 'aria-hidden': 'true' });
+    box.append(grip);
+    let start: { x: number; y: number; r: DOMRect; minW: number; minH: number } | null = null;
+    grip.addEventListener('pointerdown', (e) => {
+      fixBox(box);
+      const cs = getComputedStyle(box);
+      start = {
+        x: e.clientX,
+        y: e.clientY,
+        r: box.getBoundingClientRect(),
+        minW: Math.max(MIN_WIDTH, parseFloat(cs.minWidth) || 0),
+        minH: Math.max(MIN_HEIGHT, parseFloat(cs.minHeight) || 0),
+      };
+      grip.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    grip.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const { r, minW, minH } = start;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      let { left, top, width, height } = r;
+      if (corner[1] === 'w') {
+        left = Math.max(VIEW_MARGIN, Math.min(r.right - minW, r.left + dx));
+        width = r.right - left;
+      } else {
+        width = Math.max(minW, Math.min(window.innerWidth - VIEW_MARGIN - r.left, r.width + dx));
+      }
+      if (corner[0] === 'n') {
+        top = Math.max(VIEW_MARGIN, Math.min(r.bottom - minH, r.top + dy));
+        height = r.bottom - top;
+      } else {
+        height = Math.max(minH, Math.min(window.innerHeight - VIEW_MARGIN - r.top, r.height + dy));
+      }
+      Object.assign(box.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+    });
+    const end = () => {
+      start = null;
+    };
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+  }
+}
 
 /** Positioniert ein fest platziertes Fenster so, dass es vollständig im sichtbaren Bereich liegt. */
 export function placeInView(box: HTMLElement, x: number, y: number): void {

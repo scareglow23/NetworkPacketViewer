@@ -1,6 +1,6 @@
 // PDU-Informationen (ähnlich Packet Tracer): Header als Felddiagramme, OSI-Ablauf (Kapselung/Entkapselung), Änderung am Hop.
 import type { App } from './app';
-import { h } from './dom';
+import { h, makeResizable } from './dom';
 import type { Endpoint } from '../sim/engine';
 import type { Frame, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
 import { isNdp, shortBridge, summarize } from '../net/packets';
@@ -356,6 +356,7 @@ export class PduWindow {
     );
     this.pop = h('div', { class: 'pdu-pop', role: 'dialog', hidden: true }, head, this.tabsEl, this.body);
     root.append(this.pop);
+    makeResizable(this.pop);
 
     // Verschieben an der Titelleiste
     head.addEventListener('pointerdown', (e) => {
