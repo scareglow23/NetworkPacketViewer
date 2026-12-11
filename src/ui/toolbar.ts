@@ -102,6 +102,7 @@ export class Toolbar {
     const settingsBtn: HTMLButtonElement = iconButton(TOOL_ICONS.settings, t('toolbar.settings'), false, t('toolbar.settingsTitle'), () =>
       this.toggleSettingsMenu(settingsBtn),
     );
+    this.settingsBtn = settingsBtn;
     const taskLabel = app.taskMode === 'author' ? t('toolbar.editor') : t('toolbar.task');
     const taskBtn = iconButton(TOOL_ICONS.task, taskLabel, !!app.task, t('toolbar.taskTitle'), () =>
       this.toggleTaskMenu(taskBtn),
@@ -134,6 +135,8 @@ export class Toolbar {
 
   private menu: HTMLElement | null = null;
   private anchor: HTMLElement | null = null;
+  /** Aktueller Einstellungsknopf (die Leiste wird bei jeder Änderung neu aufgebaut) */
+  private settingsBtn: HTMLElement | null = null;
 
   private closeMenu = (e?: Event): void => {
     // Klicks im Menü selbst oder auf den Menü-Knopf (der schaltet selbst um) nicht abfangen
@@ -178,11 +181,15 @@ export class Toolbar {
     const check = (label: string, on: boolean, title: string, toggle: () => void): HTMLElement => {
       const b = h('button', { class: 'check-item' + (on ? ' on' : ''), title }, h('span', { class: 'check-box' }, on ? '✓' : ''), label);
       b.addEventListener('click', () => {
+        // Position merken: toggle() baut die Leiste neu auf, der alte Knopf hängt dann nicht mehr im Dokument
+        const left = this.menu?.style.left;
+        const top = this.menu?.style.top;
         toggle();
-        // Menü neu aufbauen, damit die Häkchen stimmen
+        // Menü neu aufbauen (damit die Häkchen stimmen) – an derselben Stelle und am neuen Knopf
         this.closeMenu();
         this.anchor = null;
-        this.toggleSettingsMenu(anchor);
+        this.toggleSettingsMenu(this.settingsBtn ?? anchor);
+        if (this.menu && left && top) Object.assign(this.menu.style, { left, top });
       });
       return b;
     };
