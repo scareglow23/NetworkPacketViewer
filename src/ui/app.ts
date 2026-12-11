@@ -45,6 +45,7 @@ import {
 } from '../model/task';
 import { evaluate, score, summarizeResults } from '../task/checker';
 import { EXAMPLE_TASKS } from '../task/examples';
+import { assignQuickIps, canQuickIp } from '../model/quick-ip';
 import { getLang, setLang, t, tn, type Lang } from '../i18n';
 
 const STORAGE_TOPO = 'packetviewer.topology.v1';
@@ -914,6 +915,32 @@ export class App {
   canSendPdu(id: string): boolean {
     const dev = this.engine.device(id);
     return dev instanceof HostDevice || dev instanceof RouterDevice;
+  }
+
+  /** Geräte, die per Kontextmenü eine freie Adresse aus 192.168.1.0/24 bekommen können (gesperrte ausgenommen) */
+  quickIpTargets(ids: string[]): DeviceConfig[] {
+    return ids
+      .map((id) => this.topo.devices.find((d) => d.id === id))
+      .filter((d): d is DeviceConfig => !!d && canQuickIp(d) && !this.isReadonly(d.id));
+  }
+
+  /** Kontextmenü: freie statische Adressen aus 192.168.1.0/24 vergeben (ein Rückgängig-Schritt) */
+  quickIp(ids: string[]): void {
+    // Von links nach rechts, oben nach unten nummerieren – so wie man das Netz sieht
+    const devs = this.quickIpTargets(ids).sort((a, b) => a.y - b.y || a.x - b.x);
+    const res = assignQuickIps(this.topo, devs);
+    const done = res.filter((r) => r.ip);
+    for (const r of done) {
+      const dev = this.engine.device(r.id);
+      if (dev instanceof L3Device) dev.configUpdated();
+    }
+    if (done.some((r) => this.topo.devices.find((d) => d.id === r.id)?.type === 'router')) this.engine.restartRip();
+    this.save();
+    this.commitHistory();
+    this.scheduleUi();
+    const full = res.some((r) => r.skipped === 'full');
+    if (done.length) this.toast(done.map((r) => `${r.name}: ${r.ip}`).join(' · ') + (full ? ` · ${t('app.quickIpFull')}` : ''), full ? 'warn' : 'info');
+    else this.toast(full ? t('app.quickIpFull') : t('app.quickIpNothing'), full ? 'warn' : 'info');
   }
 
   /** Kontextmenü: Ping von diesem Gerät starten – danach das Ziel anklicken */

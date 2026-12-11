@@ -4,6 +4,7 @@ import { deviceIcon } from './icons';
 import { esc, h, storageGet, storageSet } from './dom';
 import { WLAN_RANGE, freePorts, type DeviceConfig } from '../model/topology';
 import { computeWlan } from '../model/wireless';
+import { QUICK_PREFIX } from '../model/quick-ip';
 import { frameColor, summarize, type Frame } from '../net/packets';
 import { isValidMask, prefixLength } from '../net/addr';
 import type { Delivery } from '../sim/engine';
@@ -813,6 +814,12 @@ export class Canvas {
         entries.push(btn(t('canvas.pingHere', { from: this.device(tool.from)?.name ?? '' }), () => app.pduClick(devId)));
       } else if (!multi && app.canSendPdu(devId)) {
         entries.push(btn(t('canvas.pingFrom'), () => app.startPduFrom(devId)));
+      }
+      // Schnell ein Netz aufbauen: freie statische Adresse(n) aus 192.168.1.0/24
+      const ids = multi ? [...app.selection] : [devId];
+      const quick = app.quickIpTargets(ids);
+      if (quick.length) {
+        entries.push(btn(quick.length > 1 ? t('canvas.quickIpMany', { n: quick.length, net: QUICK_PREFIX }) : t('canvas.quickIp', { net: QUICK_PREFIX }), () => app.quickIp(ids)));
       }
       entries.push(
         btn(t('canvas.copy'), () => {

@@ -107,7 +107,9 @@
       "keys": "Tasten: Strg+Z / Strg+Y = Rückgängig/Wiederholen, Ziehen auf freier Fläche = Auswahlrahmen, Alt+Ziehen oder mittlere Maustaste = Ansicht verschieben, Strg/Umschalt+Klick = Gerät zur Auswahl, Strg+A = alles auswählen, Strg+C / Strg+V = kopieren/einfügen, Strg+D = duplizieren, Entf = Auswahl löschen, Leertaste = Schritt, + − 0 F = Zoom, T/S/A = Werkzeugleiste/Simulation/Aufgabe ein- und ausblenden, P = Präsentationsmodus, Esc = abbrechen.",
       "internet": "Internet: 203.0.113.1 ist das Gateway des Providers, 8.8.8.8 ein öffentlicher DNS-Server. Öffentliche Webseiten: siehe Internet-Wolke → Konfiguration."
     },
-    "arrivedTitle": "Angekommen: {title}"
+    "arrivedTitle": "Angekommen: {title}",
+    "quickIpFull": "Im Netz 192.168.1.0/24 ist keine Adresse mehr frei.",
+    "quickIpNothing": "Geräte haben schon eine Adresse aus 192.168.1.0/24."
   },
   "canvas": {
     "zoom100": "Zoom auf 100 % (Taste 0)",
@@ -134,7 +136,9 @@
     "noIpv6": "keine IPv6",
     "wlanRange": "Reichweite von „{ssid}“",
     "wlanLink": "WLAN: {a} ↔ {b} (SSID „{ssid}“)",
-    "arrivedAt": "Angekommen bei {device} – anklicken für Details"
+    "arrivedAt": "Angekommen bei {device} – anklicken für Details",
+    "quickIp": "🔢 Freie IP aus {net}",
+    "quickIpMany": "🔢 Freie IPs aus {net} ({n} Geräte)"
   },
   "checker": {
     "notFound": "Gerät „{ref}“ nicht gefunden",
