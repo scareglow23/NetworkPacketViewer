@@ -279,16 +279,22 @@ export class Canvas {
     let d = '';
     for (const dev of topo.devices) {
       const lines = view.showIps ? ipLines(dev, !!topo.ipv6) : [];
-      const title = [dev.name, ...dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}/${p.mask}`)].join('\n');
+      const macs = view.showMacs ? macLines(dev) : [];
+      const title = [
+        dev.name,
+        ...dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}/${p.mask}`),
+        ...(view.showMacs ? macPorts(dev).map((p) => `${p.name}: MAC ${p.mac}`) : []),
+      ].join('\n');
       const source = tool.kind === 'pdu' && tool.from === dev.id;
       const first = tool.kind === 'cable' && tool.first?.device === dev.id;
       const selected = this.app.selectionVisible && this.app.selection.has(dev.id);
       d += `<g class="dev${source || first ? ' active' : ''}${selected ? ' selected' : ''}" data-id="${esc(dev.id)}" transform="translate(${dev.x},${dev.y})">
         <title>${esc(title)}</title>
-        <rect class="halo" x="-38" y="-32" width="76" height="${76 + lines.length * 13}" rx="8"/>
+        <rect class="halo" x="-38" y="-32" width="76" height="${76 + (lines.length + macs.length) * 13}" rx="8"/>
         ${deviceIcon(dev.type)}
         <text class="name" y="36">${esc(dev.name)}</text>
         ${lines.map((l, i) => `<text class="ip" y="${50 + i * 13}">${esc(l)}</text>`).join('')}
+        ${macs.map((l, i) => `<text class="ip mac" y="${50 + (lines.length + i) * 13}">${esc(l)}</text>`).join('')}
       </g>`;
     }
     this.devLayer.innerHTML = d;
@@ -957,6 +963,28 @@ function ipLines(dev: DeviceConfig, v6: boolean): string[] {
       return lines;
     }
   }
+}
+
+/** Ports, deren MAC-Adresse angezeigt wird: Endgeräte die Netzwerkkarte, Router die Schnittstellen mit IP. Switches arbeiten ohne eigene MAC. */
+function macPorts(dev: DeviceConfig): DeviceConfig['ports'] {
+  switch (dev.type) {
+    case 'switch':
+    case 'hub':
+    case 'ap':
+      return [];
+    case 'router':
+    case 'internet':
+      return dev.ports.filter((p) => p.ip);
+    default:
+      return dev.ports.slice(0, 1);
+  }
+}
+
+/** Zeilen unter den IP-Adressen: Router mit Schnittstellennamen, Endgeräte nur die MAC */
+function macLines(dev: DeviceConfig): string[] {
+  const ports = macPorts(dev);
+  if (dev.type === 'router' || dev.type === 'internet') return ports.map((p) => `${p.name}: ${p.mac}`);
+  return ports.map((p) => p.mac);
 }
 
 function maskBits(mask: string): string {

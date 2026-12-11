@@ -854,5 +854,7 @@ tr.result.fail td:last-child { color: #8a1c1c; }
 #app.present .float-bar button { padding: 6px 14px; font-size: 18px; }
 #app.present .dev text.name { font-size: 15px; }
 #app.present .dev text.ip { font-size: 13px; }
+.dev text.ip.mac { fill: var(--muted); font-size: 10px; }
+#app.present .dev text.ip.mac { font-size: 12px; }
 #app.present .link text.port { font-size: 12px; }
 #app.present .link .wire { stroke-width: 3; }

@@ -1446,6 +1446,8 @@
     "exDmzNat": "DMZ mit Destination NAT",
     "exDmzNatTitle": "LAN und DMZ privat, Router mit nur einer öffentlichen Adresse. Portweiterleitung TCP 80 → Webserver 172.16.0.10. Besucher → http://www.firma.example",
     "exVpn": "VPN (Site-to-Site)",
-    "exVpnTitle": "Zentrale und Filiale über einen IPsec-Tunnel (IKEv2). Filiale → http://192.168.1.20 baut den Tunnel auf."
+    "exVpnTitle": "Zentrale und Filiale über einen IPsec-Tunnel (IKEv2). Filiale → http://192.168.1.20 baut den Tunnel auf.",
+    "showMacs": "MAC-Adressen anzeigen",
+    "showMacsTitle": "MAC-Adressen unter den IP-Adressen und beim Überfahren mit der Maus"
   }
 }

@@ -198,6 +198,7 @@ export class Toolbar {
     this.openMenu(anchor, [
       h('div', { class: 'menu-title' }, t('toolbar.menuView')),
       check(t('toolbar.showIps'), app.view.showIps, t('toolbar.showIpsTitle'), () => app.setView({ showIps: !app.view.showIps })),
+      check(t('toolbar.showMacs'), !!app.view.showMacs, t('toolbar.showMacsTitle'), () => app.setView({ showMacs: !app.view.showMacs })),
       check(t('toolbar.showPorts'), app.view.showPorts, t('toolbar.showPortsTitle'), () => app.setView({ showPorts: !app.view.showPorts })),
       check(t('toolbar.darkMode'), app.darkMode, t('toolbar.darkModeTitle'), () => app.setDarkMode(!app.darkMode)),
       this.item(t('toolbar.present'), () => app.setPresent(true), t('toolbar.presentTitle')),

@@ -90,6 +90,8 @@ export interface BrowserState {
 
 export interface ViewOptions {
   showIps: boolean;
+  /** MAC-Adressen unter den IP-Adressen und im Tooltip (Standard: aus) */
+  showMacs?: boolean;
   showPorts: boolean;
   /** Werkzeugleiste sichtbar */
   toolbar: boolean;
