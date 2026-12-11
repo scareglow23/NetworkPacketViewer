@@ -1,5 +1,8 @@
 {
   "app": {
+    "exportEmpty": "The network is empty – nothing to export.",
+    "exportFailed": "The image could not be created.",
+    "exportFileBase": "Network diagram",
     "hideToolbar": "Hide toolbar (T)",
     "showToolbar": "Show toolbar (T)",
     "toolbarOpen": "▲ Toolbar",
@@ -1258,6 +1261,13 @@
     "menuNet": "Network",
     "useIpv6": "Use IPv6",
     "useIpv6Title": "Turn IPv6 on/off for this network (additional fields and protocols)",
+    "menuExport": "Export",
+    "exportPng": "Network diagram as image (PNG)",
+    "exportPngTitle": "Saves the network as an image, e.g. for worksheets (without packets and selection)",
+    "exportSvg": "Network diagram as SVG",
+    "exportSvgTitle": "Saves the network as a vector graphic – scalable to any size, e.g. for Word or Inkscape",
+    "downloadApp": "Download app (offline)",
+    "downloadAppTitle": "Saves PacketViewer as a single HTML file – runs with a double-click, no internet or installation needed",
     "menuLanguage": "Language",
     "languageTitle": "Change the interface language (the page reloads, the network is kept)",
     "examplesTitle": "Example networks",

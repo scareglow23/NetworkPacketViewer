@@ -1,5 +1,8 @@
 {
   "app": {
+    "exportEmpty": "Das Netz ist leer – es gibt nichts zu exportieren.",
+    "exportFailed": "Das Bild konnte nicht erzeugt werden.",
+    "exportFileBase": "Netzplan",
     "hideToolbar": "Werkzeugleiste ausblenden (T)",
     "showToolbar": "Werkzeugleiste einblenden (T)",
     "toolbarOpen": "▲ Leiste",
@@ -1258,6 +1261,13 @@
     "menuNet": "Netz",
     "useIpv6": "IPv6 verwenden",
     "useIpv6Title": "IPv6 in diesem Netz ein-/ausschalten (zusätzliche Felder und Protokolle)",
+    "menuExport": "Exportieren",
+    "exportPng": "Netzplan als Bild (PNG)",
+    "exportPngTitle": "Speichert das Netz als Bild, z. B. für Arbeitsblätter (ohne Pakete und Auswahl)",
+    "exportSvg": "Netzplan als SVG",
+    "exportSvgTitle": "Speichert das Netz als Vektorgrafik – beliebig vergrößerbar, z. B. für Word oder Inkscape",
+    "downloadApp": "App herunterladen (offline)",
+    "downloadAppTitle": "Speichert PacketViewer als eine HTML-Datei – läuft per Doppelklick ohne Internet und Installation",
     "menuLanguage": "Sprache",
     "languageTitle": "Sprache der Oberfläche umstellen (die Seite wird neu geladen, das Netz bleibt erhalten)",
     "examplesTitle": "Beispielnetze",

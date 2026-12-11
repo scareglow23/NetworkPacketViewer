@@ -24,6 +24,8 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 - **OSI-Ansicht im Paket-Popup:** Kapselung beim Absender und Entkapselung beim Empfänger zum Durchschalten; an Switch, Router und antwortenden Geräten **In/Out** nebeneinander; Vergleich mit dem vorigen Hop (was hat der Router geändert?); umschaltbar zwischen OSI- (7) und TCP/IP-Modell (4).
 - **Status-Reiter:** zeigt ARP-, MAC-, Routing- und NAT-Tabelle sowie die DHCP-Vergaben.
 - **Speichern und Laden:** als `.json`-Datei. Zusätzlich wird automatisch im Browser zwischengespeichert.
+- **Export** (Menü „Einstellungen“): Netzplan als Bild (PNG) oder Vektorgrafik (SVG) für Arbeitsblätter, ohne Pakete und Auswahl. „App herunterladen (offline)“ speichert PacketViewer als eine HTML-Datei, die per Doppelklick ohne Internet läuft.
+- **Fenster** lassen sich verschieben und an allen vier Ecken in der Größe ändern.
 
 ## Aufgaben für den Unterricht
 

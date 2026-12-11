@@ -28,6 +28,7 @@ import { SimPanel } from './sim-panel';
 import { DeviceDialog } from './device-dialog';
 import { executeCommand } from './terminal';
 import { h, makeDraggable, storageGet, storageSet } from './dom';
+import { ORIGINAL_HTML } from '../snapshot';
 import { TaskPanel } from './task-panel';
 import { openModal } from './modal';
 import {
@@ -573,8 +574,41 @@ export class App {
     }
   }
 
-  private download(name: string, text: string, mime = 'application/octet-stream'): void {
-    const blob = new Blob([text], { type: mime });
+  /** Netzplan als Bild speichern: PNG (doppelte Auflösung, gut für Arbeitsblätter) oder SVG (verlustfrei skalierbar) */
+  exportImage(format: 'png' | 'svg'): void {
+    const res = this.canvas.exportSvg();
+    if (!res) {
+      this.toast(t('app.exportEmpty'));
+      return;
+    }
+    const name = t('app.exportFileBase');
+    if (format === 'svg') {
+      this.download(`${name}.svg`, res.svg, 'image/svg+xml');
+      return;
+    }
+    const scale = 2;
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = res.width * scale;
+      c.height = res.height * scale;
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0, res.width, res.height);
+      c.toBlob((b) => b && this.download(`${name}.png`, b));
+    };
+    img.onerror = () => this.toast(t('app.exportFailed'));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(res.svg);
+  }
+
+  /** PacketViewer selbst als eine HTML-Datei speichern (läuft offline per Doppelklick) */
+  downloadApp(): void {
+    this.download('PacketViewer.html', ORIGINAL_HTML, 'text/html');
+  }
+
+  private download(name: string, data: string | Blob, mime = 'application/octet-stream'): void {
+    const blob = typeof data === 'string' ? new Blob([data], { type: mime }) : data;
     const url = URL.createObjectURL(blob);
     const a = h('a', { href: url, download: name.replace(/[\\/:*?"<>|]/g, '_') });
     document.body.append(a);

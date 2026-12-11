@@ -12,6 +12,12 @@ import { t } from '../i18n';
 
 const NS = 'http://www.w3.org/2000/svg';
 
+/** Diese berechneten Stile werden beim Export fest eingetragen (die Datei kennt style.css nicht) */
+const EXPORT_STYLES = [
+  'display', 'visibility', 'opacity', 'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray',
+  'stroke-linecap', 'stroke-linejoin', 'paint-order', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'dominant-baseline',
+];
+
 function group(cls: string): SVGGElement {
   const el = document.createElementNS(NS, 'g');
   el.setAttribute('class', cls);
@@ -345,6 +351,34 @@ export class Canvas {
       : '';
     this.overlay.innerHTML =
       (from ? `<line class="rubber${t.kind === 'pdu' ? ' pdu' : ''}" x1="${from.x}" y1="${from.y}" x2="${this.mouse.x}" y2="${this.mouse.y}"/>` : '') + boxSvg;
+  }
+
+  /**
+   * Netzplan als eigenständiges SVG (für Arbeitsblätter): nur Geräte, Kabel und Beschriftungen –
+   * ohne Pakete, Auswahl und Hilfslinien, zugeschnitten auf das Netz. null, wenn das Netz leer ist.
+   */
+  exportSvg(): { svg: string; width: number; height: number } | null {
+    if (!this.app.topo.devices.length) return null;
+    const clone = this.world.cloneNode(true) as SVGGElement;
+    const src = [this.world, ...this.world.querySelectorAll('*')];
+    const dst = [clone, ...clone.querySelectorAll('*')];
+    src.forEach((el, i) => {
+      const cs = getComputedStyle(el);
+      dst[i].setAttribute('style', EXPORT_STYLES.map((p) => `${p}:${cs.getPropertyValue(p)}`).join(';'));
+    });
+    clone.querySelectorAll('.packets, .overlay, .hit, .halo, .wlan-range, title').forEach((el) => el.remove());
+    clone.removeAttribute('transform');
+    // Ausschnitt: alles, was zu Geräten und Kabeln gehört, plus Rand
+    const boxes = [this.linkLayer.getBBox(), this.devLayer.getBBox()].filter((b) => b.width || b.height);
+    const pad = 24;
+    const x = Math.floor(Math.min(...boxes.map((b) => b.x)) - pad);
+    const y = Math.floor(Math.min(...boxes.map((b) => b.y)) - pad);
+    const width = Math.ceil(Math.max(...boxes.map((b) => b.x + b.width)) - x + pad);
+    const height = Math.ceil(Math.max(...boxes.map((b) => b.y + b.height)) - y + pad);
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim() || '#fff';
+    const body = new XMLSerializer().serializeToString(clone);
+    const svg = `<svg xmlns="${NS}" width="${width}" height="${height}" viewBox="${x} ${y} ${width} ${height}"><rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${bg}"/>${body}</svg>`;
+    return { svg, width, height };
   }
 
   renderPackets(items: { d: Delivery; p: number; raw?: number }[], waiting: WaitingPacket[] = []): void {

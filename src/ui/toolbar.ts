@@ -198,6 +198,10 @@ export class Toolbar {
           if (lang !== getLang()) app.setLanguage(lang);
         }),
       ),
+      h('div', { class: 'menu-title' }, t('toolbar.menuExport')),
+      this.item(t('toolbar.exportPng'), () => app.exportImage('png'), t('toolbar.exportPngTitle')),
+      this.item(t('toolbar.exportSvg'), () => app.exportImage('svg'), t('toolbar.exportSvgTitle')),
+      this.item(t('toolbar.downloadApp'), () => app.downloadApp(), t('toolbar.downloadAppTitle')),
     ]);
   }
 
