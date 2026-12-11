@@ -1072,7 +1072,11 @@ export class App {
     if (!(dev instanceof L3Device)) return false; // Switch: leitet nur weiter
     const p = d.frame.payload;
     if (p.kind === 'ARP') return dev.cfg.ports[d.to.port]?.ip === p.targetIp;
-    if (p.kind === 'IPv4') return p.dst === '255.255.255.255' || dev.isLocalIp(p.dst);
+    if (p.kind === 'IPv4') {
+      // NAT-Router: Antwort an die WAN-Adresse geht übersetzt weiter ins LAN – er ist nicht das Ziel
+      if (dev instanceof RouterDevice && dev.natForwards(p, d.to.port)) return false;
+      return p.dst === '255.255.255.255' || dev.isLocalIp(p.dst);
+    }
     if (p.kind === 'IPv6') return dev.isLocalIp6(p.dst);
     return false;
   }

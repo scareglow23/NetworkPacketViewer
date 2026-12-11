@@ -460,6 +460,15 @@ export class RouterDevice extends L3Device {
     return decide(fw, pkt, this.cfg.ports[port]?.name ?? '', this.fwFlows);
   }
 
+  /**
+   * Geht ein Paket an die WAN-Adresse per NAT weiter ins LAN (Antwort auf eine NAT-Verbindung oder Portweiterleitung)?
+   * Dann ist der Router nicht das Ziel, sondern übersetzt nur. Ohne Nebenwirkungen.
+   */
+  natForwards(pkt: Ipv4Packet, port: number): boolean {
+    if (!this.natEnabled || port !== WAN || pkt.dst !== this.cfg.ports[WAN].ip || this.vpnOwner(pkt)) return false;
+    return this.natInbound(structuredClone(pkt), false);
+  }
+
   /** Für die OSI-Ansicht: Wie würde die Firewall ein empfangenes Paket behandeln? (inkl. NAT-Rückübersetzung) */
   firewallPreview(pkt: Ipv4Packet, port: number): FirewallDecision | null {
     if (!this.cfg.firewall?.enabled) return null;

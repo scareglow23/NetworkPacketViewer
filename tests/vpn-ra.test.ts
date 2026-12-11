@@ -187,4 +187,14 @@ describe('VPN End-to-Site (Einwahl)', () => {
     dev2<HostDevice>('Anna').vpnConnect(undefined, undefined, undefined, (l) => out.push(l), () => {});
     expect(out.join()).toContain('Keine VPN-Verbindung eingerichtet');
   });
+
+  it('Heimrouter übersetzt die VPN-Antwort (ESP in UDP 4500) nur per NAT – er ist nicht das Ziel', () => {
+    const { connect, ping, on, dev } = setup();
+    connect('Anna');
+    ping('Anna', '192.168.1.10', 1);
+    const home = dev<RouterDevice>(t('examples.raHome'));
+    const back = on(t('examples.raHome'), 'Switch0').filter((f) => frameEsp(f) && f.payload.kind === 'IPv4' && f.payload.dst === '203.0.113.10');
+    expect(back.length).toBeGreaterThan(0);
+    for (const f of back) if (f.payload.kind === 'IPv4') expect(home.natForwards(f.payload, 2)).toBe(true);
+  });
 });

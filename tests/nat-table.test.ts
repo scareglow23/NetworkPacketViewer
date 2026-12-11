@@ -55,3 +55,27 @@ describe('NAT-Tabellen im Router-Status', () => {
     expect(natTables(router).table).toBeUndefined();
   });
 });
+
+describe('NAT-Router ist bei Antworten nicht das Ziel (kein Haken im Netzplan)', () => {
+  it('Antwort an die WAN-Adresse wird per NAT weitergeleitet, ein Ping an den Router selbst nicht', () => {
+    const { engine, pc, router } = setup();
+    pc.ping('93.184.216.34', () => {}, () => {}, 1);
+    pc.ping('203.0.113.2', () => {}, () => {}, 1);
+    engine.runUntilIdle();
+    const wanIn = engine.log.filter(
+      (e) => e.frame && e.link?.to.device === router.cfg.id && e.link.to.port === 2 && e.frame.payload.kind === 'IPv4' && e.frame.payload.payload.kind === 'ICMP',
+    );
+    expect(wanIn.length).toBeGreaterThan(0);
+    for (const e of wanIn) {
+      const p = e.frame!.payload;
+      if (p.kind === 'IPv4') expect(router.natForwards(p, 2)).toBe(true);
+    }
+    // Ping an die WAN-Adresse von außen (keine NAT-Verbindung): der Router ist selbst das Ziel
+    const own = structuredClone(wanIn[0].frame!.payload);
+    if (own.kind === 'IPv4' && own.payload.kind === 'ICMP') {
+      own.payload.type = 'echo-request';
+      own.payload.id = 4242;
+      expect(router.natForwards(own, 2)).toBe(false);
+    }
+  });
+});
