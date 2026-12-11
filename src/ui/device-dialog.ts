@@ -1075,12 +1075,60 @@ export class DeviceDialog {
       this.commit();
       this.renderTab();
     };
+    // Aufklappbare Abschnitte wie beim Router, Kurzinfo in der Kopfzeile
+    const on = t('sim.common.on');
+    const off = t('sim.common.off');
+    const ranges = [s.dhcp, ...extra].filter((p) => p.enabled).length + (this.app.topo.ipv6 && s.dhcp6?.enabled ? 1 : 0);
     return [
-      h(
-        'p',
-        { class: 'muted' },
-        t('dialog.servicesInfo'),
+      this.section(
+        'server.dhcp',
+        'DHCP',
+        ranges ? t('dialog.secRanges', { n: ranges }) : off,
+        h('p', { class: 'muted' }, t('dialog.servicesInfo')),
+        ...this.dhcpServiceFields(s, extra, addPool),
       ),
+      this.section(
+        'server.dns',
+        t('dialog.dns'),
+        s.dns.enabled ? t('dialog.secRecords', { n: s.dns.records.length }) : off,
+        checkField(t('dialog.active'), s.dns.enabled, (v) => {
+          s.dns.enabled = v;
+          this.commit();
+          this.renderTab();
+        }),
+        textArea(
+          this.app.topo.ipv6 ? t('dialog.dnsRecords6') : t('dialog.dnsRecords'),
+          s.dns.records.map((r) => `${r.name} ${r.ip}`).join('\n'),
+          4,
+          (v) => {
+            s.dns.records = parseRecords(v);
+            this.commit();
+            this.renderTab();
+          },
+          'www.schule.lan 192.168.1.10',
+        ),
+        h('p', { class: 'muted' }, t('dialog.dnsForward')),
+      ),
+      this.section(
+        'server.web',
+        t('dialog.webServer'),
+        s.http.enabled ? on : off,
+        checkField(t('dialog.active'), s.http.enabled, (v) => {
+          s.http.enabled = v;
+          this.commit();
+          this.renderTab();
+        }),
+        textArea(t('dialog.homePage'), s.http.page, 8, (v) => {
+          s.http.page = v;
+          this.commit();
+        }),
+      ),
+    ];
+  }
+
+  /** DHCP-Bereiche des Servers (Bereich 1, weitere Bereiche, DHCPv6) */
+  private dhcpServiceFields(s: NonNullable<DeviceConfig['services']>, extra: DhcpPoolConfig[], addPool: () => void): (HTMLElement | null)[] {
+    return [
       this.poolFields(s.dhcp, t('dialog.range1Note'), { legend: t('dialog.dhcpRangeN', { n: 1 }), named: true }),
       ...extra.map((p, i) =>
         this.poolFields(p, t('dialog.rangeOtherNote'), {
@@ -1095,41 +1143,6 @@ export class DeviceDialog {
       ),
       h('div', { class: 'task-actions' }, h('button', { onClick: addPool }, t('dialog.addRange'))),
       this.app.topo.ipv6 ? this.pool6Fields((s.dhcp6 ??= defaultPool6()), t('dialog.dhcp6ServerNote')) : null,
-      h(
-        'fieldset',
-        {},
-        h('legend', {}, t('dialog.dns')),
-        checkField(t('dialog.active'), s.dns.enabled, (v) => {
-          s.dns.enabled = v;
-          this.commit();
-        }),
-        textArea(
-          this.app.topo.ipv6
-            ? t('dialog.dnsRecords6')
-            : t('dialog.dnsRecords'),
-          s.dns.records.map((r) => `${r.name} ${r.ip}`).join('\n'),
-          4,
-          (v) => {
-            s.dns.records = parseRecords(v);
-            this.commit();
-          },
-          'www.schule.lan 192.168.1.10',
-        ),
-        h('p', { class: 'muted' }, t('dialog.dnsForward')),
-      ),
-      h(
-        'fieldset',
-        {},
-        h('legend', {}, t('dialog.webServer')),
-        checkField(t('dialog.active'), s.http.enabled, (v) => {
-          s.http.enabled = v;
-          this.commit();
-        }),
-        textArea(t('dialog.homePage'), s.http.page, 8, (v) => {
-          s.http.page = v;
-          this.commit();
-        }),
-      ),
     ];
   }
 

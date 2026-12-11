@@ -345,7 +345,9 @@
     "secNoStatic": "keine statischen Routen",
     "secDhcpServer": "Server an",
     "secRelay": "Relay",
-    "secRules": "an · Regeln: {n}"
+    "secRules": "an · Regeln: {n}",
+    "secRanges": "an · Bereiche: {n}",
+    "secRecords": "an · Einträge: {n}"
   },
   "examples": {
     "dnsServerName": "Schul-DNS",
