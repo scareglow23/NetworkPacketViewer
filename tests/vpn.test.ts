@@ -8,8 +8,8 @@ import type { Topology } from '../src/model/topology';
 import { MODP14_G, MODP14_P, modPow } from '../src/sim/vpn';
 import { t } from '../src/i18n';
 import { specToTopology, topologyToSpec } from '../src/model/spec';
-import { inbound } from '../src/ui/osi';
-import { shownBy, type Proto } from '../src/net/packets';
+import { inbound, samePacket } from '../src/ui/osi';
+import { shownBy, type Frame, type Proto } from '../src/net/packets';
 
 const HQ = t('examples.vpnHq');
 const BR = t('examples.vpnBranch');
@@ -157,5 +157,20 @@ describe('VPN Site-to-Site (IKEv2 + ESP)', () => {
     expect(shownBy(only('TCP'), esp)).toBe(false);
     expect(shownBy(only('ICMP'), ike)).toBe(false);
     expect(shownBy(only('VPN'), ike)).toBe(true);
+  });
+
+  it('OSI: Switch erkennt ESP- und IKE-Pakete auf Ein- und Ausgang als dasselbe Paket', () => {
+    const { engine, cfg, ping } = setup();
+    ping('PC1', '192.168.1.10', 1);
+    const sw = cfg('Switch0').id;
+    const isEsp = (f: Frame) => f.payload.kind === 'IPv4' && f.payload.payload.kind === 'ESP';
+    const isIke = (f: Frame) => f.payload.kind === 'IPv4' && f.payload.payload.kind === 'UDP' && f.payload.payload.payload.kind === 'IKE';
+    for (const kind of [isEsp, isIke]) {
+      const ins = engine.log.filter((e) => e.frame && e.link?.to.device === sw && kind(e.frame));
+      const outs = engine.log.filter((e) => e.frame && e.link?.from.device === sw && kind(e.frame));
+      expect(ins.length).toBeGreaterThan(1);
+      // jedes empfangene Paket findet genau ein gesendetes Gegenstück (Switch flutet nicht, MAC ist bekannt)
+      for (const i of ins) expect(outs.filter((o) => samePacket(i.frame!, o.frame!)).length).toBe(1);
+    }
   });
 });

@@ -515,8 +515,11 @@ export function samePacket(a0: Frame, b0: Frame): boolean {
     if (m.kind !== n.kind) return false;
     if (m.kind === 'DNS' && n.kind === 'DNS' && (m.id !== n.id || m.response !== n.response)) return false;
     if (m.kind === 'DHCPv6' && n.kind === 'DHCPv6' && (m.xid !== n.xid || m.op !== n.op)) return false;
+    if (m.kind === 'IKE' && n.kind === 'IKE' && (m.exchange !== n.exchange || m.response !== n.response || m.msgId !== n.msgId || m.spiI !== n.spiI)) return false;
     return !routed || (l4a.srcPort === l4b.srcPort && l4a.dstPort === l4b.dstPort);
   }
+  // ESP (beide außen): dieselbe Security Association und Sequenznummer = dasselbe Paket
+  if (l4a.kind === 'ESP' && l4b.kind === 'ESP') return l4a.spi === l4b.spi && l4a.seq === l4b.seq;
   return false;
 }
 
