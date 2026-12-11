@@ -746,12 +746,13 @@ export class DeviceDialog {
       this.section(
         'router.nat',
         'NAT',
-        cfg.nat ? on : off,
+        cfg.nat ? join(on, !!cfg.portForwards?.length && t('dialog.secFwd', { n: cfg.portForwards.length })) : off,
         checkField(t('dialog.nat'), !!cfg.nat, (v) => {
           cfg.nat = v;
           this.commit();
           this.renderTab();
         }),
+        cfg.nat ? this.portForwardFields(cfg) : null,
       ),
       this.section(
         'router.dhcp',
@@ -762,6 +763,48 @@ export class DeviceDialog {
       ),
       this.section('router.firewall', t('dialog.firewall'), fw?.enabled ? t('dialog.secRules', { n: fw.rules.length }) : off, this.firewallFields(cfg)),
     ];
+  }
+
+  /** Destination NAT: Portweiterleitungen von der WAN-Adresse zu inneren Servern */
+  private portForwardFields(cfg: DeviceConfig): HTMLElement {
+    const list = (cfg.portForwards ??= []);
+    const redraw = () => {
+      this.commit();
+      this.renderTab();
+    };
+    const portInput = (v: number, set: (n: number) => void) => {
+      const el = inlineInput(String(v), (x) => (set(Number(x)), this.commit()), (x) => x.trim() !== '' && isValidPortSpec(x));
+      el.classList.add('narrow');
+      return el;
+    };
+    const wan = cfg.ports[2]?.ip || 'WAN';
+    const rows = list.map((f, i) =>
+      h(
+        'tr',
+        {},
+        h('td', {}, select([['tcp', 'TCP'], ['udp', 'UDP']], f.proto, (v) => ((f.proto = v === 'udp' ? 'udp' : 'tcp'), this.commit()))),
+        h('td', { class: 'nowrap' }, h('span', { class: 'mono muted small' }, `${wan}:`), portInput(f.port, (n) => (f.port = n))),
+        h('td', { class: 'muted' }, '→'),
+        h('td', {}, inlineInput(f.insideIp, (v) => ((f.insideIp = v.trim()), this.commit()), isValidIp, '172.16.0.10')),
+        h('td', {}, portInput(f.insidePort, (n) => (f.insidePort = n))),
+        h('td', {}, h('button', { class: 'mini-btn', title: t('dialog.fwdDelete'), onClick: () => (list.splice(i, 1), redraw()) }, '✕')),
+      ),
+    );
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, t('dialog.fwdTitle')),
+      h('p', { class: 'muted' }, t('dialog.fwdInfo', { wan })),
+      list.length
+        ? h(
+            'table',
+            { class: 'tbl form fwd-table' },
+            h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colProto')), h('th', {}, t('dialog.fwdPublic')), h('th', {}, ''), h('th', {}, t('dialog.fwdInsideIp')), h('th', {}, t('dialog.fwdInsidePort')), h('th', {}, ''))),
+            h('tbody', {}, ...rows),
+          )
+        : null,
+      h('div', { class: 'task-actions' }, h('button', { onClick: () => (list.push({ proto: 'tcp', port: 80, insideIp: '', insidePort: 80 }), redraw()) }, t('dialog.fwdAdd'))),
+    );
   }
 
   /** Firewall: Regeltabelle (von oben nach unten), Standardaktion, stateful */

@@ -3,7 +3,7 @@ import { L3Device } from '../l3';
 import type { StatusTable } from '../device';
 import type { Frame, IpPacket, Ipv4Packet, Ipv6Packet, TcpSegment, UdpDatagram } from '../../net/packets';
 import type { DnsRecord } from '../../model/topology';
-import { BROADCAST_IP } from '../../net/addr';
+import { BROADCAST_IP, isValidIp, isValidMask, sameSubnet } from '../../net/addr';
 import { eq6, isLinkLocal, isMulticast6, isValidIp6, norm6 } from '../../net/ipv6';
 import { escapeHtml, lookupRecord, replyDns, serveHttp } from '../services';
 import type { RouteResult } from '../l3';
@@ -32,7 +32,17 @@ export class InternetDevice extends L3Device {
   }
 
   isLocalIp(ip: string): boolean {
-    return super.isLocalIp(ip) || ip === PUBLIC_DNS || this.records().some((r) => r.ip === ip);
+    return super.isLocalIp(ip) || ip === PUBLIC_DNS || (this.records().some((r) => r.ip === ip) && !this.onCustomerNet(ip));
+  }
+
+  /**
+   * Liegt die Adresse im Netz des Provider-Anschlusses (z. B. die WAN-Adresse eines Kunden-Routers)?
+   * Ein DNS-Eintrag dorthin (z. B. www.firma.example → WAN-Adresse mit Portweiterleitung) ist ein echtes Gerät,
+   * kein virtueller Server der Wolke.
+   */
+  private onCustomerNet(ip: string): boolean {
+    const p = this.cfg.ports[0];
+    return !!p && isValidIp(p.ip) && isValidMask(p.mask) && sameSubnet(ip, p.ip, p.mask);
   }
 
   isLocalIp6(ip: string): boolean {

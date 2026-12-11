@@ -697,6 +697,10 @@ button.primary:hover:not(:disabled) { background: #1a5fcc; }
 .fw-rules input { width: 112px; }
 .fw-rules input.narrow { width: 52px; }
 .fw-rules select { width: auto; min-width: 70px; }
+.fwd-table td { padding: 2px 3px; }
+.fwd-table select { width: auto; }
+.fwd-table input { width: 130px; }
+.fwd-table input.narrow { width: 64px; }
 .nowrap { white-space: nowrap; }
 
 /* Mehrfachauswahl */

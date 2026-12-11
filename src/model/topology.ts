@@ -96,6 +96,18 @@ export interface ServicesConfig {
   dhcp6?: Dhcp6PoolConfig;
 }
 
+/**
+ * Portweiterleitung (Destination NAT, Cisco: ip nat inside source static tcp 172.16.0.10 80 interface WAN 80):
+ * Pakete an WAN-Adresse:port gehen an insideIp:insidePort, die Antworten bekommen wieder die WAN-Adresse.
+ */
+export interface PortForward {
+  proto: 'tcp' | 'udp';
+  /** Port an der WAN-Adresse */
+  port: number;
+  insideIp: string;
+  insidePort: number;
+}
+
 export interface RouteConfig {
   network: string;
   mask: string;
@@ -130,6 +142,8 @@ export interface DeviceConfig {
   /** Router: dynamisches Routing mit RIP (Version 2, vereinfacht) */
   rip?: { enabled: boolean; /** eigene Default-Route an die Nachbarn weitergeben (default-information originate) */ defaultOriginate?: boolean };
   nat?: boolean;
+  /** Router mit NAT: Portweiterleitungen (Destination NAT) von der WAN-Adresse zu inneren Servern */
+  portForwards?: PortForward[];
   dhcpPool?: DhcpPoolConfig;
   /** Switch: Spanning Tree aktiv (Standard: an) */
   stp?: boolean;

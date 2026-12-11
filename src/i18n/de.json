@@ -349,7 +349,15 @@
     "secRelay": "Relay",
     "secRules": "an · Regeln: {n}",
     "secRanges": "an · Bereiche: {n}",
-    "secRecords": "an · Einträge: {n}"
+    "secRecords": "an · Einträge: {n}",
+    "fwdTitle": "Portweiterleitung (Destination NAT)",
+    "fwdInfo": "Pakete an {wan} mit diesem Port gehen an den inneren Server. Firewall-Regeln mit der inneren Adresse schreiben.",
+    "fwdPublic": "Öffentlich (WAN)",
+    "fwdInsideIp": "Innere IP",
+    "fwdInsidePort": "Innerer Port",
+    "fwdAdd": "+ Weiterleitung",
+    "fwdDelete": "Weiterleitung löschen",
+    "secFwd": "{n} Weiterleitung(en)"
   },
   "examples": {
     "dnsServerName": "Schul-DNS",
@@ -436,7 +444,8 @@
       "h1": "Die Regel „erlauben TCP Port 80“ muss vor der Sperre stehen.",
       "h2": "Ping (ICMP) zum Server muss gesperrt sein.",
       "h3": "Sperrt eine Regel zu viel? Nur das Netz 192.168.2.0/24 soll gesperrt werden."
-    }
+    },
+    "dmzNatPage": "Webserver in der DMZ (172.16.0.10), erreicht über die WAN-Adresse 203.0.113.2 per Portweiterleitung."
   },
   "file": {
     "invalidJson": "Die Datei ist kein gültiges JSON.",
@@ -619,7 +628,8 @@
       "echo": "ICMP: Echo-Anfrage → eine Echo-Antwort wird an den Absender gesendet.",
       "icmpResult": "ICMP: {summary} → das Ergebnis wird an ping/tracert gemeldet.",
       "apFlood": "Broadcast oder unbekanntes Ziel: Der Access Point gibt den Frame an Kabel und Funk weiter.",
-      "apBridge": "Der Access Point übersetzt nur zwischen Funk und Kabel – Schicht 3 bis 7 bleiben unverändert."
+      "apBridge": "Der Access Point übersetzt nur zwischen Funk und Kabel – Schicht 3 bis 7 bleiben unverändert.",
+      "dnat": "Destination NAT: Ziel {from} → {to}, dann weiterleiten."
     },
     "field": {
       "srcMac": "Quell-MAC",
@@ -933,7 +943,7 @@
       "natInside": "innen (inside)",
       "natOutside": "außen (outside)",
       "natNoWan": "NAT ist eingeschaltet, aber der WAN-Port hat noch keine IP-Adresse – es wird nichts übersetzt.",
-      "natTableNote": "Pakete aus dem LAN ins Internet bekommen als Absender die WAN-Adresse {wan} mit eigenem Port (PAT). Antworten an diesen Port werden anhand der Tabelle an die innere Adresse zurückgegeben. Bei ICMP steht statt des Ports die Ping-ID.",
+      "natTableNote": "Pakete aus dem LAN ins Internet bekommen als Absender die WAN-Adresse {wan} mit eigenem Port (PAT). Antworten an diesen Port werden anhand der Tabelle an die innere Adresse zurückgegeben. Bei ICMP steht statt des Ports die Ping-ID. „statisch“ = Portweiterleitung.",
       "colInsideLocal": "Innen lokal (privat)",
       "colInsideGlobal": "Innen global (WAN)",
       "colOutsideGlobal": "Außen (Ziel)",
@@ -941,7 +951,9 @@
       "routing6": "IPv6-Routingtabelle",
       "addr6": "IPv6-Adressen",
       "relayTable": "DHCP-Relay (ip helper-address)",
-      "noServerIp": "(keine Server-IP)"
+      "noServerIp": "(keine Server-IP)",
+      "natStatic": "statisch",
+      "natForward": "Weiterleitung"
     },
     "fw": {
       "port": " Port {port}",
@@ -1335,6 +1347,8 @@
     "exDmz": "DMZ mit Firewall – Webserver öffentlich, LAN geschützt",
     "exDmzTitle": "Router mit Firewall und drei Netzen: Der Webserver in der DMZ ist aus dem Internet per HTTP erreichbar (Besucher → http://198.51.100.10), das LAN nicht. Der Webserver selbst darf nicht ins LAN. Regeln und Trefferzähler im Router ansehen",
     "exDns": "DNS – Namen auflösen",
-    "exDnsTitle": "PC0 fragt den Schul-DNS (kennt www.schule.lan und leitet den Rest an 8.8.8.8 weiter), Notebook0 fragt direkt 8.8.8.8 (findet www.schule.lan nicht), PC1 hat keinen DNS-Server (nur IP-Adressen gehen). Mit nslookup oder im Browser ausprobieren"
+    "exDnsTitle": "PC0 fragt den Schul-DNS (kennt www.schule.lan und leitet den Rest an 8.8.8.8 weiter), Notebook0 fragt direkt 8.8.8.8 (findet www.schule.lan nicht), PC1 hat keinen DNS-Server (nur IP-Adressen gehen). Mit nslookup oder im Browser ausprobieren",
+    "exDmzNat": "DMZ mit Destination NAT",
+    "exDmzNatTitle": "LAN und DMZ privat, Router mit nur einer öffentlichen Adresse. Portweiterleitung TCP 80 → Webserver 172.16.0.10. Besucher → http://www.firma.example"
   }
 }

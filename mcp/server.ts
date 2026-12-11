@@ -62,6 +62,9 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
                     "WAN":   {"ip":"203.0.113.2"} },
     "defaultRoute": "203.0.113.1" (= statische Route 0.0.0.0 0.0.0.0 203.0.113.1), "routes": [{"network":"10.0.0.0","mask":"255.0.0.0","nextHop":"192.168.2.2"}],
     "nat": true (PAT am WAN-Port), "dhcpPool": {start,count,mask,gateway,dns}
+    "portForwards": [ {"proto":"tcp","port":80,"to":"172.16.0.10:80"} ] (mit "nat": Destination NAT/Portweiterleitung –
+                 Pakete an WAN-Adresse:port gehen an den inneren Server, Antworten bekommen die WAN-Adresse; die Firewall
+                 prüft danach, Regeln also mit der inneren Adresse)
     "rip": true (dynamisches Routing, RIPv2 vereinfacht: meldet alle eigenen Netze an Nachbarrouter, lernt deren Netze;
                  an allen beteiligten Routern einschalten; statische Routen haben Vorrang; gelernte Routen in "status" mit R)
     "ripDefault": true (mit "rip": eigene defaultRoute per RIP an die anderen Router weitergeben, dort als R* 0.0.0.0/0)

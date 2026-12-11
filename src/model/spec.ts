@@ -106,6 +106,8 @@ export interface DeviceSpec {
   defaultRoute?: string;
   routes?: RouteConfig[];
   nat?: boolean;
+  /** Router mit NAT: Portweiterleitungen (Destination NAT), z. B. [{ "proto": "tcp", "port": 80, "to": "172.16.0.10:80" }] */
+  portForwards?: { proto?: 'tcp' | 'udp'; port: number; to: string }[];
   /** Router: dynamisches Routing mit RIP (meldet alle eigenen Netze an die Nachbarrouter) */
   rip?: boolean;
   /** Router mit RIP: eigene Default-Route per RIP an die anderen Router weitergeben */
@@ -282,6 +284,13 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       // Kurzform im vereinfachten Format: "defaultRoute" = statische Route 0.0.0.0 0.0.0.0 <Next Hop>
       if (s.defaultRoute !== undefined) setDefaultRoute(d, s.defaultRoute);
       if (s.nat !== undefined) d.nat = !!s.nat;
+      if (s.portForwards) {
+        d.portForwards = s.portForwards.map((f) => {
+          const [ip, p] = String(f.to).split(':');
+          ipCheck(`${s.name} portForwards`, ip);
+          return { proto: f.proto === 'udp' ? 'udp' : 'tcp', port: Number(f.port), insideIp: ip, insidePort: p ? Number(p) : Number(f.port) };
+        });
+      }
       if (s.rip !== undefined || s.ripDefault !== undefined) d.rip = { enabled: !!s.rip, ...(s.ripDefault ? { defaultOriginate: true } : {}) };
       if (s.dhcpPool) d.dhcpPool = { ...defaultPool(), enabled: true, ...s.dhcpPool };
       if (s.dhcp6Pool) d.dhcp6Pool = pool6FromSpec(s.dhcp6Pool);
@@ -444,6 +453,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
       const routes = (d.routes ?? []).filter((r) => !(r.network === '0.0.0.0' && r.mask === '0.0.0.0'));
       if (routes.length) s.routes = routes;
       if (d.nat) s.nat = true;
+      if (d.portForwards?.length) s.portForwards = d.portForwards.map((f) => ({ proto: f.proto, port: f.port, to: `${f.insideIp}:${f.insidePort}` }));
       if (d.rip?.enabled) s.rip = true;
       if (d.rip?.enabled && d.rip.defaultOriginate) s.ripDefault = true;
       if (d.dhcpPool?.enabled) s.dhcpPool = d.dhcpPool;
@@ -503,6 +513,7 @@ export function describeTopology(topo: Topology): string {
       d.type === 'router' ? (defaultRouteOf(d) ? `Default-Route ${defaultRouteOf(d)}` : '') : d.gateway ? `GW ${d.gateway}` : '',
       d.dns ? `DNS ${d.dns}` : '',
       d.nat ? 'NAT' : '',
+      d.portForwards?.length ? `Portweiterleitung ${d.portForwards.map((f) => `${f.proto} ${f.port}→${f.insideIp}:${f.insidePort}`).join(', ')}` : '',
       d.dhcpPool?.enabled ? `DHCP-Pool ab ${d.dhcpPool.start}` : '',
       d.type === 'server' && serverPools(d.services).some((p) => p.enabled)
         ? `DHCP-Server: ${serverPools(d.services).filter((p) => p.enabled).map((p) => `${p.name ? p.name + ' ' : ''}ab ${p.start}`).join(', ')}`

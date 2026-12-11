@@ -373,7 +373,10 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
     return steps;
   }
   if (cfg.type === 'router' && cfg.nat && to.port === 2 && p.dst === port.ip && p.payload.kind !== 'ICMP') {
-    s(3, t('osi.in.natBack'), 'forward');
+    const l4 = p.payload;
+    const fwd = cfg.portForwards?.find((x) => x.proto.toUpperCase() === l4.kind && x.port === l4.dstPort);
+    if (fwd) s(3, t('osi.in.dnat', { from: `${p.dst}:${l4.dstPort}`, to: `${fwd.insideIp}:${fwd.insidePort}` }), 'forward');
+    else s(3, t('osi.in.natBack'), 'forward');
     return steps;
   }
   s(3, t('osi.in.v4Mine', { dst: p.dst, what: p.dst === BROADCAST_IP ? t('osi.in.isBroadcast') : t('osi.in.belongsToMe'), kind: p.payload.kind }), 'up');

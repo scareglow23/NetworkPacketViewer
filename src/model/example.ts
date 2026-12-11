@@ -324,6 +324,76 @@ export function createDmzDemo(): Topology {
   return topo;
 }
 
+/** Öffentlicher Name des Webservers im Beispiel „DMZ mit Destination NAT“ (im Internet-DNS → WAN-Adresse) */
+export const DNAT_HOST = 'www.firma.example';
+
+/**
+ * DMZ mit Destination NAT (realistisch): Der Router hat nur eine öffentliche Adresse (WAN 203.0.113.2).
+ * LAN und DMZ sind private Netze. Eine Portweiterleitung schickt TCP 80 an der WAN-Adresse zum Webserver
+ * 172.16.0.10 in der DMZ; im Internet-DNS zeigt www.firma.example auf die WAN-Adresse.
+ *
+ *   Internet + Besucher ─ Switch ─ WAN 203.0.113.2 [Router0: NAT + Firewall] Gi0/0 ─ Switch ─ LAN 192.168.1.0/24
+ *                                       TCP 80 → 172.16.0.10:80             Gi0/1 ─ Switch ─ DMZ 172.16.0.0/24
+ */
+export function createDmzNatDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const inet = add('internet', 160, 120, (d) => {
+    d.services?.dns.records.push({ name: DNAT_HOST, ip: '203.0.113.2' });
+  });
+  const isp = add('switch', 160, 300);
+  const visitor = host('laptop', 60, 480, '203.0.113.50', '203.0.113.1'); // Gateway = Provider: private Adressen sind aus dem Internet nicht erreichbar
+  visitor.name = t('examples.dmzVisitor');
+  visitor.dns = '8.8.8.8';
+  const r = add('router', 460, 300, (d) => {
+    Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[1], { ip: '172.16.0.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
+    setDefaultRoute(d, '203.0.113.1');
+    d.nat = true;
+    // Destination NAT: WAN-Adresse Port 80 → Webserver in der DMZ
+    d.portForwards = [{ proto: 'tcp', port: 80, insideIp: '172.16.0.10', insidePort: 80 }];
+    d.firewall = {
+      ...defaultFirewall(),
+      enabled: true,
+      defaultAction: 'deny',
+      rules: [
+        // 1. HTTP aus dem Internet zum Webserver (nur am WAN-Port: Freigabe der Portweiterleitung).
+        //    Die Firewall prüft nach der Übersetzung, also mit der inneren Adresse. Das LAN darf über Regel 3.
+        { action: 'allow', proto: 'tcp', src: 'any', dst: '172.16.0.10', port: '80', iface: 'WAN' },
+        // 2. Aus der DMZ ins LAN: gesperrt
+        { action: 'deny', proto: 'any', src: '172.16.0.0/24', dst: '192.168.1.0/24', port: '', iface: 'Gi0/1' },
+        // 3. Das LAN darf alles
+        { action: 'allow', proto: 'any', src: '192.168.1.0/24', dst: 'any', port: '', iface: 'Gi0/0' },
+      ],
+    };
+  });
+  const lanSw = add('switch', 780, 170);
+  const pc = host('pc', 640, 0, '192.168.1.10', '192.168.1.1');
+  const nb = host('laptop', 920, 0, '192.168.1.11', '192.168.1.1');
+  const dmzSw = add('switch', 780, 430);
+  const web = host('server', 780, 580, '172.16.0.10', '172.16.0.1');
+  web.name = t('examples.dmzServer');
+  if (web.services) web.services.http.page = dmzNatPage();
+  for (const d of [pc, nb]) d.dns = '8.8.8.8';
+  link(inet, 0, isp, 0);
+  link(visitor, 0, isp, 1);
+  link(r, 2, isp, 2);
+  link(r, 0, lanSw, 0);
+  link(pc, 0, lanSw, 1);
+  link(nb, 0, lanSw, 2);
+  link(r, 1, dmzSw, 0);
+  link(web, 0, dmzSw, 1);
+  return topo;
+}
+
+export const dmzNatPage = (): string => `<!doctype html>
+<html>
+<body style="font-family: sans-serif">
+  <h1>${t('examples.dmzServer')}</h1>
+  <p>${t('examples.dmzNatPage')}</p>
+</body>
+</html>`;
+
 export const dmzPage = (): string => `<!doctype html>
 <html>
 <body style="font-family: sans-serif">

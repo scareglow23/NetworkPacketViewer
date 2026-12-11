@@ -349,7 +349,15 @@
     "secRelay": "relay",
     "secRules": "on · rules: {n}",
     "secRanges": "on · ranges: {n}",
-    "secRecords": "on · records: {n}"
+    "secRecords": "on · records: {n}",
+    "fwdTitle": "Port forwarding (destination NAT)",
+    "fwdInfo": "Packets to {wan} on this port go to the inside server. Write firewall rules with the inside address.",
+    "fwdPublic": "Public (WAN)",
+    "fwdInsideIp": "Inside IP",
+    "fwdInsidePort": "Inside port",
+    "fwdAdd": "+ Forward",
+    "fwdDelete": "Delete forward",
+    "secFwd": "{n} forward(s)"
   },
   "examples": {
     "dnsServerName": "School DNS",
@@ -436,7 +444,8 @@
       "h1": "The rule “allow TCP port 80” must come before the block.",
       "h2": "Ping (ICMP) to the server must be blocked.",
       "h3": "Does a rule block too much? Only the network 192.168.2.0/24 should be blocked."
-    }
+    },
+    "dmzNatPage": "Web server in the DMZ (172.16.0.10), reached via the WAN address 203.0.113.2 by port forwarding."
   },
   "file": {
     "invalidJson": "The file is not valid JSON.",
@@ -619,7 +628,8 @@
       "echo": "ICMP: echo request → an echo reply is sent to the sender.",
       "icmpResult": "ICMP: {summary} → the result is reported to ping/tracert.",
       "apFlood": "Broadcast or unknown destination: the access point forwards the frame to cable and radio.",
-      "apBridge": "The access point only translates between radio and cable – layers 3 to 7 stay unchanged."
+      "apBridge": "The access point only translates between radio and cable – layers 3 to 7 stay unchanged.",
+      "dnat": "Destination NAT: destination {from} → {to}, then forward."
     },
     "field": {
       "srcMac": "Source MAC",
@@ -933,7 +943,7 @@
       "natInside": "inside",
       "natOutside": "outside",
       "natNoWan": "NAT is switched on, but the WAN port has no IP address yet – nothing is translated.",
-      "natTableNote": "Packets from the LAN to the internet get the WAN address {wan} with their own port as source (PAT). Replies to that port are handed back to the inside address using this table. For ICMP the ping ID takes the place of the port.",
+      "natTableNote": "Packets from the LAN to the internet get the WAN address {wan} with their own port as source (PAT). Replies to that port are handed back to the inside address using this table. For ICMP the ping ID takes the place of the port. “static” = port forward.",
       "colInsideLocal": "Inside local (private)",
       "colInsideGlobal": "Inside global (WAN)",
       "colOutsideGlobal": "Outside (destination)",
@@ -941,7 +951,9 @@
       "routing6": "IPv6 routing table",
       "addr6": "IPv6 addresses",
       "relayTable": "DHCP relay (ip helper-address)",
-      "noServerIp": "(no server IP)"
+      "noServerIp": "(no server IP)",
+      "natStatic": "static",
+      "natForward": "forward"
     },
     "fw": {
       "port": " port {port}",
@@ -1335,6 +1347,8 @@
     "exDmz": "DMZ with firewall – public web server, protected LAN",
     "exDmzTitle": "Router with firewall and three networks: the web server in the DMZ can be reached from the internet via HTTP (Visitor → http://198.51.100.10), the LAN cannot. The web server itself may not access the LAN. Look at the rules and hit counters on the router",
     "exDns": "DNS – name resolution",
-    "exDnsTitle": "PC0 asks the school DNS (knows www.schule.lan and forwards everything else to 8.8.8.8), Laptop0 asks 8.8.8.8 directly (cannot find www.schule.lan), PC1 has no DNS server (only IP addresses work). Try it with nslookup or in the browser"
+    "exDnsTitle": "PC0 asks the school DNS (knows www.schule.lan and forwards everything else to 8.8.8.8), Laptop0 asks 8.8.8.8 directly (cannot find www.schule.lan), PC1 has no DNS server (only IP addresses work). Try it with nslookup or in the browser",
+    "exDmzNat": "DMZ with destination NAT",
+    "exDmzNatTitle": "LAN and DMZ private, router with only one public address. Port forward TCP 80 → web server 172.16.0.10. Visitor → http://www.firma.example"
   }
 }
