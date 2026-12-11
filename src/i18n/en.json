@@ -122,6 +122,8 @@
     "portUsed": " (in use)",
     "selectedCount": "{n} devices selected",
     "configure": "⚙ Configure",
+    "pingFrom": "✉ Send ping … (click destination)",
+    "pingHere": "✉ Ping from {from} to here",
     "copy": "⧉ Copy (Ctrl+C)",
     "deleteMany": "🗑 Delete {n} devices (Del)",
     "delete": "🗑 Delete (Del)",

@@ -807,6 +807,13 @@ export class Canvas {
       const multi = app.selection.has(devId) && app.selection.size > 1;
       entries.push(h('div', { class: 'menu-title' }, multi ? t('canvas.selectedCount', { n: app.selection.size }) : dev?.name ?? ''));
       if (!multi) entries.push(btn(t('canvas.configure'), () => app.dialog.open(devId)));
+      // Einfaches Paket: Quelle wählen bzw. – wenn schon eine Quelle gewählt ist – dieses Gerät als Ziel
+      const tool = app.tool;
+      if (!multi && tool.kind === 'pdu' && tool.from && tool.from !== devId) {
+        entries.push(btn(t('canvas.pingHere', { from: this.device(tool.from)?.name ?? '' }), () => app.pduClick(devId)));
+      } else if (!multi && app.canSendPdu(devId)) {
+        entries.push(btn(t('canvas.pingFrom'), () => app.startPduFrom(devId)));
+      }
       entries.push(
         btn(t('canvas.copy'), () => {
           if (!multi) app.setSelection([devId], false);

@@ -910,6 +910,17 @@ export class App {
 
   // ---------- Einfaches Paket (PDU) ----------
 
+  /** Kann dieses Gerät Quelle eines einfachen Pakets sein? (für das Kontextmenü) */
+  canSendPdu(id: string): boolean {
+    return this.engine.device(id) instanceof HostDevice;
+  }
+
+  /** Kontextmenü: Ping von diesem Gerät starten – danach das Ziel anklicken */
+  startPduFrom(id: string): void {
+    this.setTool({ kind: 'pdu' });
+    this.pduClick(id);
+  }
+
   pduClick(id: string): void {
     const tool = this.tool;
     if (tool.kind !== 'pdu') return;
