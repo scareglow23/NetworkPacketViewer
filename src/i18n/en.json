@@ -153,7 +153,8 @@
     "tunnelRa": {
       "up": "VPN {a} → {b}: connected, VPN address {ip}",
       "building": "VPN {a} → {b}: connecting (IKEv2)",
-      "failed": "VPN {a} → {b}: failed – see terminal or status"
+      "failed": "VPN {a} → {b}: failed – see terminal or status",
+      "down": "VPN {a} → {b}: configured, not connected – \"Connect\" in the device dialog or \"vpn connect\" in the terminal"
     }
   },
   "checker": {
@@ -391,7 +392,13 @@
     "raUser": "User",
     "raPassword": "Password",
     "raAdd": "+ User",
-    "raDelete": "Delete user"
+    "raDelete": "Delete user",
+    "vpnClientOn": "VPN connection configured",
+    "vpnGateway": "VPN server (gateway)",
+    "vpnConnect": "Connect",
+    "vpnConnecting": "Connecting …",
+    "vpnDisconnect": "Disconnect",
+    "vpnUp": "🔒 connected – VPN address {ip}"
   },
   "examples": {
     "dnsServerName": "School DNS",
@@ -1559,6 +1566,6 @@
     "showMacs": "Show MAC addresses",
     "showMacsTitle": "MAC addresses below the IP addresses and on mouse hover",
     "exVpnRa": "VPN (end-to-site)",
-    "exVpnRaTitle": "Anna (home office, behind NAT) dials in to HQ: Terminal → vpn connect 203.0.113.2 anna Homeoffice1"
+    "exVpnRaTitle": "Anna (home office, behind NAT) dials in to HQ: open Anna → VPN \"Connect\" (or vpn connect in the terminal), then ping PC0"
   }
 }

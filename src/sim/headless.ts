@@ -102,7 +102,7 @@ export function runCommands(topo: Topology, commands: CommandSpec[], opts: { max
         break;
       case 'vpn': {
         const sub = (args[0] ?? '').toLowerCase();
-        if (sub === 'connect' && args[3] !== undefined) dev.vpnConnect(args[1], args[2], args[3], print, done);
+        if (sub === 'connect' && (args[3] !== undefined || !args[1])) dev.vpnConnect(args[1], args[2], args[3], print, done);
         else if (sub === 'disconnect') print(dev.vpnClient.disconnect(done) ? 'VPN getrennt.' : 'Keine VPN-Verbindung.');
         else print('Syntax: vpn connect <Gateway-IP> <Benutzer> <Passwort> | vpn disconnect');
         break;

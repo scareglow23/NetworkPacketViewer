@@ -361,10 +361,11 @@ export class Canvas {
       const dev = engine.device(h.id);
       if (!(dev instanceof HostDevice)) continue;
       const c = dev.vpnClient;
-      if (c.state === 'down') continue;
-      const gw = routers.find((r) => wanOf(r) === c.gateway);
+      // Eingerichtet, aber nicht verbunden: graue Röhre zum Gateway aus dem Profil
+      const gwIp = c.state === 'down' ? (h.vpnProfile?.gateway ?? '') : c.gateway;
+      const gw = routers.find((r) => wanOf(r) === gwIp);
       if (!gw) continue;
-      const state = c.state === 'up' ? 'up' : c.state === 'failed' ? 'failed' : 'building';
+      const state = c.state === 'up' ? 'up' : c.state === 'failed' ? 'failed' : c.state === 'down' ? 'down' : 'building';
       s += tunnelTube(cablePath(topo, h, gw), state, tDyn(`canvas.tunnelRa.${state}`, { a: h.name, b: gw.name, ip: c.virtIp }));
     }
     return s;

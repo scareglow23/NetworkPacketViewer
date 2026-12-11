@@ -80,6 +80,8 @@ export interface DeviceSpec {
   gateway?: string;
   dns?: string;
   dhcp?: boolean;
+  /** Endgeräte: eingerichtete VPN-Einwahl, z. B. { "gateway": "203.0.113.2", "user": "anna", "password": "geheim" } */
+  vpnClient?: { gateway: string; user: string; password: string };
   // IPv6 (nur wirksam, wenn das Netz "ipv6": true hat)
   /** Endgeräte: statische IPv6-Adresse, optional mit "/64" – ohne Angabe: SLAAC */
   ip6?: string;
@@ -206,6 +208,10 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       if (s.mask !== undefined) d.ports[0].mask = s.mask;
       if (s.gateway !== undefined) d.gateway = s.gateway;
       if (s.dns !== undefined) d.dns = s.dns;
+      if (s.vpnClient && s.type !== 'internet') {
+        ipCheck(`${s.name} vpnClient.gateway`, s.vpnClient.gateway);
+        d.vpnProfile = { gateway: s.vpnClient.gateway, user: String(s.vpnClient.user ?? ''), password: String(s.vpnClient.password ?? '') };
+      }
       ipCheck(`${s.name} IP`, s.ip);
       maskCheck(`${s.name} Maske`, s.mask);
       ipCheck(`${s.name} Gateway`, s.gateway);
@@ -440,6 +446,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
         if (d.gateway) s.gateway = d.gateway;
         if (d.dns) s.dns = d.dns;
       }
+      if (d.vpnProfile?.gateway) s.vpnClient = { ...d.vpnProfile };
       if (topo.ipv6 && d.ip6Mode === 'static' && d.ports[0].ip6) {
         s.ip6 = `${d.ports[0].ip6}/${d.ports[0].prefix6 ?? 64}`;
         if (d.gateway6) s.gateway6 = d.gateway6;

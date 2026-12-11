@@ -153,7 +153,8 @@
     "tunnelRa": {
       "up": "VPN {a} → {b}: verbunden, VPN-Adresse {ip}",
       "building": "VPN {a} → {b}: wird aufgebaut (IKEv2)",
-      "failed": "VPN {a} → {b}: fehlgeschlagen – Terminal oder Status ansehen"
+      "failed": "VPN {a} → {b}: fehlgeschlagen – Terminal oder Status ansehen",
+      "down": "VPN {a} → {b}: eingerichtet, nicht verbunden – im Gerätedialog „Verbinden“ oder im Terminal „vpn connect“"
     }
   },
   "checker": {
@@ -391,7 +392,13 @@
     "raUser": "Benutzer",
     "raPassword": "Passwort",
     "raAdd": "+ Benutzer",
-    "raDelete": "Benutzer löschen"
+    "raDelete": "Benutzer löschen",
+    "vpnClientOn": "VPN-Verbindung eingerichtet",
+    "vpnGateway": "VPN-Server (Gateway)",
+    "vpnConnect": "Verbinden",
+    "vpnConnecting": "Wird verbunden …",
+    "vpnDisconnect": "Trennen",
+    "vpnUp": "🔒 verbunden – VPN-Adresse {ip}"
   },
   "examples": {
     "dnsServerName": "Schul-DNS",
@@ -1559,6 +1566,6 @@
     "showMacs": "MAC-Adressen anzeigen",
     "showMacsTitle": "MAC-Adressen unter den IP-Adressen und beim Überfahren mit der Maus",
     "exVpnRa": "VPN (End-to-Site)",
-    "exVpnRaTitle": "Anna im Homeoffice (hinter NAT) wählt sich in die Zentrale ein: Terminal → vpn connect 203.0.113.2 anna Homeoffice1"
+    "exVpnRaTitle": "Anna im Homeoffice (hinter NAT) wählt sich in die Zentrale ein: Anna öffnen → VPN „Verbinden“ (oder im Terminal vpn connect), dann PC0 anpingen"
   }
 }

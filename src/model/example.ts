@@ -467,6 +467,8 @@ export function createVpnRaDemo(): Topology {
   });
   const anna = host('laptop', 740, 500, '192.168.178.20', '192.168.178.1');
   anna.name = 'Anna';
+  // Eingerichtete VPN-Verbindung (wie unter Windows): verbinden per Knopf im Gerätedialog oder „vpn connect“
+  anna.vpnProfile = { gateway: '203.0.113.2', ...RA_USERS[0] };
   for (const d of [pcA, srv, anna]) d.dns = '8.8.8.8';
   link(inet, 0, isp, 0);
   link(hq, 2, isp, 1);

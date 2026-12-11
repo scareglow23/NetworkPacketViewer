@@ -28,6 +28,7 @@ import { isValidNet } from '../sim/vpn';
 import { isValidIp6, isValidPrefixLen, linkLocal } from '../net/ipv6';
 import type { StatusTable } from '../sim/device';
 import { PUBLIC_DNS } from '../sim/devices/internet';
+import { HostDevice } from '../sim/devices/host';
 import { isValidAddrSpec, isValidPortSpec } from '../sim/firewall';
 import { t, tDyn } from '../i18n';
 
@@ -483,7 +484,58 @@ export class DeviceDialog {
       ),
       dis ? h('p', { class: 'muted' }, t('dialog.viaDhcp')) : null,
       this.ipv6HostFields(cfg),
+      cfg.type === 'server' ? null : this.vpnClientFields(cfg),
     ];
+  }
+
+  /** VPN am Endgerät: eingerichtete Verbindung (Gateway, Benutzer, Passwort) mit Verbinden/Trennen */
+  private vpnClientFields(cfg: DeviceConfig): HTMLElement {
+    const prof = cfg.vpnProfile;
+    const dev = this.app.engine.device(cfg.id);
+    const client = dev instanceof HostDevice ? dev.vpnClient : null;
+    const set = (k: 'gateway' | 'user' | 'password') => (x: string) => {
+      if (cfg.vpnProfile) cfg.vpnProfile[k] = k === 'password' ? x : x.trim();
+      this.commit();
+    };
+    // Verbinden/Trennen läuft über das Terminal – dort stehen die Meldungen wie unter Windows
+    const run = (cmd: string) => {
+      executeCommand(this.app, cfg.id, cmd, () => this.renderTab());
+      this.renderTab();
+    };
+    const up = client?.state === 'up';
+    const busy = !!client?.active && !up;
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, 'VPN'),
+      checkField(t('dialog.vpnClientOn'), !!prof, (x) => {
+        if (x) cfg.vpnProfile = { gateway: '', user: '', password: '' };
+        else delete cfg.vpnProfile;
+        this.commit();
+        this.renderTab();
+      }),
+      prof
+        ? h(
+            'div',
+            {},
+            h(
+              'div',
+              { class: 'grid2' },
+              textField(t('dialog.vpnGateway'), prof.gateway, set('gateway'), { validate: isValidIp, placeholder: '203.0.113.2' }),
+              textField(t('dialog.raUser'), prof.user, set('user'), { placeholder: 'anna' }),
+              textField(t('dialog.raPassword'), prof.password, set('password')),
+            ),
+            h(
+              'div',
+              { class: 'task-actions' },
+              up
+                ? h('button', { onClick: () => run('vpn disconnect') }, t('dialog.vpnDisconnect'))
+                : h('button', { class: 'primary', disabled: busy || !isValidIp(prof.gateway), onClick: () => run('vpn connect') }, busy ? t('dialog.vpnConnecting') : t('dialog.vpnConnect')),
+              h('span', { class: 'muted' }, up ? t('dialog.vpnUp', { ip: client!.virtIp }) : client?.state === 'failed' ? client.error : ''),
+            ),
+          )
+        : null,
+    );
   }
 
   /** IPv6 für Endgeräte/Server – nur sichtbar, wenn IPv6 im Netz eingeschaltet ist */

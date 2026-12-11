@@ -13,7 +13,7 @@ const HELP = [
   '  nslookup <Name>       Namen per DNS auflösen',
   '  arp -a                ARP-Tabelle anzeigen',
   '  arp -d                ARP-Tabelle leeren',
-  '  vpn connect <Gateway> <Benutzer> <Passwort>',
+  '  vpn connect [<Gateway> <Benutzer> <Passwort>]',
   '                        VPN-Verbindung herstellen (IKEv2)',
   '  vpn disconnect        VPN-Verbindung trennen',
   '  vpn status            VPN-Verbindung anzeigen',
@@ -172,8 +172,8 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
       const sub = (args[0] ?? '').toLowerCase();
       if (sub === 'connect') {
         const [, gw, user, password] = args;
-        if (!gw || !user || password === undefined) {
-          print('Syntax: vpn connect <Gateway-IP> <Benutzer> <Passwort>');
+        if (gw && (!user || password === undefined)) {
+          print('Syntax: vpn connect <Gateway-IP> <Benutzer> <Passwort>  (ohne Angaben: eingerichtete Verbindung)');
           break;
         }
         start();

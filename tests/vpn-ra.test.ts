@@ -150,11 +150,13 @@ describe('VPN End-to-Site (Einwahl)', () => {
     const back = specToTopology(spec).topo.devices.find((d) => d.name === HQ)!;
     expect(back.remoteAccess?.enabled).toBe(true);
     expect(back.remoteAccess?.users.map((u) => u.user)).toEqual(['anna']);
+    expect(spec.devices.find((d) => d.name === 'Anna')!.vpnClient).toEqual({ gateway: '203.0.113.2', ...ANNA });
+    expect(specToTopology(spec).topo.devices.find((d) => d.name === 'Anna')!.vpnProfile?.gateway).toBe('203.0.113.2');
   });
 
   it('MCP/headless: vpn connect im Terminal, danach Ping ins Intranet', () => {
     const r = runCommands(createVpnRaDemo(), [
-      { device: 'Anna', command: `vpn connect 203.0.113.2 anna ${ANNA.password}` },
+      { device: 'Anna', command: 'vpn connect' }, // eingerichtetes Profil
       { device: 'Anna', command: 'ping -n 1 192.168.1.20' },
     ]);
     expect(r.results[0].output.join('\n')).toContain('erfolgreich');
@@ -171,5 +173,18 @@ describe('VPN End-to-Site (Einwahl)', () => {
     expect(text).toContain('4500');
     expect(text).toContain('anna');
     expect(steps.at(-1)?.verdict).toBe('forward');
+  });
+
+  it('Eingerichtetes Profil: verbinden ohne Angaben; ohne Profil gibt es einen Hinweis', () => {
+    const { dev, engine } = setup();
+    const anna = dev<HostDevice>('Anna');
+    const lines: string[] = [];
+    anna.vpnConnect(undefined, undefined, undefined, (l) => lines.push(l), () => {});
+    engine.runUntilIdle();
+    expect(anna.vpnClient.state).toBe('up');
+    const { dev: dev2 } = setup((topo) => delete topo.devices.find((d) => d.name === 'Anna')!.vpnProfile);
+    const out: string[] = [];
+    dev2<HostDevice>('Anna').vpnConnect(undefined, undefined, undefined, (l) => out.push(l), () => {});
+    expect(out.join()).toContain('Keine VPN-Verbindung eingerichtet');
   });
 });

@@ -140,6 +140,13 @@ export interface RemoteAccessConfig {
   users: VpnUser[];
 }
 
+/** VPN-Profil am Endgerät: Gateway (WAN-Adresse der Zentrale) und Zugangsdaten */
+export interface VpnProfile {
+  gateway: string;
+  user: string;
+  password: string;
+}
+
 export function defaultRemoteAccess(): RemoteAccessConfig {
   return { enabled: false, pool: '10.10.10.0/24', nets: '', users: [{ user: 'anna', password: '' }] };
 }
@@ -188,6 +195,8 @@ export interface DeviceConfig {
   vpn?: VpnConfig;
   /** Router: VPN-Einwahl für einzelne Geräte (End-to-Site) */
   remoteAccess?: RemoteAccessConfig;
+  /** Endgerät: eingerichtete VPN-Verbindung (wie unter Windows „VPN-Verbindung hinzufügen“) */
+  vpnProfile?: VpnProfile;
   dhcpPool?: DhcpPoolConfig;
   /** Switch: Spanning Tree aktiv (Standard: an) */
   stp?: boolean;

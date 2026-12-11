@@ -126,8 +126,15 @@ export class HostDevice extends L3Device {
     this.vpnClient.receiveEsp(pkt, esp);
   }
 
-  /** VPN-Verbindung herstellen (Terminal: vpn connect <Gateway> <Benutzer> <Passwort>) */
-  vpnConnect(gateway: string, user: string, password: string, print: Print, done: () => void): void {
+  /** VPN-Verbindung herstellen (Terminal: vpn connect [<Gateway> <Benutzer> <Passwort>] – ohne Angaben das eingerichtete Profil) */
+  vpnConnect(gateway: string | undefined, user: string | undefined, password: string | undefined, print: Print, done: () => void): void {
+    const prof = this.cfg.vpnProfile;
+    if (!gateway && prof?.gateway) ({ gateway, user, password } = prof);
+    if (!gateway || !user || password === undefined) {
+      print('Keine VPN-Verbindung eingerichtet. Syntax: vpn connect <Gateway-IP> <Benutzer> <Passwort>');
+      done();
+      return;
+    }
     if (!isValidIp(gateway)) {
       print('Fehler: Bitte die IP-Adresse des VPN-Gateways angeben.');
       done();

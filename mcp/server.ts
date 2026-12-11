@@ -72,6 +72,8 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
                  (VPN-Einwahl End-to-Site, IKEv2 mit EAP-MSCHAPv2: Clients bekommen eine Adresse aus pool und erreichen nets
                   durch den Tunnel; nets "0.0.0.0/0" = Full Tunnel. Einwählen per simulate: "vpn connect <WAN-IP> <user> <passwort>",
                   hinter einem NAT automatisch NAT-Traversal über UDP 4500)
+    Endgerät dazu: "vpnClient": {"gateway":"203.0.113.2","user":"anna","password":"geheim"} – eingerichtetes Profil,
+                 dann genügt "vpn connect" ohne Angaben
     "rip": true (dynamisches Routing, RIPv2 vereinfacht: meldet alle eigenen Netze an Nachbarrouter, lernt deren Netze;
                  an allen beteiligten Routern einschalten; statische Routen haben Vorrang; gelernte Routen in "status" mit R)
     "ripDefault": true (mit "rip": eigene defaultRoute per RIP an die anderen Router weitergeben, dort als R* 0.0.0.0/0)
