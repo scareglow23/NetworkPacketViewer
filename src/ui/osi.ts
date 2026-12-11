@@ -551,9 +551,9 @@ export interface FieldChange {
   why?: string;
 }
 
-type FieldKey = 'srcMac' | 'dstMac' | 'vlanTag' | 'srcIp' | 'dstIp' | 'ttl' | 'hopLimit' | 'srcPort' | 'dstPort' | 'icmpId';
+type FieldKey = 'srcMac' | 'dstMac' | 'vlanTag' | 'srcIp' | 'dstIp' | 'ttl' | 'hopLimit' | 'proto' | 'espSpi' | 'srcPort' | 'dstPort' | 'icmpId';
 
-function fieldsOf(f: Frame): { layer: number; key: FieldKey; value: string }[] {
+function fieldsOf(f: Frame, tunnel = false): { layer: number; key: FieldKey; value: string }[] {
   const out: { layer: number; key: FieldKey; value: string }[] = [
     { layer: 2, key: 'srcMac', value: f.src },
     { layer: 2, key: 'dstMac', value: f.dst },
@@ -567,7 +567,11 @@ function fieldsOf(f: Frame): { layer: number; key: FieldKey; value: string }[] {
       { layer: 3, key: p.kind === 'IPv4' ? 'ttl' : 'hopLimit', value: String(p.kind === 'IPv4' ? p.ttl : p.hopLimit) },
     );
     const x = p.payload;
-    if (x.kind === 'TCP' || x.kind === 'UDP') {
+    // Am VPN-Tunnelende zusätzlich das Protokoll im IP-Header (ICMP/TCP/UDP ↔ ESP) und die SPI
+    if (tunnel) out.push({ layer: 3, key: 'proto', value: x.kind === 'ESP' ? 'ESP (50)' : x.kind });
+    if (x.kind === 'ESP') {
+      out.push({ layer: 3, key: 'espSpi', value: `0x${x.spi}` });
+    } else if (x.kind === 'TCP' || x.kind === 'UDP') {
       out.push({ layer: 4, key: 'srcPort', value: String(x.srcPort) }, { layer: 4, key: 'dstPort', value: String(x.dstPort) });
     } else if (x.kind === 'ICMP') {
       out.push({ layer: 3, key: 'icmpId', value: String(x.id) });
@@ -578,14 +582,30 @@ function fieldsOf(f: Frame): { layer: number; key: FieldKey; value: string }[] {
 
 /** Feldweiser Vergleich mit Begründung, warum sich etwas geändert hat */
 export function hopChanges(before: Frame, after: Frame, senderType: string): FieldChange[] {
-  const a = fieldsOf(before);
-  const b = fieldsOf(after);
+  const isEsp = (f: Frame) => f.payload.kind === 'IPv4' && f.payload.payload.kind === 'ESP';
+  // VPN-Tunnelende: Der Router packt ein (wrap) oder aus (unwrap) – der IP-Header auf dem Kabel ist ein anderer
+  const wrap = isEsp(after) && !isEsp(before);
+  const unwrap = isEsp(before) && !isEsp(after);
+  const tunnel = wrap || unwrap;
+  const a = fieldsOf(before, tunnel);
+  const b = fieldsOf(after, tunnel);
+  // Felder, die es nur auf einer Seite gibt (z. B. Ports im verschlüsselten Teil), auch zeigen
+  const fields = [...b];
+  for (const f of a) if (!fields.some((x) => x.key === f.key)) fields.push({ ...f, value: '' });
+  const order: FieldKey[] = ['srcMac', 'dstMac', 'vlanTag', 'srcIp', 'dstIp', 'ttl', 'hopLimit', 'proto', 'espSpi', 'srcPort', 'dstPort', 'icmpId'];
+  fields.sort((x, y) => order.indexOf(x.key) - order.indexOf(y.key));
+  const hidden = t('osi.field.encrypted');
   const isRouter = senderType === 'router' || senderType === 'internet';
-  return b.map((f) => {
-    const old = a.find((x) => x.key === f.key)?.value ?? '–';
-    const changed = old !== f.value;
+  return fields.map((f) => {
+    const oldRaw = a.find((x) => x.key === f.key)?.value;
+    const old = oldRaw ?? (tunnel ? (wrap ? '–' : hidden) : '–');
+    const now = f.value || (wrap ? hidden : '–');
+    const changed = old !== now;
     let why: string | undefined;
-    if (changed) {
+    if (changed && tunnel && f.key !== 'srcMac' && f.key !== 'dstMac' && f.key !== 'vlanTag') {
+      const k = f.key === 'srcIp' || f.key === 'dstIp' ? 'ip' : f.key === 'ttl' ? 'ttl' : f.key === 'proto' ? 'proto' : f.key === 'espSpi' ? 'spi' : 'l4';
+      why = tDyn(`osi.why.${wrap ? 'wrap' : 'unwrap'}.${k}`);
+    } else if (changed) {
       switch (f.key) {
         case 'srcMac':
           why = isRouter ? t('osi.why.srcMac') : undefined;
@@ -618,6 +638,6 @@ export function hopChanges(before: Frame, after: Frame, senderType: string): Fie
         why = t('osi.why.relay');
       }
     }
-    return { layer: f.layer, key: f.key, field: tDyn(`osi.field.${f.key}`), before: old, after: f.value, changed, why };
+    return { layer: f.layer, key: f.key, field: tDyn(`osi.field.${f.key}`), before: old, after: now, changed, why };
   });
 }

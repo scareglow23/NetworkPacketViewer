@@ -673,7 +673,10 @@
       "srcPort": "Quellport",
       "dstPort": "Zielport",
       "icmpId": "ICMP-ID",
-      "none": "(keins)"
+      "none": "(keins)",
+      "proto": "Protokoll",
+      "espSpi": "ESP-SPI",
+      "encrypted": "🔒 verschlüsselt"
     },
     "why": {
       "srcMac": "Neuer Rahmen: Quell-MAC ist jetzt der Ausgangsport des Routers.",
@@ -684,7 +687,21 @@
       "srcIp": "NAT: Die private Quelladresse wird durch die öffentliche WAN-Adresse ersetzt.",
       "dstIp": "NAT (Rückweg): Die öffentliche Adresse wird wieder in die private Adresse übersetzt.",
       "pat": "PAT: Port bzw. ID werden umgeschrieben, damit mehrere Geräte eine öffentliche Adresse teilen können.",
-      "relay": "DHCP-Relay: Der Router schickt die DHCP-Nachricht als Unicast zum Server bzw. als Broadcast zurück ins Client-Netz."
+      "relay": "DHCP-Relay: Der Router schickt die DHCP-Nachricht als Unicast zum Server bzw. als Broadcast zurück ins Client-Netz.",
+      "wrap": {
+        "ip": "VPN: Neuer äußerer IP-Header von der eigenen WAN-Adresse zur Gegenstelle. Die echten Adressen stecken verschlüsselt im Paket.",
+        "ttl": "VPN: Der äußere Header hat eine eigene TTL. Die TTL des inneren Pakets wurde vorher um 1 verringert.",
+        "proto": "VPN: Der IP-Header enthält jetzt ESP (Protokoll 50) statt des ursprünglichen Protokolls.",
+        "spi": "VPN: Die SPI sagt der Gegenstelle, mit welchem Schlüssel sie entschlüsseln muss.",
+        "l4": "VPN: Ports und IDs liegen im verschlüsselten Teil – unterwegs kann sie niemand lesen."
+      },
+      "unwrap": {
+        "ip": "VPN: Äußerer Header entfernt, das entschlüsselte innere Paket trägt wieder die echten Adressen.",
+        "ttl": "VPN: Jetzt gilt wieder die TTL des inneren Pakets, um 1 verringert.",
+        "proto": "VPN: Nach dem Auspacken wieder das ursprüngliche Protokoll.",
+        "spi": "VPN: Kein ESP mehr – das Paket ist ausgepackt.",
+        "l4": "VPN: Nach dem Entschlüsseln wieder lesbar."
+      }
     },
     "ripRoutes": "Update mit {n} Netz(en)",
     "espHeader": "ESP-Header",
@@ -834,10 +851,11 @@
     "dhExplain": "Diffie-Hellman mit kleinen Zahlen: g = 5, p = 23. A wählt a = 6 und sendet 5⁶ mod 23 = 8. B wählt b = 15 und sendet 5¹⁵ mod 23 = 19. A rechnet 19⁶ mod 23 = 2, B rechnet 8¹⁵ mod 23 = 2. Gleicher Schlüssel, ohne ihn zu senden. Hier mit einer 2048-Bit-Primzahl.",
     "ikeSk": "SK (verschlüsselt mit dem DH-Schlüssel), Inhalt:",
     "ikeChild": "  SA (Child SA, ESP): SPI 0x{spi}, AES-GCM-256",
-    "vpnWrapped": "VPN: Das Paket wurde verschlüsselt und in ein neues IP-Paket {src} → {dst} (ESP) gepackt. Verglichen wird das innere Paket.",
-    "vpnUnwrapped": "VPN: Das Paket kam verschlüsselt im ESP-Paket {src} → {dst} an und wurde ausgepackt. Verglichen wird das innere Paket.",
+    "vpnWrapped": "VPN: Das Paket wurde verschlüsselt und in ein neues IP-Paket {src} → {dst} (ESP) gepackt.",
+    "vpnUnwrapped": "VPN: Das Paket kam verschlüsselt im ESP-Paket {src} → {dst} an und wurde ausgepackt.",
     "vpnEncrypts": "{who} (VPN): packt bis Schicht 3 aus, verschlüsselt das ganze Paket und packt es in ein neues IP-Paket zur Gegenstelle.",
-    "vpnDecrypts": "{who} (VPN): packt das ESP-Paket aus, entschlüsselt das innere Paket und leitet es ins eigene Netz weiter."
+    "vpnDecrypts": "{who} (VPN): packt das ESP-Paket aus, entschlüsselt das innere Paket und leitet es ins eigene Netz weiter.",
+    "vpnSummary": "Merke: Im Tunnel stehen nur die WAN-Adressen der beiden Router im Header. Die echten Adressen, Ports und Daten reisen verschlüsselt mit und kommen am anderen Ende unverändert wieder heraus."
   },
   "pkt": {
     "icmp": {

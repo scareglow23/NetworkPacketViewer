@@ -673,7 +673,10 @@
       "srcPort": "Source port",
       "dstPort": "Destination port",
       "icmpId": "ICMP ID",
-      "none": "(none)"
+      "none": "(none)",
+      "proto": "Protocol",
+      "espSpi": "ESP SPI",
+      "encrypted": "🔒 encrypted"
     },
     "why": {
       "srcMac": "New frame: the source MAC is now the router's outgoing port.",
@@ -684,7 +687,21 @@
       "srcIp": "NAT: the private source address is replaced by the public WAN address.",
       "dstIp": "NAT (return path): the public address is translated back into the private address.",
       "pat": "PAT: port or ID are rewritten so several devices can share one public address.",
-      "relay": "DHCP relay: the router sends the DHCP message as unicast to the server or as broadcast back into the client network."
+      "relay": "DHCP relay: the router sends the DHCP message as unicast to the server or as broadcast back into the client network.",
+      "wrap": {
+        "ip": "VPN: new outer IP header from the own WAN address to the peer. The real addresses are encrypted inside the packet.",
+        "ttl": "VPN: the outer header has its own TTL. The inner packet's TTL was decreased by 1 before.",
+        "proto": "VPN: the IP header now carries ESP (protocol 50) instead of the original protocol.",
+        "spi": "VPN: the SPI tells the peer which key to use for decryption.",
+        "l4": "VPN: ports and IDs are in the encrypted part – nobody can read them on the way."
+      },
+      "unwrap": {
+        "ip": "VPN: outer header removed, the decrypted inner packet carries the real addresses again.",
+        "ttl": "VPN: the inner packet's TTL applies again, decreased by 1.",
+        "proto": "VPN: back to the original protocol after unpacking.",
+        "spi": "VPN: no ESP any more – the packet is unpacked.",
+        "l4": "VPN: readable again after decryption."
+      }
     },
     "ripRoutes": "update with {n} network(s)",
     "espHeader": "ESP header",
@@ -834,10 +851,11 @@
     "dhExplain": "Diffie-Hellman with small numbers: g = 5, p = 23. A picks a = 6 and sends 5⁶ mod 23 = 8. B picks b = 15 and sends 5¹⁵ mod 23 = 19. A computes 19⁶ mod 23 = 2, B computes 8¹⁵ mod 23 = 2. Same key, never sent. Here with a 2048-bit prime.",
     "ikeSk": "SK (encrypted with the DH key), content:",
     "ikeChild": "  SA (child SA, ESP): SPI 0x{spi}, AES-GCM-256",
-    "vpnWrapped": "VPN: the packet was encrypted and packed into a new IP packet {src} → {dst} (ESP). The inner packet is compared.",
-    "vpnUnwrapped": "VPN: the packet arrived encrypted in the ESP packet {src} → {dst} and was unpacked. The inner packet is compared.",
+    "vpnWrapped": "VPN: the packet was encrypted and packed into a new IP packet {src} → {dst} (ESP).",
+    "vpnUnwrapped": "VPN: the packet arrived encrypted in the ESP packet {src} → {dst} and was unpacked.",
     "vpnEncrypts": "{who} (VPN): unpacks up to layer 3, encrypts the whole packet and packs it into a new IP packet to the peer.",
-    "vpnDecrypts": "{who} (VPN): unpacks the ESP packet, decrypts the inner packet and forwards it into the own network."
+    "vpnDecrypts": "{who} (VPN): unpacks the ESP packet, decrypts the inner packet and forwards it into the own network.",
+    "vpnSummary": "Remember: inside the tunnel the header only shows the WAN addresses of the two routers. The real addresses, ports and data travel encrypted and come out unchanged at the other end."
   },
   "pkt": {
     "icmp": {

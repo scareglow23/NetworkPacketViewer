@@ -8,7 +8,7 @@ import type { Topology } from '../src/model/topology';
 import { MODP14_G, MODP14_P, modPow } from '../src/sim/vpn';
 import { t } from '../src/i18n';
 import { specToTopology, topologyToSpec } from '../src/model/spec';
-import { inbound, samePacket } from '../src/ui/osi';
+import { hopChanges, inbound, samePacket } from '../src/ui/osi';
 import { shownBy, type Frame, type Proto } from '../src/net/packets';
 
 const HQ = t('examples.vpnHq');
@@ -172,5 +172,34 @@ describe('VPN Site-to-Site (IKEv2 + ESP)', () => {
       // jedes empfangene Paket findet genau ein gesendetes Gegenstück (Switch flutet nicht, MAC ist bekannt)
       for (const i of ins) expect(outs.filter((o) => samePacket(i.frame!, o.frame!)).length).toBe(1);
     }
+  });
+
+  it('Änderung am Hop: Tunnelende zeigt den Wechsel zwischen äußerem und innerem IP-Header', () => {
+    const { engine, cfg, ping } = setup();
+    ping('PC1', '192.168.1.10', 1);
+    const br = cfg(BR).id;
+    const hq = cfg(HQ).id;
+    const isEsp = (f: Frame) => f.payload.kind === 'IPv4' && f.payload.payload.kind === 'ESP';
+    const pick = (pred: (e: (typeof engine.log)[number]) => boolean) => engine.log.find((e) => e.frame && e.link && pred(e))!.frame!;
+    // Einpacken bei Branch: ICMP aus dem LAN → ESP zur Zentrale
+    const lanIn = pick((e) => e.link!.to.device === br && !isEsp(e.frame!) && e.frame!.payload.kind === 'IPv4' && e.frame!.payload.payload.kind === 'ICMP');
+    const espOut = pick((e) => e.link!.from.device === br && isEsp(e.frame!));
+    const wrap = hopChanges(lanIn, espOut, 'router');
+    const f = (c: ReturnType<typeof hopChanges>, k: string) => c.find((x) => x.key === k)!;
+    expect(f(wrap, 'srcIp')).toMatchObject({ before: '192.168.2.10', after: '203.0.113.3', changed: true });
+    expect(f(wrap, 'dstIp')).toMatchObject({ before: '192.168.1.10', after: '203.0.113.2', changed: true });
+    expect(f(wrap, 'proto')).toMatchObject({ before: 'ICMP', after: 'ESP (50)' });
+    expect(f(wrap, 'icmpId').after).toBe(t('osi.field.encrypted'));
+    expect(f(wrap, 'srcIp').why).toBe(t('osi.why.wrap.ip'));
+    // Auspacken bei HQ: ESP → ICMP ins LAN
+    const espIn = pick((e) => e.link!.to.device === hq && isEsp(e.frame!));
+    const lanOut = pick((e) => e.link!.from.device === hq && !isEsp(e.frame!) && e.frame!.payload.kind === 'IPv4' && e.frame!.payload.payload.kind === 'ICMP');
+    const unwrap = hopChanges(espIn, lanOut, 'router');
+    expect(f(unwrap, 'srcIp')).toMatchObject({ before: '203.0.113.3', after: '192.168.2.10', changed: true });
+    expect(f(unwrap, 'dstIp')).toMatchObject({ before: '203.0.113.2', after: '192.168.1.10', changed: true });
+    expect(f(unwrap, 'espSpi').after).toBe('–');
+    expect(f(unwrap, 'srcIp').why).toBe(t('osi.why.unwrap.ip'));
+    // Ohne Tunnel bleibt die Tabelle wie bisher (kein Protokoll-Feld)
+    expect(hopChanges(lanIn, lanIn, 'switch').some((c) => c.key === 'proto')).toBe(false);
   });
 });

@@ -5,7 +5,7 @@ import type { Endpoint } from '../sim/engine';
 import type { EspPacket, Frame, IkeMessage, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
 import { isNdp, shortBridge, summarize } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
-import { encapsulation, hopChanges, inbound, unwrapTunnel, isResponse, layerLabel, relabel, type LayerModel, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
+import { encapsulation, hopChanges, inbound, isResponse, layerLabel, relabel, type LayerModel, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
 import { L3Device } from '../sim/l3';
 import { DEVICE_LABELS } from '../model/topology';
 import { t } from '../i18n';
@@ -991,8 +991,8 @@ export class PduWindow {
   private renderHop(info: PduInfo, prev: LogEntry | null): (HTMLElement | null)[] {
     if (!prev?.frame || !prev.link || !info.link) return [];
     const sender = this.app.topo.devices.find((d) => d.id === info.link?.from.device);
-    const [prevF, thisF] = unwrapTunnel(prev.frame, info.frame);
-    const changes = hopChanges(prevF, thisF, sender?.type ?? '');
+    // Verglichen wird, was wirklich auf dem Kabel ist – am Tunnelende also äußerer gegen inneren IP-Header
+    const changes = hopChanges(prev.frame, info.frame, sender?.type ?? '');
     const any = changes.some((c) => c.changed);
     const before = `${this.deviceName(prev.link.from.device)} → ${this.deviceName(prev.link.to.device)}`;
     const now = `${this.deviceName(info.link.from.device)} → ${this.deviceName(info.link.to.device)}`;
@@ -1035,7 +1035,7 @@ export class PduWindow {
           ]),
         ),
       ),
-      h('p', { class: 'muted' }, summary),
+      h('p', { class: 'muted' }, vpn ? t('pdu.vpnSummary') : summary),
     ];
   }
 }
