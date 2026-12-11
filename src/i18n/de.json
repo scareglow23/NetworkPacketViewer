@@ -64,7 +64,7 @@
     "hashBad": "✘ Datei wurde verändert!",
     "reviewAfterClose": "Nach dem Schließen wird das Netz der Abgabe auf der Arbeitsfläche angezeigt.",
     "viewNetwork": "Netz ansehen",
-    "pduSourceHost": "Quelle muss ein Endgerät oder Server sein.",
+    "pduSourceHost": "Quelle muss ein Endgerät, Server oder Router sein.",
     "noIp": "{name} hat keine IP-Adresse.",
     "target": "Ziel",
     "busy": "{name} ist noch beschäftigt.",

@@ -31,6 +31,13 @@ import type { Route6Config, RouteConfig } from '../model/topology';
 import { t } from '../i18n';
 
 export const ARP_TIMEOUT = 20;
+/** Wartezeit auf eine Echo-Antwort (ping/tracert) */
+export const PING_TIMEOUT = 40;
+
+export type EchoResult =
+  | { kind: 'reply' | 'ttl' | 'unreachable'; from: string; ttl: number; time: number }
+  | { kind: 'timeout' }
+  | { kind: 'noroute' };
 
 export interface RouteResult {
   port: number;
@@ -47,6 +54,9 @@ export abstract class L3Device extends SimDevice {
   readonly arp = new Map<string, { mac: string; port: number }>();
   private readonly pending = new Map<string, PendingArp>();
   private ephemeral = 49152;
+  /** Wartende ping/tracert-Anfragen (IPv4 und IPv6), Schlüssel "id:seq" */
+  private readonly icmpWaiters = new Map<string, (r: { kind: 'reply' | 'ttl' | 'unreachable'; from: string; ttl: number }) => void>();
+  private echoId = 1;
   protected defaultTtl = 128;
   /** Fingerabdruck der eigenen Adressen, um echte Adressänderungen zu erkennen */
   private ifaceSig = this.addressSignature();
@@ -56,6 +66,54 @@ export abstract class L3Device extends SimDevice {
   reset(): void {
     this.clearCaches();
     this.clearCaches6();
+    this.icmpWaiters.clear();
+  }
+
+  // ---------- Echo (ping/tracert) ----------
+
+  /** Neue Kennung für eine ping-/tracert-Sitzung */
+  nextEchoId(): number {
+    return this.echoId++;
+  }
+
+  /** Sendet einen Echo Request (IPv4 oder IPv6) und meldet Antwort, Fehler oder Zeitüberschreitung. */
+  echo(dst: string, id: number, seq: number, ttl: number, cb: (r: EchoResult) => void, src4 = ''): void {
+    const key = `${id}:${seq}`;
+    const t0 = this.engine.time;
+    let finished = false;
+    let timer = 0;
+    const finish = (r: EchoResult) => {
+      if (finished) return;
+      finished = true;
+      this.icmpWaiters.delete(key);
+      this.engine.clearTimer(timer);
+      cb(r);
+    };
+    timer = this.engine.setTimer(PING_TIMEOUT, () => finish({ kind: 'timeout' }));
+    this.icmpWaiters.set(key, (r) => finish({ ...r, time: this.engine.time - t0 }));
+    let ok: boolean;
+    if (isValidIp6(dst)) {
+      ok = this.sendIp6({ kind: 'IPv6', src: '', dst: norm6(dst), hopLimit: ttl, payload: { kind: 'ICMPv6', type: 'echo-request', id, seq } });
+    } else {
+      // Absender: Adresse der Schnittstelle, über die das Paket hinausgeht (bei Endgeräten die einzige)
+      const r = this.route(dst);
+      const src = src4 || (r && this.cfg.ports[r.port]?.ip) || this.cfg.ports[0]?.ip || '';
+      ok = this.sendIp({ kind: 'IPv4', src, dst, ttl, payload: { kind: 'ICMP', type: 'echo-request', id, seq } });
+    }
+    if (!ok) finish({ kind: 'noroute' });
+  }
+
+  /** Ordnet eine ICMP-Antwort (Echo Reply, TTL abgelaufen, unerreichbar) einer wartenden Anfrage zu. */
+  protected matchEcho(pkt: Ipv4Packet | Ipv6Packet, msg: IcmpMessage | Icmp6Message): boolean {
+    const key = msg.type === 'echo-reply' ? `${msg.id}:${msg.seq}` : msg.original ? `${msg.original.id}:${msg.original.seq}` : '';
+    const w = this.icmpWaiters.get(key);
+    if (!w) return false;
+    w({
+      kind: msg.type === 'echo-reply' ? 'reply' : msg.type === 'time-exceeded' ? 'ttl' : 'unreachable',
+      from: pkt.src,
+      ttl: pkt.kind === 'IPv4' ? pkt.ttl : pkt.hopLimit,
+    });
+    return true;
   }
 
   /** Leert ARP-Tabelle und ARP-Warteschlange (wie "arp -d"). */
@@ -449,7 +507,9 @@ export abstract class L3Device extends SimDevice {
     if (m.mac) this.learn6(pkt.src, m.mac, port);
   }
 
-  protected onIcmp6(_pkt: Ipv6Packet, _m: Icmp6Message, _port: number): void {}
+  protected onIcmp6(pkt: Ipv6Packet, m: Icmp6Message, _port: number): void {
+    this.matchEcho(pkt, m);
+  }
 
   protected handleArp(a: ArpPacket, port: number): void {
     const me = this.cfg.ports[port];
@@ -591,7 +651,9 @@ export abstract class L3Device extends SimDevice {
     }
   }
 
-  protected onIcmp(_pkt: Ipv4Packet, _msg: IcmpMessage, _port: number): void {}
+  protected onIcmp(pkt: Ipv4Packet, msg: IcmpMessage, _port: number): void {
+    this.matchEcho(pkt, msg);
+  }
 
   protected onUdp(_pkt: IpPacket, udp: UdpDatagram, _port: number): void {
     this.drop(t('l3.noUdpService', { port: udp.dstPort }));

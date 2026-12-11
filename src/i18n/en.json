@@ -64,7 +64,7 @@
     "hashBad": "✘ File has been modified!",
     "reviewAfterClose": "After closing, the submitted network is shown on the workspace.",
     "viewNetwork": "View network",
-    "pduSourceHost": "The source must be an end device or server.",
+    "pduSourceHost": "The source must be an end device, server or router.",
     "noIp": "{name} has no IP address.",
     "target": "Destination",
     "busy": "{name} is still busy.",

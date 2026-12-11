@@ -1,7 +1,7 @@
 // Gerätedialog mit Reitern: Konfiguration, Dienste, Eingabeaufforderung, Browser, Status.
 import type { App } from './app';
 import { h, makeDraggable, placeBeside, placeInView, select, storageGet, storageSet } from './dom';
-import { abortCommand, executeCommand } from './terminal';
+import { abortCommand, executeCommand, promptFor } from './terminal';
 import {
   DEVICE_LABELS,
   canUseWlan,
@@ -40,6 +40,8 @@ function tabsFor(cfg: DeviceConfig): TabId[] {
     case 'laptop':
     case 'phone':
       return ['config', 'cmd', 'browser', 'status'];
+    case 'router':
+      return ['config', 'cmd', 'status'];
     default:
       return ['config', 'status'];
   }
@@ -1183,7 +1185,7 @@ export class DeviceDialog {
       }
     });
     // Wie in einer echten Konsole: Prompt direkt unter der Ausgabe, während eines Befehls keine Eingabezeile
-    this.termLine = h('div', { class: 'term-line' }, h('span', { class: 'term-prompt' }, 'C:\\>'), input);
+    this.termLine = h('div', { class: 'term-line' }, h('span', { class: 'term-prompt' }, promptFor(this.app, cfg.id)), input);
     this.termIn = input;
     this.termBox = h('div', { class: 'terminal', tabindex: '0' }, this.termOut, this.termLine);
     this.termBox.addEventListener('click', () => {

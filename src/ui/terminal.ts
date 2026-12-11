@@ -1,6 +1,7 @@
-// Befehlsinterpreter der Eingabeaufforderung auf Endgeräten und Servern.
+// Befehlsinterpreter der Eingabeaufforderung auf Endgeräten und Servern sowie der Router-Konsole (Cisco-Stil).
 import type { App } from './app';
 import { HostDevice } from '../sim/devices/host';
+import { RouterDevice } from '../sim/devices/router';
 
 const HELP = [
   'Verfügbare Befehle:',
@@ -14,6 +15,24 @@ const HELP = [
   '  arp -d                ARP-Tabelle leeren',
   '  cls                   Bildschirm leeren',
 ];
+
+const ROUTER_HELP = [
+  'Exec commands:',
+  '  ping <address> [repeat <n>] [source <interface|address>]',
+  '                                Send echo messages (IPv4/IPv6 address)',
+  '  traceroute <address> [source <interface|address>]',
+  '                                Trace route to destination',
+  '  show ip route                 IP routing table',
+  '  show arp                      ARP table',
+  '  show ip nat translations      NAT translations',
+  '  clear                         Clear the screen',
+];
+
+/** Eingabeaufforderung: Windows bei Endgeräten, Cisco-Stil („Router0#“) beim Router */
+export function promptFor(app: App, id: string): string {
+  const dev = app.engine.device(id);
+  return dev instanceof RouterDevice ? `${dev.cfg.name}#` : 'C:\\>';
+}
 
 /**
  * Führt eine Befehlszeile aus. onDone erhält alle Ausgabezeilen dieses Befehls,
@@ -32,9 +51,9 @@ export function abortCommand(app: App, id: string): void {
 export function executeCommand(app: App, id: string, line: string, onDone?: (lines: string[]) => void): void {
   const dev = app.engine.device(id);
   const term = app.terminal(id);
-  if (!(dev instanceof HostDevice) || term.busy) return;
+  if (!(dev instanceof HostDevice || dev instanceof RouterDevice) || term.busy) return;
   const trimmed = line.trim();
-  term.lines.push(`C:\\>${trimmed}`);
+  term.lines.push(`${promptFor(app, id)}${trimmed}`);
   // Wie unter Windows: Leerzeile zwischen Befehl und Ausgabe
   if (trimmed && !/^(cls|clear)$/i.test(trimmed)) term.lines.push('');
   if (trimmed && term.history[term.history.length - 1] !== trimmed) term.history.push(trimmed);
@@ -63,6 +82,12 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
 
   const [cmdRaw = '', ...args] = trimmed.split(/\s+/);
   const cmd = cmdRaw.toLowerCase();
+  if (dev instanceof RouterDevice) {
+    routerCommand(dev, cmd, args, print, start, done, () => (term.lines = []));
+    if (!started && cmd !== 'cls' && cmd !== 'clear' && cmd !== '') term.lines.push('');
+    app.scheduleUi();
+    return;
+  }
   switch (cmd) {
     case '':
       break;
@@ -143,4 +168,70 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
   // Sofort erledigte Befehle: Leerzeile zur Abgrenzung (asynchrone Befehle machen das in done())
   if (!started && cmd !== 'cls' && cmd !== 'clear' && cmd !== '') term.lines.push('');
   app.scheduleUi();
+}
+
+/** Entfernt „<Schlüsselwort> <Wert>“ aus den Argumenten und liefert den Wert */
+function takeOption(args: string[], key: RegExp): string | undefined {
+  const i = args.findIndex((a) => key.test(a));
+  if (i < 0) return undefined;
+  const [, value] = args.splice(i, 2);
+  return value;
+}
+
+/** Befehle der Router-Konsole (Ausgaben wie Cisco IOS) */
+function routerCommand(
+  dev: RouterDevice,
+  cmd: string,
+  args: string[],
+  print: (s: string) => void,
+  start: () => void,
+  done: () => void,
+  clear: () => void,
+): void {
+  switch (cmd) {
+    case '':
+      break;
+    case '?':
+    case 'help':
+      ROUTER_HELP.forEach(print);
+      break;
+    case 'cls':
+    case 'clear':
+      clear();
+      break;
+    case 'ping': {
+      const rest = [...args];
+      const count = Math.max(1, Math.min(20, parseInt(takeOption(rest, /^(repeat|-n)$/i) ?? '', 10) || 5));
+      const source = takeOption(rest, /^source$/i);
+      if (!rest[0]) {
+        print('% Incomplete command. Usage: ping <address> [repeat <n>] [source <interface|address>]');
+        break;
+      }
+      start();
+      dev.ping(rest[0], print, done, count, source);
+      break;
+    }
+    case 'traceroute':
+    case 'tracert':
+    case 'trace': {
+      const rest = [...args];
+      const source = takeOption(rest, /^source$/i);
+      if (!rest[0]) {
+        print('% Incomplete command. Usage: traceroute <address> [source <interface|address>]');
+        break;
+      }
+      start();
+      dev.traceroute(rest[0], print, done, source);
+      break;
+    }
+    case 'show':
+    case 'sh': {
+      const out = dev.show(args.join(' '));
+      if (out) out.forEach(print);
+      else print('% Incomplete or unknown command. Try: show ip route | show arp | show ip nat translations');
+      break;
+    }
+    default:
+      print(`% Unknown command "${cmd}". Type "?" for a list of commands.`);
+  }
 }

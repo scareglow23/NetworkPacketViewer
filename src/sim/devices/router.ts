@@ -1,5 +1,5 @@
 // Router: Weiterleitung zwischen Netzen, statische Routen, Default-Route, NAT (PAT) am WAN-Port, DHCP-Server.
-import { L3Device } from '../l3';
+import { L3Device, type EchoResult } from '../l3';
 import type { StatusTable } from '../device';
 import { RIP_INFINITY, RIP_IP, RIP_MAC, RIP_PORT, type DhcpMessage, type IcmpType, type IpPacket, type Ipv4Packet, type Ipv6Packet, type RipEntry, type RipMessage, type UdpDatagram } from '../../net/packets';
 import { defaultRouteOf, type Route6Config, type RouteConfig } from '../../model/topology';
@@ -8,6 +8,10 @@ import { BROADCAST_IP, isPrivateIp, isValidIp, isValidMask, networkAddress, pref
 import { DhcpServer, Dhcp6Server, serveDhcp, serveDhcp6 } from '../services';
 import { decide, describeRule, flowKey, type FirewallDecision } from '../firewall';
 import { t } from '../../i18n';
+
+type Print = (line: string) => void;
+/** Wie viele Hops traceroute höchstens verfolgt */
+const TRACE_MAX_HOPS = 15;
 
 export const WAN = 2;
 
@@ -393,6 +397,165 @@ export class RouterDevice extends L3Device {
         original: { dst: pkt.dst, id: pl.kind === 'ICMP' ? pl.id : 0, seq: pl.kind === 'ICMP' ? pl.seq : 0 },
       },
     });
+  }
+
+  // ---------- Konsole: ping / traceroute (Ausgabe wie Cisco IOS, unübersetzt) ----------
+
+  /** Ziel für ping/traceroute prüfen: Der Router kennt keinen DNS-Resolver, nur Adressen. */
+  private consoleTarget(target: string, print: Print): string | null {
+    const s = target.trim();
+    if (isValidIp(s)) return s;
+    if (isValidIp6(s) && this.v6) return norm6(s);
+    print('% Unrecognized host or address, or protocol not running.');
+    return null;
+  }
+
+  /**
+   * Absenderadresse für „ping … source <Schnittstelle|Adresse>“. Ohne Angabe nimmt der Router die Adresse der
+   * Schnittstelle, über die das Paket hinausgeht – die muss das Ziel für seine Antwort aber auch kennen.
+   * Ergebnis: Adresse, '' (keine Angabe) oder null (ungültig, Fehlermeldung ausgegeben).
+   */
+  private consoleSource(source: string | undefined, print: Print): string | null {
+    if (!source) return '';
+    const s = source.trim().toLowerCase();
+    const i = this.cfg.ports.findIndex((p, idx) => this.portConfigured(idx) && (p.name.toLowerCase() === s || p.ip === s));
+    if (i < 0) {
+      print(`% Invalid source address or interface "${source}".`);
+      return null;
+    }
+    return this.cfg.ports[i].ip;
+  }
+
+  /** ping wie bei Cisco: „!“ = Antwort, „.“ = Zeitüberschreitung, „U“ = unerreichbar, „&“ = TTL abgelaufen */
+  ping(target: string, print: Print, done: () => void, count = 5, source?: string): void {
+    const ip = this.consoleTarget(target, print);
+    const src = ip ? this.consoleSource(source, print) : null;
+    if (!ip || src === null || (src && isValidIp6(ip))) {
+      if (ip && src && isValidIp6(ip)) print('% Source option is only supported for IPv4.');
+      done();
+      return;
+    }
+    print('Type escape sequence to abort.');
+    print(`Sending ${count}, 100-byte ICMP Echos to ${ip}, timeout is 2 seconds:`);
+    if (src) print(`Packet sent with a source address of ${src}`);
+    const id = this.nextEchoId();
+    const proto = isValidIp6(ip) ? 'ICMPv6' : 'ICMP';
+    let marks = '';
+    const times: number[] = [];
+    let seq = 0;
+    const sendOne = () => {
+      seq++;
+      this.echo(ip, id, seq, this.defaultTtl, (r: EchoResult) => {
+        if (r.kind === 'reply') times.push(r.time);
+        marks += r.kind === 'reply' ? '!' : r.kind === 'unreachable' ? 'U' : r.kind === 'ttl' ? '&' : '.';
+        if (seq < count) {
+          this.engine.setTimer(1, sendOne);
+          return;
+        }
+        print(marks);
+        const ok = times.length;
+        const rtt = ok ? `, round-trip min/avg/max = ${Math.min(...times)}/${Math.round(times.reduce((a, b) => a + b, 0) / ok)}/${Math.max(...times)} ms` : '';
+        print(`Success rate is ${Math.round((ok / count) * 100)} percent (${ok}/${count})${rtt}`);
+        this.engine.result(this.cfg.id, t(ok ? 'host.pingOk' : 'host.pingTimeout', { target: ip }), ok ? 'ok' : 'fail', proto);
+        done();
+      }, src);
+    };
+    sendOne();
+  }
+
+  /** traceroute wie bei Cisco: eine Probe je Hop, „*“ = keine Antwort, „!H“ = Ziel unerreichbar */
+  traceroute(target: string, print: Print, done: () => void, source?: string): void {
+    const ip = this.consoleTarget(target, print);
+    const src = ip ? this.consoleSource(source, print) : null;
+    if (!ip || src === null || (src && isValidIp6(ip))) {
+      if (ip && src && isValidIp6(ip)) print('% Source option is only supported for IPv4.');
+      done();
+      return;
+    }
+    print('Type escape sequence to abort.');
+    print(`Tracing the route to ${ip}`);
+    print('');
+    const id = this.nextEchoId();
+    let hop = 0;
+    const step = () => {
+      hop++;
+      this.echo(ip, id, hop, hop, (r: EchoResult) => {
+        const n = String(hop).padStart(3);
+        if (r.kind === 'noroute') {
+          print(`${n}  *  (no route)`);
+          done();
+          return;
+        }
+        if (r.kind === 'timeout') print(`${n}  *`);
+        else print(`${n} ${r.from} ${r.time} msec${r.kind === 'unreachable' ? ' !H' : ''}`);
+        if (r.kind === 'reply' || r.kind === 'unreachable' || hop >= TRACE_MAX_HOPS) done();
+        else this.engine.setTimer(1, step);
+      }, src);
+    };
+    step();
+  }
+
+  /** „show …“-Befehle der Router-Konsole (Cisco-Format, unübersetzt); null = unbekannt */
+  show(what: string): string[] | null {
+    const w = what.toLowerCase().trim().split(/\s+/).join(' ');
+    const ports = this.cfg.ports;
+    if (/^ip ro(u(te?)?)?$/.test(w)) {
+      const lines: string[] = [];
+      const via = (nh: string) => {
+        const p = this.connectedPort(nh);
+        return p !== null ? `, ${ports[p].name}` : '';
+      };
+      ports.forEach((p, i) => {
+        if (this.portConfigured(i)) lines.push(`C    ${networkAddress(p.ip, p.mask)}/${prefixLength(p.mask)} is directly connected, ${p.name}`);
+      });
+      let lastResort = '';
+      for (const r of this.cfg.routes ?? []) {
+        if (!isValidIp(r.network) || !isValidMask(r.mask) || !isValidIp(r.nextHop)) continue;
+        const def = prefixLength(r.mask) === 0;
+        if (def && !lastResort) lastResort = r.nextHop;
+        lines.push(`${def ? 'S*' : 'S '}   ${r.network}/${prefixLength(r.mask)} [1/0] via ${r.nextHop}${via(r.nextHop)}`);
+      }
+      if (isValidIp(this.cfg.gateway)) {
+        lastResort ||= this.cfg.gateway;
+        lines.push(`S*   0.0.0.0/0 [1/0] via ${this.cfg.gateway}${via(this.cfg.gateway)}`);
+      }
+      for (const r of this.ripTable.values()) {
+        const def = r.mask === DEFAULT_NET;
+        if (def && !lastResort) lastResort = r.nextHop;
+        lines.push(`${def ? 'R*' : 'R '}   ${r.network}/${prefixLength(r.mask)} [120/${r.metric}] via ${r.nextHop}, ${ports[r.port]?.name ?? '?'}`);
+      }
+      return [
+        'Codes: C - connected, S - static, R - RIP, * - candidate default',
+        '',
+        lastResort ? `Gateway of last resort is ${lastResort} to network 0.0.0.0` : 'Gateway of last resort is not set',
+        '',
+        ...lines,
+      ];
+    }
+    if (/^(ip )?arp$/.test(w)) {
+      const row = (ip: string, age: string, mac: string, port: string) => `Internet  ${ip.padEnd(16)} ${age.padStart(8)}   ${mac.padEnd(18)} ARPA   ${port}`;
+      const lines = ['Protocol  Address          Age (min)   Hardware Addr      Type   Interface'];
+      ports.forEach((p, i) => {
+        if (this.portConfigured(i)) lines.push(row(p.ip, '-', p.mac, p.name));
+      });
+      for (const [ip, e] of this.arp) lines.push(row(ip, '0', e.mac, ports[e.port]?.name ?? '?'));
+      return lines;
+    }
+    if (/^ip nat tr(a(n(s(l(a(t(i(o(ns?)?)?)?)?)?)?)?)?)?$/.test(w)) {
+      if (!this.cfg.nat) return ['% NAT is not configured on this router.'];
+      const wan = ports[WAN]?.ip || '?';
+      const sock = (ip: string, port: number | null) => (port === null ? ip : `${ip}:${port}`);
+      const col = (x: string) => x.padEnd(22);
+      return [
+        `Pro  ${col('Inside global')}${col('Inside local')}${col('Outside local')}Outside global`,
+        ...[...this.natOut.values()].map((e) => {
+          // ICMP: Cisco zeigt bei „outside“ dieselbe ID wie innen global
+          const out = sock(e.outsideIp, e.outsidePort ?? e.publicPort);
+          return `${e.proto.toLowerCase().padEnd(5)}${col(sock(wan, e.publicPort))}${col(sock(e.insideIp, e.insidePort))}${col(out)}${out}`;
+        }),
+      ];
+    }
+    return null;
   }
 
   // ---------- NAT / PAT ----------

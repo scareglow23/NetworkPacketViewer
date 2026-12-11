@@ -912,7 +912,8 @@ export class App {
 
   /** Kann dieses Gerät Quelle eines einfachen Pakets sein? (für das Kontextmenü) */
   canSendPdu(id: string): boolean {
-    return this.engine.device(id) instanceof HostDevice;
+    const dev = this.engine.device(id);
+    return dev instanceof HostDevice || dev instanceof RouterDevice;
   }
 
   /** Kontextmenü: Ping von diesem Gerät starten – danach das Ziel anklicken */
@@ -926,11 +927,11 @@ export class App {
     if (tool.kind !== 'pdu') return;
     const dev = this.engine.device(id);
     if (!tool.from) {
-      if (!(dev instanceof HostDevice)) {
+      if (!(dev instanceof HostDevice || dev instanceof RouterDevice)) {
         this.toast(t('app.pduSourceHost'));
         return;
       }
-      if (!dev.hasIp()) {
+      if (dev instanceof HostDevice ? !dev.hasIp() : !dev.cfg.ports.some((p) => isValidIp(p.ip))) {
         this.toast(t('app.noIp', { name: dev.cfg.name }));
         return;
       }
@@ -952,7 +953,8 @@ export class App {
       return;
     }
     executeCommand(this, from, `ping -n 1 ${ip}`, (lines) => {
-      const ok = lines.some((l) => l.startsWith('Antwort von') && l.includes('Bytes='));
+      // Endgerät (Windows-Ausgabe) oder Router (Cisco-Ausgabe)
+      const ok = lines.some((l) => (l.startsWith('Antwort von') && l.includes('Bytes=')) || l.startsWith('Success rate is 100'));
       this.toast(t(ok ? 'app.pingOk' : 'app.pingFail', { from: fromName, to: target.name, ip }));
     });
   }

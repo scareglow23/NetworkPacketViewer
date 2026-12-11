@@ -10,7 +10,7 @@ import type { WlanProblem } from '../../model/wireless';
 
 export type Print = (line: string) => void;
 
-export const PING_TIMEOUT = 40;
+export { PING_TIMEOUT } from '../l3';
 export const DNS_TIMEOUT = 40;
 export const DHCP_TIMEOUT = 60;
 export const HTTP_TIMEOUT = 80;
@@ -35,11 +35,6 @@ export interface BrowseResult {
   error?: string;
   ip?: string;
 }
-
-type EchoResult =
-  | { kind: 'reply' | 'ttl' | 'unreachable'; from: string; ttl: number; time: number }
-  | { kind: 'timeout' }
-  | { kind: 'noroute' };
 
 interface TcpConn {
   remoteIp: string;
@@ -75,12 +70,9 @@ const WLAN_PROBLEM_DE: Record<WlanProblem, string> = {
 const DHCP_MAX_ATTEMPTS = 4;
 
 export class HostDevice extends L3Device {
-  /** Wartende ping/tracert-Anfragen (IPv4 und IPv6), Schlüssel "id:seq" */
-  private icmpWaiters = new Map<string, (r: { kind: 'reply' | 'ttl' | 'unreachable'; from: string; ttl: number }) => void>();
   private dnsWaiters = new Map<number, (ip: string | null) => void>();
   private tcpConns = new Map<number, TcpConn>();
   private dhcp: DhcpState | null = null;
-  private nextId = 1;
 
   get ip(): string {
     return this.cfg.ports[0]?.ip ?? '';
@@ -96,7 +88,6 @@ export class HostDevice extends L3Device {
 
   reset(): void {
     super.reset();
-    this.icmpWaiters.clear();
     this.dnsWaiters.clear();
     this.tcpConns.clear();
     this.dhcp = null;
@@ -137,26 +128,6 @@ export class HostDevice extends L3Device {
 
   // ---------- ICMP: ping / tracert ----------
 
-  private echo(dst: string, id: number, seq: number, ttl: number, cb: (r: EchoResult) => void): void {
-    const key = `${id}:${seq}`;
-    const t0 = this.engine.time;
-    let finished = false;
-    let timer = 0;
-    const finish = (r: EchoResult) => {
-      if (finished) return;
-      finished = true;
-      this.icmpWaiters.delete(key);
-      this.engine.clearTimer(timer);
-      cb(r);
-    };
-    timer = this.engine.setTimer(PING_TIMEOUT, () => finish({ kind: 'timeout' }));
-    this.icmpWaiters.set(key, (r) => finish({ ...r, time: this.engine.time - t0 }));
-    const ok = isValidIp6(dst)
-      ? this.sendIp6({ kind: 'IPv6', src: '', dst: norm6(dst), hopLimit: ttl, payload: { kind: 'ICMPv6', type: 'echo-request', id, seq } })
-      : this.sendIp({ kind: 'IPv4', src: this.ip, dst, ttl, payload: { kind: 'ICMP', type: 'echo-request', id, seq } });
-    if (!ok) finish({ kind: 'noroute' });
-  }
-
   /** Kann das Gerät dieses Ziel überhaupt ansprechen? (Fehlermeldung oder null) */
   private cannotReach(target: string): string | null {
     if (isValidIp6(target.trim())) return this.v6 ? null : 'Fehler: IPv6 ist in diesem Netz ausgeschaltet.';
@@ -179,7 +150,7 @@ export class HostDevice extends L3Device {
         return;
       }
       print(`Ping wird ausgeführt für ${ip !== target ? `${target} [${ip}]` : ip} mit 32 Bytes Daten:`);
-      const id = this.nextId++;
+      const id = this.nextEchoId();
       let seq = 0;
       let received = 0;
       const next = () => {
@@ -236,7 +207,7 @@ export class HostDevice extends L3Device {
       }
       print(`Routenverfolgung zu ${ip} über maximal ${TRACERT_MAX_HOPS} Hops:`);
       print('');
-      const id = this.nextId++;
+      const id = this.nextEchoId();
       let hop = 0;
       const step = () => {
         hop++;
@@ -263,24 +234,11 @@ export class HostDevice extends L3Device {
   }
 
   protected onIcmp(pkt: Ipv4Packet, msg: IcmpMessage): void {
-    const key =
-      msg.type === 'echo-reply' ? `${msg.id}:${msg.seq}` : msg.original ? `${msg.original.id}:${msg.original.seq}` : '';
-    const w = this.icmpWaiters.get(key);
-    if (!w) {
-      this.drop(t('host.icmpNoRequest'));
-      return;
-    }
-    w({ kind: msg.type === 'echo-reply' ? 'reply' : msg.type === 'time-exceeded' ? 'ttl' : 'unreachable', from: pkt.src, ttl: pkt.ttl });
+    if (!this.matchEcho(pkt, msg)) this.drop(t('host.icmpNoRequest'));
   }
 
   protected onIcmp6(pkt: Ipv6Packet, m: Icmp6Message): void {
-    const key = m.type === 'echo-reply' ? `${m.id}:${m.seq}` : m.original ? `${m.original.id}:${m.original.seq}` : '';
-    const w = this.icmpWaiters.get(key);
-    if (!w) {
-      this.drop(t('host.icmp6NoRequest'));
-      return;
-    }
-    w({ kind: m.type === 'echo-reply' ? 'reply' : m.type === 'time-exceeded' ? 'ttl' : 'unreachable', from: pkt.src, ttl: pkt.hopLimit });
+    if (!this.matchEcho(pkt, m)) this.drop(t('host.icmp6NoRequest'));
   }
 
   // ---------- IPv6: SLAAC ----------
@@ -404,7 +362,7 @@ export class HostDevice extends L3Device {
       cb(null);
       return;
     }
-    const id = this.nextId++;
+    const id = this.nextEchoId();
     let finished = false;
     let timer = 0;
     const finish = (ip: string | null) => {
