@@ -1,5 +1,5 @@
 // Zentrale Anwendung: Zustand, Persistenz, Animationsschleife und Verbindung der UI-Teile.
-import { Engine, type Delivery, type Endpoint } from '../sim/engine';
+import { Engine, type Delivery, type Endpoint, type UserTest } from '../sim/engine';
 import { PduWindow } from './pdu-view';
 import { L3Device } from '../sim/l3';
 import { HostDevice } from '../sim/devices/host';
@@ -128,6 +128,8 @@ export class App {
   taskMode: TaskMode | null = null;
   /** Aufgabe aus einem Aufgabenordner: welcher Ordner, welche Aufgabe darin */
   folder: { folder: number; index: number } | null = null;
+  /** Selbst ausgeführte Tests der Schüler (für Aufgaben mit „selbst testen“) */
+  userTests: UserTest[] = [];
   /** Mehrfachauswahl auf der Arbeitsfläche (Geräte-IDs) */
   selection = new Set<string>();
   private clipboard: { devices: DeviceConfig[]; links: LinkConfig[] } | null = null;
@@ -158,6 +160,13 @@ export class App {
     if (localized) this.save();
     this.loadView();
     this.engine = new Engine(this.topo);
+    // „Selbst testen“: eigene Tests der Schüler mitschreiben
+    this.engine.onUserTest = (test) => {
+      if (!this.task?.selfTest || this.taskMode !== 'student') return;
+      this.userTests = [...this.userTests, test].slice(-500);
+      this.saveTaskState();
+      this.taskPanel.update();
+    };
 
     const header = h('header', { class: 'toolbar' });
     const wrap = h('div', { class: 'canvas-wrap' });
@@ -629,18 +638,19 @@ export class App {
   // ---------- Aufgaben ----------
 
   saveTaskState(): void {
-    storageSet(STORAGE_TASK, this.task ? JSON.stringify({ task: this.task, mode: this.taskMode, folder: this.folder }) : '');
+    storageSet(STORAGE_TASK, this.task ? JSON.stringify({ task: this.task, mode: this.taskMode, folder: this.folder, tests: this.userTests }) : '');
   }
 
   private loadTaskState(): void {
     const raw = storageGet(STORAGE_TASK);
     if (!raw) return;
     try {
-      const s = JSON.parse(raw) as { task?: Task; mode?: TaskMode; folder?: { folder: number; index: number } | null };
+      const s = JSON.parse(raw) as { task?: Task; mode?: TaskMode; folder?: { folder: number; index: number } | null; tests?: UserTest[] };
       if (s.task && (s.mode === 'student' || s.mode === 'author')) {
         this.task = normalizeTask(s.task);
         this.taskMode = s.mode;
         this.folder = s.folder && TASK_FOLDERS[s.folder.folder]?.tasks[s.folder.index] ? s.folder : null;
+        this.userTests = Array.isArray(s.tests) ? s.tests : [];
       }
     } catch {
       /* ignorieren */
@@ -702,6 +712,7 @@ export class App {
     this.task = normalizeTask(task);
     this.folder = folder;
     this.taskMode = mode;
+    this.userTests = [];
     this.view.taskPanel = true;
     this.replaceTopology(work ?? structuredClone(task.start));
     this.saveTaskState();

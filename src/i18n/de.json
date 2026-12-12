@@ -190,7 +190,10 @@
     "noAnswer": "keine Antwort",
     "noContent": "Seite ohne den erwarteten Inhalt",
     "failed": "Prüfung fehlgeschlagen: {msg}",
-    "allowed": "erlaubt: {list}"
+    "allowed": "erlaubt: {list}",
+    "notTested": "noch nicht selbst getestet",
+    "lastTestOk": "dein letzter Test war erfolgreich",
+    "lastTestFail": "dein letzter Test war nicht erfolgreich"
   },
   "common": {
     "dragToMove": "Zum Verschieben ziehen",
@@ -567,6 +570,37 @@
         "hDns": "nslookup zeigt unter „Name“ das Ziel der Weiterleitung und darunter die Adresse.",
         "lRecord": "DNS-Eintrag für ftp.firma.example korrigiert",
         "lDns": "{pc} findet über ftp.firma.example den FTP-Server"
+      }
+    },
+    "fe": {
+      "title": "Fehlersuche Teil 1",
+      "text": "Fünf kleine Netze mit je einem Fehler – von leicht bis etwas kniffliger. Finde heraus, was nicht stimmt, und behebe es.",
+      "t1": {
+        "title": "1 · PC ohne Verbindung",
+        "text": "In diesem kleinen Netz sollen sich alle PCs gegenseitig erreichen.\n\nPC2 bekommt aber keine Verbindung zu den anderen PCs.",
+        "hint": "Vergleiche PC2 mit einem PC, der funktioniert."
+      },
+      "t2": {
+        "title": "2 · Kein Kontakt trotz Kabel",
+        "text": "Alle vier PCs hängen am selben Switch und sollen sich gegenseitig erreichen.\n\nPC3 ist richtig verkabelt, erreicht aber keinen der anderen PCs.",
+        "hint": "Schau dir die IP-Einstellungen von PC3 genau an und vergleiche sie mit den anderen."
+      },
+      "t3": {
+        "title": "3 · Server nicht erreichbar",
+        "text": "Der Server steht in einem anderen Netz und ist über den Router erreichbar.\n\nPC0 erreicht den Server, PC1 nicht. Untereinander erreichen sich PC0 und PC1 aber.",
+        "hint": "Was ist bei PC1 anders als bei PC0?"
+      },
+      "t4": {
+        "title": "4 · Webseite lässt sich nicht öffnen",
+        "text": "Auf dem Server läuft die Schul-Webseite www.schule.lan.\n\nAuf PC1 lässt sie sich im Browser nicht öffnen. Gibt man stattdessen die IP-Adresse des Servers ein, erscheint sie. Auf PC0 funktioniert beides.",
+        "hint": "Mit der IP-Adresse geht es, mit dem Namen nicht – wer übersetzt den Namen in eine Adresse?"
+      },
+      "t5": {
+        "title": "5 · Neuer PC in der Verwaltung",
+        "text": "Am Switch gibt es zwei getrennte Bereiche: Verwaltung und Unterricht.\n\nDer neue PC Verwaltung 3 erreicht die anderen Verwaltungs-PCs nicht. Seine IP-Adresse und das Kabel sind in Ordnung.",
+        "hint": "Am PC selbst ist alles richtig. Wo im Netz wird festgelegt, zu welchem Bereich ein Gerät gehört?",
+        "admin": "PC Verwaltung",
+        "teach": "PC Unterricht"
       }
     }
   },
@@ -1569,7 +1603,10 @@
     "folderDone": "Das war die letzte Aufgabe in diesem Ordner.",
     "folderPos": "Aufgabe {n} von {total}",
     "label": "Anzeigetext in der Checkliste (optional)",
-    "labelPh": "leer = automatische Beschreibung; eigener Text verrät die Lösung nicht"
+    "labelPh": "leer = automatische Beschreibung; eigener Text verrät die Lösung nicht",
+    "selfTest": "Verbindungen müssen die Schüler selbst testen (Ping, Browser, nslookup)",
+    "selfTestNote": "Selbst testen: Eine Verbindung zählt erst, wenn du sie selbst getestet hast – mit ping in der Eingabeaufforderung, dem Werkzeug „Paket“, im Browser oder mit nslookup. Nach einer Änderung erneut testen.",
+    "selfTestAuthor": "Für Schüler zählen Verbindungen erst nach einem eigenen Test. Hier siehst du das automatische Ergebnis."
   },
   "toolbar": {
     "more": "Weitere Funktionen",

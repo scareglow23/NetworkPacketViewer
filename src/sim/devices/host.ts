@@ -239,8 +239,10 @@ export class HostDevice extends L3Device {
 
   ping(target: string, print: Print, done: () => void, count = 4): void {
     const err = this.cannotReach(target);
+    const test = (ok: boolean, ip?: string) => this.engine.userTest({ kind: 'ping', from: this.cfg.id, target, ip, ok });
     if (err) {
       print(err);
+      test(false);
       done();
       return;
     }
@@ -248,6 +250,7 @@ export class HostDevice extends L3Device {
       if (!ip) {
         print(`Ping-Anforderung konnte Host "${target}" nicht finden.`);
         this.engine.result(this.cfg.id, t('host.pingDnsFail', { target }), 'fail', 'DNS');
+        test(false);
         done();
         return;
       }
@@ -263,6 +266,7 @@ export class HostDevice extends L3Device {
           print('');
           print(`Ping-Statistik für ${ip}:`);
           print(`    Pakete: Gesendet = ${count}, Empfangen = ${received}, Verloren = ${lost} (${Math.round((lost / count) * 100)}% Verlust)`);
+          test(received > 0, ip);
           done();
         }
       };
@@ -529,6 +533,7 @@ export class HostDevice extends L3Device {
           } else {
             print(`*** ${dns} findet ${name} nicht (kein Eintrag oder keine Antwort).`);
           }
+          this.engine.userTest({ kind: 'dns', from: this.cfg.id, target: name, ip: ip4 || ip6 || undefined, ok: !!(ip4 || ip6) });
           done();
         };
         if (this.v6) this.resolve(name, finish, 'AAAA');
@@ -744,6 +749,7 @@ export class HostDevice extends L3Device {
     this.resolve(host, (ip) => {
       if (!ip) {
         this.engine.result(this.cfg.id, t('host.webDnsFail', { host }), 'fail', 'DNS');
+        this.engine.userTest({ kind: 'http', from: this.cfg.id, target: host, ok: false });
         done({ ok: false, error: t('host.browseNotFound', { host }) });
         return;
       }
@@ -759,6 +765,7 @@ export class HostDevice extends L3Device {
           r.ok ? 'ok' : 'fail',
           'HTTP',
         );
+        this.engine.userTest({ kind: 'http', from: this.cfg.id, target: host, ip, ok: !!r.ok });
         done({ ...r, ip });
       };
       const timer = this.engine.setTimer(HTTP_TIMEOUT, () =>

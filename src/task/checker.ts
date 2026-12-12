@@ -1,5 +1,5 @@
 // Prüf-Engine: bewertet Regeln in einer unsichtbaren Kopie des Netzes und schlägt Regeln aus einer Lösung vor.
-import { Engine } from '../sim/engine';
+import { Engine, type UserTest } from '../sim/engine';
 import { HostDevice, isApipa } from '../sim/devices/host';
 import { SwitchDevice } from '../sim/devices/switch';
 import { L3SwitchDevice } from '../sim/devices/l3switch';
@@ -14,6 +14,8 @@ export interface CheckResult {
   label: string;
   ok: boolean;
   detail: string;
+  /** „Selbst testen“: noch kein passender eigener Test – Hinweis nicht zeigen */
+  untested?: boolean;
 }
 
 /** Simuliertes Netz für die Prüfung (Kopie, damit die Arbeitsfläche unberührt bleibt). */
@@ -248,6 +250,47 @@ export function evaluate(checks: Check[], topo: Topology): CheckResult[] {
       r = { ok: false, detail: t('checker.failed', { msg: (e as Error).message }) };
     }
     return { check, label: check.label?.trim() || describeCheck(check, topo), ...r };
+  });
+}
+
+/** Host einer URL wie im Browser: ohne http://, ohne Pfad, klein geschrieben */
+const urlHost = (url: string) => {
+  const u = url.trim().replace(/^https?:\/\//i, '');
+  const lit = /^\[([0-9a-fA-F:]+)\]/.exec(u);
+  return (lit ? lit[1] : u.split('/')[0]).toLowerCase().replace(/\.$/, '');
+};
+
+/**
+ * „Selbst testen“: Eine Verbindungsregel (ping, http, dns) zählt nur, wenn der letzte eigene Test
+ * dazu das erwartete Ergebnis hatte – und die automatische Prüfung es bestätigt.
+ * Ohne eigenen Test wird das tatsächliche Ergebnis nicht verraten.
+ */
+export function applySelfTests(results: CheckResult[], tests: UserTest[], topo: Topology): CheckResult[] {
+  return results.map((r) => {
+    const c = r.check;
+    if (c.type !== 'ping' && c.type !== 'http' && c.type !== 'dns') return r;
+    const from = findRef(topo, c.from)?.id ?? c.from;
+    const mine = tests.filter((x) => x.from === from);
+    let matching: UserTest[];
+    let expect = true;
+    if (c.type === 'ping') {
+      expect = c.expect;
+      const target = findRef(topo, c.to);
+      const ips = target ? target.ports.flatMap((p) => [p.ip, p.ip6 ?? '']).filter(Boolean) : [c.to.trim()];
+      matching = mine.filter((x) => x.kind === 'ping' && (ips.some((ip) => ip === x.ip || ip === x.target) || (!!target && x.target.toLowerCase() === target.name.toLowerCase())));
+    } else if (c.type === 'http') {
+      expect = c.expect;
+      const host = urlHost(c.url);
+      matching = mine.filter((x) => x.kind === 'http' && x.target.toLowerCase() === host);
+    } else {
+      const name = c.name.trim().toLowerCase().replace(/\.$/, '');
+      // nslookup oder ein erfolgreicher Aufruf über den Namen (ping, Browser)
+      matching = mine.filter((x) => x.target.toLowerCase().replace(/\.$/, '') === name && (x.kind === 'dns' || x.ok));
+    }
+    const last = matching[matching.length - 1];
+    if (!last) return { ...r, ok: false, detail: t('checker.notTested'), untested: true };
+    if (last.ok !== expect) return { ...r, ok: false, detail: t(last.ok ? 'checker.lastTestOk' : 'checker.lastTestFail') };
+    return r;
   });
 }
 

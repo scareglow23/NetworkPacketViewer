@@ -13,7 +13,7 @@ describe('Aufgabenordner', () => {
         const solved = evaluate(ex.task.checks, ex.solution());
         expect(solved.filter((r) => !r.ok).map((r) => `${r.label}: ${r.detail}`)).toEqual([]);
         const next = folder.tasks[i + 1];
-        if (next) expect(next.task.start).toEqual(ex.solution());
+        if (next && folder.chained) expect(next.task.start).toEqual(ex.solution());
       });
     });
   }

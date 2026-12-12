@@ -17,7 +17,7 @@ import {
   type Task,
 } from '../model/task';
 import { DEVICE_LABELS, DEVICE_TYPES, isEndDevice, type DeviceType, type Topology } from '../model/topology';
-import { evaluate, score, suggestChecks, type CheckResult } from '../task/checker';
+import { applySelfTests, evaluate, score, suggestChecks, type CheckResult } from '../task/checker';
 import { TASK_FOLDERS } from '../task/folders';
 import { t } from '../i18n';
 
@@ -88,7 +88,7 @@ export class TaskPanel {
       this.staticKey = sKey;
       this.renderStatic();
     }
-    const key = JSON.stringify(this.app.topo) + JSON.stringify(task.checks);
+    const key = JSON.stringify(this.app.topo) + JSON.stringify(task.checks) + `|${task.selfTest}|${this.app.userTests.length}`;
     if (key !== this.evalKey) {
       this.evalKey = key;
       window.clearTimeout(this.timer);
@@ -99,7 +99,8 @@ export class TaskPanel {
   evaluateNow(): CheckResult[] {
     const task = this.app.task;
     if (!task) return [];
-    this.results = evaluate(task.checks, this.app.topo);
+    const results = evaluate(task.checks, this.app.topo);
+    this.results = task.selfTest && this.app.taskMode === 'student' ? applySelfTests(results, this.app.userTests, this.app.topo) : results;
     this.renderChecklist();
     return this.results;
   }
@@ -230,6 +231,10 @@ export class TaskPanel {
           h('button', { class: 'primary', onClick: () => this.editCheck(null) }, t('taskPanel.addCheck')),
           h('button', { onClick: () => this.suggest() }, t('taskPanel.suggestions')),
         ),
+        lockCheck(t('taskPanel.selfTest'), !!task.selfTest, (v) => {
+          task.selfTest = v || undefined;
+          this.invalidate();
+        }),
       ),
       h(
         'details',
@@ -268,7 +273,7 @@ export class TaskPanel {
           { class: 'check-body' },
           h('div', {}, r.label),
           h('div', { class: 'muted' }, r.detail),
-          !r.ok && r.check.hint && !author ? h('div', { class: 'check-hint' }, `💡 ${r.check.hint}`) : null,
+          !r.ok && !r.untested && r.check.hint && !author ? h('div', { class: 'check-hint' }, `💡 ${r.check.hint}`) : null,
         ),
         h('span', { class: 'pts' }, t('app.pointsShort', { n: r.check.points })),
         author
@@ -316,6 +321,7 @@ export class TaskPanel {
         h('span', { class: 'muted' }, t('app.points', { points, max })),
       ),
       h('div', { class: 'progress' }, h('div', { class: 'bar' + (pct === 100 ? ' done' : ''), style: `width:${pct}%` })),
+      task.selfTest ? h('p', { class: 'self-test-note' }, author ? t('taskPanel.selfTestAuthor') : t('taskPanel.selfTestNote')) : h('span'),
       h('ol', { class: 'checklist' }, ...items),
       done,
     );

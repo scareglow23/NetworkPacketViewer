@@ -190,7 +190,10 @@
     "noAnswer": "no answer",
     "noContent": "page without the expected content",
     "failed": "check failed: {msg}",
-    "allowed": "allowed: {list}"
+    "allowed": "allowed: {list}",
+    "notTested": "not tested yourself yet",
+    "lastTestOk": "your last test was successful",
+    "lastTestFail": "your last test was not successful"
   },
   "common": {
     "dragToMove": "Drag to move",
@@ -567,6 +570,37 @@
         "hDns": "nslookup shows the target of the forwarding under \"Name\" and the address below it.",
         "lRecord": "DNS record for ftp.firma.example corrected",
         "lDns": "{pc} finds the FTP server via ftp.firma.example"
+      }
+    },
+    "fe": {
+      "title": "Troubleshooting part 1",
+      "text": "Five small networks with one fault each – from easy to a little trickier. Find out what is wrong and fix it.",
+      "t1": {
+        "title": "1 · PC without a connection",
+        "text": "In this small network all PCs should reach each other.\n\nBut PC2 cannot connect to the other PCs.",
+        "hint": "Compare PC2 with a PC that works."
+      },
+      "t2": {
+        "title": "2 · No contact despite the cable",
+        "text": "All four PCs are connected to the same switch and should reach each other.\n\nPC3 is cabled correctly but cannot reach any of the other PCs.",
+        "hint": "Take a close look at PC3's IP settings and compare them with the others."
+      },
+      "t3": {
+        "title": "3 · Server not reachable",
+        "text": "The server is in a different network and can be reached via the router.\n\nPC0 reaches the server, PC1 does not. PC0 and PC1 do reach each other, though.",
+        "hint": "What is different on PC1 compared to PC0?"
+      },
+      "t4": {
+        "title": "4 · Web page does not open",
+        "text": "The school web page www.schule.lan runs on the server.\n\nOn PC1 it does not open in the browser. If you enter the server's IP address instead, it appears. On PC0 both work.",
+        "hint": "It works with the IP address but not with the name – who translates the name into an address?"
+      },
+      "t5": {
+        "title": "5 · New PC in the office",
+        "text": "The switch has two separate areas: office and teaching.\n\nThe new PC Office 3 cannot reach the other office PCs. Its IP address and cable are fine.",
+        "hint": "Everything on the PC itself is correct. Where in the network is it decided which area a device belongs to?",
+        "admin": "PC Office",
+        "teach": "PC Teaching"
       }
     }
   },
@@ -1569,7 +1603,10 @@
     "folderDone": "That was the last task in this folder.",
     "folderPos": "Task {n} of {total}",
     "label": "Text shown in the checklist (optional)",
-    "labelPh": "empty = automatic description; your own text does not give away the solution"
+    "labelPh": "empty = automatic description; your own text does not give away the solution",
+    "selfTest": "Students must test connections themselves (ping, browser, nslookup)",
+    "selfTestNote": "Test it yourself: a connection only counts once you have tested it yourself – with ping in the command prompt, the “Packet” tool, in the browser or with nslookup. Test again after a change.",
+    "selfTestAuthor": "For students, connections only count after their own test. Here you see the automatic result."
   },
   "toolbar": {
     "more": "More functions",

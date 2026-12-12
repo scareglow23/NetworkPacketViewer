@@ -133,6 +133,8 @@ export interface Task {
   locks: TaskLocks;
   /** Zufallswert für Prüfsummen */
   salt: string;
+  /** Verbindungsregeln (Ping, Webseite, DNS) zählen erst, wenn die Schüler sie selbst getestet haben */
+  selfTest?: boolean;
 }
 
 export interface TaskFile {

@@ -76,6 +76,18 @@ function createSimDevice(cfg: DeviceConfig, engine: Engine): SimDevice {
   }
 }
 
+/** Ein Test, den jemand selbst ausgeführt hat (ping, Browser, nslookup) – für Aufgaben mit „selbst testen“. */
+export interface UserTest {
+  kind: 'ping' | 'http' | 'dns';
+  /** ID des Geräts, von dem aus getestet wurde */
+  from: string;
+  /** eingegebenes Ziel (Adresse, Name bzw. Host der URL) */
+  target: string;
+  /** aufgelöste Adresse, falls bekannt */
+  ip?: string;
+  ok: boolean;
+}
+
 export class Engine {
   static readonly MAX_LOG = 1000;
   /** Höchstzahl gleichzeitig übertragener Frames (Schutz vor Broadcast-Stürmen) */
@@ -101,6 +113,13 @@ export class Engine {
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  /** Wird bei selbst ausgeführten Tests aufgerufen (nur in der Oberfläche gesetzt, nicht bei der Prüfung). */
+  onUserTest?: (test: UserTest) => void;
+
+  userTest(test: UserTest): void {
+    this.onUserTest?.(test);
   }
 
   /** Benachrichtigt die Oberfläche über Änderungen. */

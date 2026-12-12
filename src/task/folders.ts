@@ -2,7 +2,7 @@
 // Jede Aufgabe startet mit dem Netz, in dem die vorige gelöst ist – alles andere ist schon vorbereitet.
 import { createFirmennetzDemo } from '../model/example';
 import { emptyTask, newId, type Check, type CheckDraft } from '../model/task';
-import type { DeviceConfig, Topology } from '../model/topology';
+import { connect, createDevice, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import type { ExampleTask } from './examples';
 import { t, tDyn } from '../i18n';
 
@@ -10,6 +10,8 @@ export interface TaskFolder {
   title: string;
   text: string;
   tasks: ExampleTask[];
+  /** Bauen die Aufgaben aufeinander auf (nächste startet mit der Lösung der vorigen)? */
+  chained?: boolean;
 }
 
 const c = (x: CheckDraft): Check => ({ ...x, id: newId() }) as Check;
@@ -130,7 +132,160 @@ function firmennetzFolder(): TaskFolder {
     { type: 'dns', from: pc(20, 'EG'), name: 'ftp.firma.example', expectIp: '203.0.113.21', points: 3, label: l(5, 'lDns', { pc: t('examples.firma.v20') + '-EG' }), hint: h(5, 'hDns') },
   ]);
 
-  return { title: t('examples.ft.title'), text: t('examples.ft.text'), tasks: [t1, t2, t3, t4, t5] };
+  return { title: t('examples.ft.title'), text: t('examples.ft.text'), tasks: [t1, t2, t3, t4, t5], chained: true };
 }
 
-export const TASK_FOLDERS: TaskFolder[] = [firmennetzFolder()];
+// ---------- Fehlersuche für Einsteiger ----------
+// Fünf kleine Netze mit je einem Fehler. Die Texte beschreiben nur das Problem, die Checkliste
+// prüft nur das Ergebnis (Ping, Webseite) und verrät die Ursache nicht.
+
+function builder() {
+  const topo: Topology = { devices: [], links: [] };
+  const add = (type: DeviceType, x: number, y: number, setup?: (d: DeviceConfig) => void) => {
+    const d = createDevice(type, x, y, topo);
+    setup?.(d);
+    topo.devices.push(d);
+    return d;
+  };
+  const link = (a: DeviceConfig, pa: number, b: DeviceConfig, pb: number) => connect(topo, { device: a.id, port: pa }, { device: b.id, port: pb });
+  /** PC mit fester Adresse (Maske /24) */
+  const pc = (x: number, y: number, ip: string, gateway = '', dns = '') =>
+    add('pc', x, y, (d) => {
+      d.ports[0].ip = ip;
+      d.ports[0].mask = '255.255.255.0';
+      d.gateway = gateway;
+      d.dns = dns;
+    });
+  return { topo, add, link, pc };
+}
+
+function beginnerFolder(): TaskFolder {
+  const k = (n: number, key: string) => tDyn(`examples.fe.t${n}.${key}`);
+  const make = (n: number, topo: Topology, checks: CheckDraft[], fix: (t: Topology) => void): ExampleTask => {
+    const task = emptyTask(topo);
+    task.title = k(n, 'title');
+    task.text = k(n, 'text');
+    task.checks = checks.map(c);
+    task.locks.allowAdd = false;
+    task.locks.allowDelete = false;
+    task.selfTest = true; // die Schüler sollen selbst testen (ping, Browser)
+    return {
+      task,
+      solution: () => {
+        const s = structuredClone(task.start);
+        fix(s);
+        return s;
+      },
+    };
+  };
+  const byId = (topo: Topology, id: string) => topo.devices.find((d) => d.id === id)!;
+  const pings = (pairs: [DeviceConfig, DeviceConfig][], n: number, expect = true): CheckDraft[] =>
+    pairs.map(([a, b]) => ({ type: 'ping', from: a.id, to: b.id, expect, points: 2, hint: k(n, 'hint') }));
+
+  // 1: Ein PC hat keine IP-Adresse
+  const e1 = (() => {
+    const { topo, add, link, pc } = builder();
+    const sw = add('switch', 400, 140);
+    const a = pc(180, 340, '192.168.1.10');
+    const b = pc(400, 360, '192.168.1.11');
+    const x = pc(620, 340, '');
+    [a, b, x].forEach((d, i) => link(d, 0, sw, i));
+    return make(1, topo, pings([[x, a], [x, b], [a, x]], 1), (s) => (byId(s, x.id).ports[0].ip = '192.168.1.12'));
+  })();
+
+  // 2: Ein PC liegt in einem anderen Netz
+  const e2 = (() => {
+    const { topo, add, link, pc } = builder();
+    const sw = add('switch', 430, 140);
+    const pcs = ['192.168.1.10', '192.168.1.11', '192.168.1.12', '192.168.2.13'].map((ip, i) => pc(150 + i * 190, 350, ip));
+    pcs.forEach((d, i) => link(d, 0, sw, i));
+    const [a, b, c2, x] = pcs;
+    return make(2, topo, pings([[x, a], [x, c2], [b, x]], 2), (s) => (byId(s, x.id).ports[0].ip = '192.168.1.13'));
+  })();
+
+  // 3: Bei einem PC fehlt das Standardgateway
+  const e3 = (() => {
+    const { topo, add, link, pc } = builder();
+    const r = add('router', 430, 110, (d) => {
+      Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
+      Object.assign(d.ports[1], { ip: '192.168.2.1', mask: '255.255.255.0' });
+    });
+    const sw = add('switch', 260, 250);
+    const a = pc(140, 420, '192.168.1.10', '192.168.1.1');
+    const x = pc(380, 420, '192.168.1.11', '');
+    const srv = add('server', 640, 300, (d) => {
+      Object.assign(d.ports[0], { ip: '192.168.2.10', mask: '255.255.255.0' });
+      d.gateway = '192.168.2.1';
+    });
+    link(r, 0, sw, 0);
+    link(a, 0, sw, 1);
+    link(x, 0, sw, 2);
+    link(r, 1, srv, 0);
+    return make(
+      3,
+      topo,
+      [
+        ...pings([[x, srv]], 3),
+        { type: 'ping', from: x.id, to: a.id, expect: true, points: 1 },
+        { type: 'ping', from: a.id, to: srv.id, expect: true, points: 1 },
+      ],
+      (s) => (byId(s, x.id).gateway = '192.168.1.1'),
+    );
+  })();
+
+  // 4: Bei einem PC ist der falsche DNS-Server eingetragen
+  const e4 = (() => {
+    const { topo, add, link, pc } = builder();
+    const sw = add('switch', 430, 140);
+    const srv = add('server', 700, 330, (d) => {
+      Object.assign(d.ports[0], { ip: '192.168.1.10', mask: '255.255.255.0' });
+      d.services!.dns = { enabled: true, records: [{ name: 'www.schule.lan', ip: '192.168.1.10' }] };
+      d.services!.http.page = `<!doctype html>\n<html><body style="font-family:sans-serif">\n  <h1>${t('examples.schoolServer')}</h1>\n</body></html>`;
+    });
+    const a = pc(160, 350, '192.168.1.20', '', '192.168.1.10');
+    const x = pc(430, 380, '192.168.1.21', '', '192.168.1.30');
+    link(a, 0, sw, 1);
+    link(x, 0, sw, 2);
+    link(srv, 0, sw, 0);
+    return make(
+      4,
+      topo,
+      [
+        { type: 'http', from: x.id, url: 'www.schule.lan', contains: t('examples.schoolServer'), expect: true, points: 3, hint: k(4, 'hint') },
+        { type: 'http', from: x.id, url: '192.168.1.10', contains: '', expect: true, points: 1 },
+        { type: 'http', from: a.id, url: 'www.schule.lan', contains: '', expect: true, points: 1 },
+      ],
+      (s) => (byId(s, x.id).dns = '192.168.1.10'),
+    );
+  })();
+
+  // 5: Ein Switch-Port steht im falschen VLAN
+  const e5 = (() => {
+    const { topo, add, link, pc } = builder();
+    const vlans = [10, 10, 20, 20, 20]; // Port des neuen PCs (Fa0/5) steht falsch in VLAN 20
+    const sw = add('switch', 520, 110, (d) => vlans.forEach((v, i) => (d.ports[i].vlan = v)));
+    const pcs = ['192.168.10.11', '192.168.10.12', '192.168.20.11', '192.168.20.12', '192.168.10.13'].map((ip, i) => pc(100 + i * 210, 330 + Math.abs(i - 2) * -40 + 40, ip));
+    pcs.forEach((d, i) => link(d, 0, sw, i));
+    // Namen nach den Bereichen: „PC Verwaltung 1“ …, der neue PC ist „PC Verwaltung 3“
+    const names = [k(5, 'admin'), k(5, 'admin'), k(5, 'teach'), k(5, 'teach'), k(5, 'admin')];
+    const nr = [1, 2, 1, 2, 3];
+    pcs.forEach((d, i) => (d.name = `${names[i]} ${nr[i]}`));
+    const [v1, v2, u1, , x] = pcs;
+    return make(
+      5,
+      topo,
+      [
+        ...pings([[x, v1], [x, v2]], 5),
+        { type: 'ping', from: v1.id, to: v2.id, expect: true, points: 1 },
+        { type: 'ping', from: x.id, to: u1.id, expect: false, points: 1 },
+      ],
+      (s) => (byType(s, 'switch').ports[4].vlan = 10),
+    );
+  })();
+
+  return { title: t('examples.fe.title'), text: t('examples.fe.text'), tasks: [e1, e2, e3, e4, e5] };
+}
+
+const byType = (topo: Topology, type: DeviceType) => topo.devices.find((d) => d.type === type)!;
+
+export const TASK_FOLDERS: TaskFolder[] = [firmennetzFolder(), beginnerFolder()];
