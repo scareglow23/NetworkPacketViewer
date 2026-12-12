@@ -189,7 +189,8 @@
     "returns": "returns {ip}",
     "noAnswer": "no answer",
     "noContent": "page without the expected content",
-    "failed": "check failed: {msg}"
+    "failed": "check failed: {msg}",
+    "allowed": "allowed: {list}"
   },
   "common": {
     "dragToMove": "Drag to move",
@@ -517,6 +518,56 @@
       "v30": "Lab",
       "v40": "Marketing",
       "v99": "IT"
+    },
+    "ft": {
+      "title": "Setting up a company network",
+      "text": "A company network across three floors and a data center is set up step by step. Each task starts with the network in which the previous one is solved.",
+      "t1": {
+        "title": "1 · VLANs and trunks",
+        "text": "The company is moving into a new building. The departments are spread across all floors and get their own VLANs:\n  VLAN 10 – Admin\n  VLAN 20 – Research\n  VLAN 30 – Lab\n  VLAN 40 – Marketing\n  VLAN 99 – IT (data center)\n\nThe floor switches are already configured: the PC ports belong to the VLAN of the department, Fa0/1 is the uplink to the core switch and set up as a trunk (tagged, 802.1Q).\n\nConfigure the core switch (port 1 = Gi0/1 … port 8 = Gi0/8):\n• Ports 1–3 lead to the floors (2nd floor, 1st floor, ground floor).\n• Port 7 leads to the switch in the data center.\nThink about each port: which VLANs have to run over it – and does it have to be tagged for that?\nExtra: only allow the VLANs on the trunks that are needed on the respective floor.\n\nNo DHCP server reaches the floors yet – so the PCs give themselves APIPA addresses (169.254.x.x). That is enough to test within a VLAN: PCs of the same department must reach each other across the floors, PCs of different departments must not.",
+        "hTrunk": "Which VLANs are on this floor – one or several?",
+        "hRz": "Which VLAN do the data center and IT belong to?",
+        "hPing": "The floor switches send the frames tagged. If they arrive at an access port on the core switch, they are dropped.",
+        "hSep": "Different VLANs must not reach each other without a router – are all ports in the same VLAN?",
+        "lPort": "Core switch: port {port} ({name}, to {floor}) set up correctly",
+        "lRz": "Core switch: port 7 (Gi0/7, to the data center) set up correctly",
+        "lAllowed": "Extra: port {port} ({name}) only allows the VLANs that exist on {floor}",
+        "hAllowed": "Which departments are on this floor? Only their VLANs need to cross the trunk – field \"Allowed VLANs\"."
+      },
+      "t2": {
+        "title": "2 · IP networks and gateways",
+        "text": "The VLANs are in place. Now they get IP networks. The core switch is a layer 3 switch and is to be the default gateway for every VLAN. Its VLAN interfaces Vlan10 … Vlan99 already exist but have no address yet.\n\n• VLAN 10–40: split the private range 172.16.0.0/12 into four subnets of equal size – in ascending order, VLAN 10 gets the first.\n• VLAN 99 (data center and IT): the complete private network 10.0.0.0/8.\n• The default gateway is always the last possible IP address in the network.\n\nEnter the gateway address and the subnet mask on every VLAN interface.\n\nServer1 (10.0.0.10) in the data center is already set up. The IT PCs get their address from it – use them to test the gateways.",
+        "hGw": "Four networks of equal size: how many more bits does the mask need? The gateway is the address directly before the network's broadcast address.",
+        "hMask": "How many ones does the new mask have – and what does that look like as a dotted mask?",
+        "hGw99": "What is the last usable address in 10.0.0.0/8, and what is its mask?",
+        "hPing": "The IT PCs send everything for other networks to their gateway 10.255.255.254 – does Vlan99 have its address yet?",
+        "lGw": "Vlan{vlan}: gateway address correct",
+        "lMask": "Vlan{vlan}: subnet mask correct",
+        "lPing": "IT-PC1 reaches the gateway of VLAN {vlan}"
+      },
+      "t3": {
+        "title": "3 · Troubleshooting: no address via DHCP",
+        "text": "An employee in administration reports that nothing works. ipconfig shows:\n  IPv4 address . . . : 169.254.x.x\n  Subnet mask  . . . : 255.255.0.0\n\nAll clients in VLANs 10–40 have such addresses. Only the IT PCs in VLAN 99 get an address from the right range from the DHCP server.\n\nServer1 (10.0.0.10) hands out the addresses centrally and has a matching range for every VLAN.\n\nFind the cause and fix it so that all clients get an address from the network of their VLAN.\nTip: afterwards run ipconfig /renew in a PC's terminal – or \"Reset all\".",
+        "hDhcp": "The DHCP request is a broadcast. How far does it get? Watch ipconfig /renew on this PC in simulation mode."
+      },
+      "t4": {
+        "title": "4 · Default route and NAT",
+        "text": "All clients have addresses and reach each other across all VLANs. But nobody gets into the Internet yet.\n\nThe core switch is connected to the router via the transfer network 192.168.250.0/30:\n  Core switch Gi0/8: 192.168.250.1\n  Router Gi0/0:      192.168.250.2\nThe router already knows the way back to the internal networks and has the public address 198.51.100.2/30 from the provider on its WAN port.\n\n1. Add the necessary route on the core switch.\n2. The company only gets one single public IPv4 address from the provider. Make sure on the router that all internal devices can still communicate with the Internet.\n\nTest with tracert 8.8.8.8 and in the browser with www.example.com.",
+        "hRoute": "All internal networks are directly connected to the core switch. What does it need for all other destinations?",
+        "hNat": "Private addresses are not routed on the Internet. What does the router have to do with the source addresses?",
+        "hPing": "tracert shows how far the packets get: to the gateway, to the router – or further?",
+        "hHttp": "The browser needs DNS (8.8.8.8 on the Internet) and a connection to the outside.",
+        "lRoute": "Core switch: route for all other destinations",
+        "lNat": "Router: Internet access with a single public address"
+      },
+      "t5": {
+        "title": "5 · Troubleshooting: DNS forwarding",
+        "text": "At the new site there is a more powerful FTP server named ftp1.firma.example. A forwarding was set up for the old name ftp.firma.example. Now users report that they do not reach the FTP server via the old name.\n\nThe company's public DNS records are in the Internet cloud under \"Public servers\":\n  firma.example        A      203.0.113.80\n  ftp1.firma.example   A      203.0.113.21\n  ftp.firma.example    CNAME  firma.example\n  ns.firma.example     A      203.0.113.53\n  (plus AAAA records for IPv6)\n\nCheck with nslookup ftp.firma.example where the old name leads. Find the mistake and correct the record.",
+        "hRecord": "Which name does the CNAME point to – and under which name is the new FTP server registered?",
+        "hDns": "nslookup shows the target of the forwarding under \"Name\" and the address below it.",
+        "lRecord": "DNS record for ftp.firma.example corrected",
+        "lDns": "{pc} finds the FTP server via ftp.firma.example"
+      }
     }
   },
   "file": {
@@ -1376,7 +1427,7 @@
       "dhcpRelay": "DHCP relay active → server IP (router)",
       "stpRoot": "is STP root bridge (switch)",
       "stp": "Spanning Tree active (switch)",
-      "portVlan": "Switch port: VLAN number or “trunk”",
+      "portVlan": "Switch port: VLAN number, \"trunk\" or \"trunk 10,20\" (with allowed VLANs)",
       "ip6": "IPv6 address (e.g. 2001:db8:1::1/64)",
       "rip": "RIP active (router)"
     },
@@ -1429,7 +1480,8 @@
       "access": "{dev} {port} is an access port in VLAN {vlan}",
       "rule": "Check",
       "ripYes": "{dev}: RIP active",
-      "ripNo": "{dev}: RIP off"
+      "ripNo": "{dev}: RIP off",
+      "trunkAllowed": "{dev} {port} is a trunk and only allows VLAN {list}"
     },
     "corrupt": "The task/submission file is damaged."
   },
@@ -1512,7 +1564,12 @@
     "all": "All",
     "none": "None",
     "pointsParen": "  ({n} pts)",
-    "added": "{n} check(s) added."
+    "added": "{n} check(s) added.",
+    "nextTask": "Next: {title} →",
+    "folderDone": "That was the last task in this folder.",
+    "folderPos": "Task {n} of {total}",
+    "label": "Text shown in the checklist (optional)",
+    "labelPh": "empty = automatic description; your own text does not give away the solution"
   },
   "toolbar": {
     "more": "More functions",
@@ -1604,6 +1661,7 @@
     "exL3Switch": "Layer 3 switch (routing VLANs)",
     "exL3SwitchTitle": "The layer 3 switch itself routes between VLAN 10 (admin), VLAN 20 (students) and VLAN 30 (servers) – each VLAN has a VLAN interface as its gateway. The clients get their addresses from the server in VLAN 30 via DHCP relay. The Internet is reached through a routed port to the router (NAT). Follow a ping from PC0 to PC1 in simulation mode: within a VLAN the frame is only switched, into another VLAN it is routed (TTL decreases, MAC addresses change).",
     "exFirmennetz": "Company network with layer 3 core",
-    "exFirmennetzTitle": "Company network across three floors and a data center, fully configured: VLAN 10/20/30/40 from 172.16.0.0/12 (four /14 networks, gateway = last address), VLAN 99 = 10.0.0.0/8. The core switch (layer 3) routes between the VLANs; ports 1–3 are trunks to the floors, port 7 goes to the data center, port 8 is routed (192.168.250.1/30) to the router with NAT. Server1 hands out addresses for all VLANs via DHCP relay. On the Internet: the company's DNS records with CNAME ftp.firma.example → ftp1.firma.example."
+    "exFirmennetzTitle": "Company network across three floors and a data center, fully configured: VLAN 10/20/30/40 from 172.16.0.0/12 (four /14 networks, gateway = last address), VLAN 99 = 10.0.0.0/8. The core switch (layer 3) routes between the VLANs; ports 1–3 are trunks to the floors, port 7 goes to the data center, port 8 is routed (192.168.250.1/30) to the router with NAT. Server1 hands out addresses for all VLANs via DHCP relay. On the Internet: the company's DNS records with CNAME ftp.firma.example → ftp1.firma.example.",
+    "taskFolders": "Task folders"
   }
 }

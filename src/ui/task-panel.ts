@@ -18,6 +18,7 @@ import {
 } from '../model/task';
 import { DEVICE_LABELS, DEVICE_TYPES, isEndDevice, type DeviceType, type Topology } from '../model/topology';
 import { evaluate, score, suggestChecks, type CheckResult } from '../task/checker';
+import { TASK_FOLDERS } from '../task/folders';
 import { t } from '../i18n';
 
 function defaultCheck(type: CheckType, topo: Topology): Check {
@@ -124,6 +125,7 @@ export class TaskPanel {
     } else {
       this.head.replaceChildren(
         h('div', { class: 'task-top' }, h('span', { class: 'badge' }, t('taskPanel.taskBadge')), collapse),
+        this.folderNav() ?? h('span'),
         h('h2', { class: 'task-title' }, task.title),
         h('div', { class: 'task-text' }, task.text),
         h(
@@ -134,6 +136,35 @@ export class TaskPanel {
         ),
       );
     }
+  }
+
+  /** Aufgabenordner: Titel und alle Aufgaben zum Springen; die aktuelle ist hervorgehoben */
+  private folderNav(): HTMLElement | null {
+    const pos = this.app.folder;
+    const folder = pos ? TASK_FOLDERS[pos.folder] : undefined;
+    if (!pos || !folder) return null;
+    return h(
+      'div',
+      { class: 'task-folder' },
+      h('div', { class: 'task-folder-title' }, `📁 ${folder.title}`, h('span', { class: 'muted' }, t('taskPanel.folderPos', { n: pos.index + 1, total: folder.tasks.length }))),
+      h(
+        'ol',
+        { class: 'task-steps' },
+        ...folder.tasks.map((ex, i) =>
+          h(
+            'li',
+            { class: i === pos.index ? 'current' : '' },
+            h('button', { onClick: () => i !== pos.index && this.app.loadFolderTask(pos.folder, i), title: ex.task.title }, ex.task.title),
+          ),
+        ),
+      ),
+    );
+  }
+
+  private nextInFolder(): { folder: number; index: number; title: string } | null {
+    const pos = this.app.folder;
+    const next = pos ? TASK_FOLDERS[pos.folder]?.tasks[pos.index + 1] : undefined;
+    return pos && next ? { folder: pos.folder, index: pos.index + 1, title: next.task.title } : null;
   }
 
   private authorForm(task: Task): HTMLElement[] {
@@ -262,7 +293,20 @@ export class TaskPanel {
           : null,
       ),
     );
-    const done = pct === 100 && max > 0 && !author ? h('p', { class: 'task-done' }, t('taskPanel.allDone')) : h('span');
+    const next = this.nextInFolder();
+    const done =
+      pct === 100 && max > 0 && !author
+        ? h(
+            'div',
+            { class: 'task-done' },
+            h('div', {}, t('taskPanel.allDone')),
+            next
+              ? h('button', { class: 'primary', onClick: () => this.app.loadFolderTask(next.folder, next.index) }, t('taskPanel.nextTask', { title: next.title }))
+              : this.app.folder
+                ? h('div', { class: 'muted' }, t('taskPanel.folderDone'))
+                : null,
+          )
+        : h('span');
     this.checklist.replaceChildren(
       h(
         'div',
@@ -314,7 +358,7 @@ export class TaskPanel {
             (Object.keys(CHECK_TYPE_LABELS) as CheckType[]).map((ct) => [ct, CHECK_TYPE_LABELS[ct]]),
             d.type,
             (v) => {
-              draft = { ...defaultCheck(v as CheckType, topo), points: d.points, hint: d.hint };
+              draft = { ...defaultCheck(v as CheckType, topo), points: d.points, hint: d.hint, label: d.label };
               build();
             },
           ),
@@ -391,6 +435,7 @@ export class TaskPanel {
           row(t('taskPanel.points'), input(String(d.points), (v) => set('points', Math.max(1, parseInt(v, 10) || 1)))),
           row(t('taskPanel.hint'), input(d.hint ?? '', (v) => set('hint', v))),
         ),
+        row(t('taskPanel.label'), input(d.label ?? '', (v) => set('label', v), t('taskPanel.labelPh'))),
       );
       form.replaceChildren(...fields);
       updatePreview();

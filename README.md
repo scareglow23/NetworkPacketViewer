@@ -35,9 +35,10 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 ## Aufgaben für den Unterricht
 
 - **Schüler:** öffnen eine Aufgabe (`.pva`) oder eine Beispielaufgabe (Knopf „Aufgabe“ oder Direktlink `index.html#beispiel=1`). Links stehen der Aufgabentext und eine Checkliste, die live prüft (Fortschritt in %, Hinweise bei Fehlern). „Ergebnis abgeben“ erzeugt eine `.pvr`-Datei, „Speichern“ sichert den Arbeitsstand.
+- **Aufgabenordner:** Zusammenhängende Aufgaben, die aufeinander aufbauen (Menü „Aufgabe → Aufgabenordner“). Jede Aufgabe beginnt mit dem Netz, in dem die vorige gelöst ist; alles andere ist schon vorbereitet. Oben im Aufgabenbereich stehen alle Aufgaben des Ordners zum Springen, nach dem Lösen führt „Weiter“ zur nächsten. Mitgeliefert: **Firmennetz einrichten** (1 VLANs und Trunks, 2 IP-Netze und Gateways, 3 Fehlersuche DHCP, 4 Default-Route und NAT, 5 Fehlersuche DNS-Weiterleitung).
 - **Lehrkräfte:**
   1. „Aufgabe → Neue Aufgabe aus aktuellem Netz“ wählen, das Startnetz festlegen und die Lösung auf der Arbeitsfläche bauen.
-  2. Prüfregeln anlegen: „💡 Vorschläge“ erzeugt nur Regeln, die die Lösung erfüllt; mit „+ Regel“ kommen eigene dazu.
+  2. Prüfregeln anlegen: „💡 Vorschläge“ erzeugt nur Regeln, die die Lösung erfüllt; mit „+ Regel“ kommen eigene dazu. Ein eigener „Anzeigetext“ ersetzt die automatische Beschreibung in der Checkliste, damit sie die Lösung nicht verrät.
   3. Optional Sperren setzen (schreibgeschützte Geräte, kein Hinzufügen oder Löschen) und ein Lehrer-Passwort vergeben.
   4. „Für Schüler exportieren“ erzeugt die `.pva` ohne Lösung. „Speichern“ im Editor sichert den Entwurf *mit* Lösung, diese Datei nicht weitergeben.
   5. Abgaben (`.pvr`) einfach öffnen: Das Tool prüft die Prüfsumme und bewertet das abgegebene Netz neu.

@@ -39,6 +39,8 @@ interface CheckBase {
   points: number;
   /** Hinweis für Schüler, wenn die Regel nicht erfüllt ist */
   hint?: string;
+  /** Eigener Anzeigetext statt der automatischen Beschreibung – z. B. damit die Checkliste die Lösung nicht verrät */
+  label?: string;
 }
 
 /** Gerätereferenzen sind Geräte-IDs (Geräte aus dem Startnetz) oder Gerätenamen (neu hinzugefügte Geräte). */
@@ -291,7 +293,10 @@ export function describeCheck(c: Check, topo: Topology): string {
           return t('task.d.ip6', { dev: dn, port: dev?.ports[c.port]?.name ?? '', value: c.value });
         case 'portVlan': {
           const pn = dev?.ports[c.port]?.name ?? t('task.d.portN', { n: c.port + 1 });
-          return c.value.trim().toLowerCase() === 'trunk' ? t('task.d.trunk', { dev: dn, port: pn }) : t('task.d.access', { dev: dn, port: pn, vlan: c.value.trim() });
+          const v = c.value.trim();
+          const list = /^trunk\s+(\S.*)$/i.exec(v);
+          if (list) return t('task.d.trunkAllowed', { dev: dn, port: pn, list: list[1] });
+          return v.toLowerCase() === 'trunk' ? t('task.d.trunk', { dev: dn, port: pn }) : t('task.d.access', { dev: dn, port: pn, vlan: v });
         }
       }
     }

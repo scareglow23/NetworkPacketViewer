@@ -46,6 +46,7 @@ import {
 } from '../model/task';
 import { evaluate, score, summarizeResults } from '../task/checker';
 import { EXAMPLE_TASKS } from '../task/examples';
+import { TASK_FOLDERS } from '../task/folders';
 import { assignQuickIps, canQuickIp } from '../model/quick-ip';
 import { getLang, setLang, t, tn, type Lang } from '../i18n';
 
@@ -125,6 +126,8 @@ export class App {
   view: ViewOptions = { showIps: true, showPorts: true, toolbar: true, sidebar: true, logOpen: true, detailOpen: true, taskPanel: true };
   task: Task | null = null;
   taskMode: TaskMode | null = null;
+  /** Aufgabe aus einem Aufgabenordner: welcher Ordner, welche Aufgabe darin */
+  folder: { folder: number; index: number } | null = null;
   /** Mehrfachauswahl auf der Arbeitsfläche (Geräte-IDs) */
   selection = new Set<string>();
   private clipboard: { devices: DeviceConfig[]; links: LinkConfig[] } | null = null;
@@ -626,17 +629,18 @@ export class App {
   // ---------- Aufgaben ----------
 
   saveTaskState(): void {
-    storageSet(STORAGE_TASK, this.task ? JSON.stringify({ task: this.task, mode: this.taskMode }) : '');
+    storageSet(STORAGE_TASK, this.task ? JSON.stringify({ task: this.task, mode: this.taskMode, folder: this.folder }) : '');
   }
 
   private loadTaskState(): void {
     const raw = storageGet(STORAGE_TASK);
     if (!raw) return;
     try {
-      const s = JSON.parse(raw) as { task?: Task; mode?: TaskMode };
+      const s = JSON.parse(raw) as { task?: Task; mode?: TaskMode; folder?: { folder: number; index: number } | null };
       if (s.task && (s.mode === 'student' || s.mode === 'author')) {
         this.task = normalizeTask(s.task);
         this.taskMode = s.mode;
+        this.folder = s.folder && TASK_FOLDERS[s.folder.folder]?.tasks[s.folder.index] ? s.folder : null;
       }
     } catch {
       /* ignorieren */
@@ -694,8 +698,9 @@ export class App {
   }
 
   /** Lädt eine Aufgabe (Schüler: Startnetz bzw. Arbeitsstand; Lehrkraft: Entwurf). */
-  loadTask(task: Task, mode: TaskMode, work?: Topology): void {
+  loadTask(task: Task, mode: TaskMode, work?: Topology, folder: { folder: number; index: number } | null = null): void {
     this.task = normalizeTask(task);
+    this.folder = folder;
     this.taskMode = mode;
     this.view.taskPanel = true;
     this.replaceTopology(work ?? structuredClone(task.start));
@@ -721,6 +726,15 @@ export class App {
     if (!ex) return;
     if (this.topo.devices.length && !confirm(t('app.confirmExampleTask', { title: ex.task.title }))) return;
     this.loadTask(structuredClone(ex.task), 'student');
+  }
+
+  /** Aufgabe aus einem Aufgabenordner laden (startet mit dem gelösten Stand der vorigen Aufgabe) */
+  loadFolderTask(folder: number, index: number): void {
+    const ex = TASK_FOLDERS[folder]?.tasks[index];
+    if (!ex) return;
+    const inFolder = this.folder?.folder === folder && this.task !== null;
+    if (this.topo.devices.length && !inFolder && !confirm(t('app.confirmExampleTask', { title: ex.task.title }))) return;
+    this.loadTask(structuredClone(ex.task), 'student', undefined, { folder, index });
   }
 
   editTask(): void {
@@ -756,6 +770,7 @@ export class App {
     if (!confirm(t('app.confirmCloseTask'))) return;
     this.task = null;
     this.taskMode = null;
+    this.folder = null;
     this.saveTaskState();
     this.taskPanel.invalidate();
     this.toolbar.render();
@@ -775,13 +790,13 @@ export class App {
     if (!this.task) return;
     if (!confirm(t('app.confirmLoadStart'))) return;
     const mode = this.taskMode ?? 'author';
-    this.loadTask(this.task, mode);
+    this.loadTask(this.task, mode, undefined, this.folder);
   }
 
   restartTask(): void {
     if (!this.task) return;
     if (!confirm(t('app.confirmRestart'))) return;
-    this.loadTask(this.task, 'student');
+    this.loadTask(this.task, 'student', undefined, this.folder);
   }
 
   exportTask(): void {
@@ -1393,6 +1408,7 @@ export class App {
           if (this.task) {
             this.task = null;
             this.taskMode = null;
+            this.folder = null;
             this.saveTaskState();
             this.taskPanel.invalidate();
           }

@@ -959,7 +959,7 @@ export class DeviceDialog {
       rows.length
         ? h(
             'table',
-            { class: 'tbl form' },
+            { class: 'tbl form svi-table' },
             h('thead', {}, h('tr', {}, h('th', {}, 'VLAN'), h('th', {}, t('dialog.colName')), h('th', {}, t('dialog.ip')), h('th', {}, t('dialog.colMask')), h('th', {}, t('dialog.colMac')), h('th', {}, ''))),
             h('tbody', {}, ...rows),
           )
@@ -1189,6 +1189,7 @@ export class DeviceDialog {
       const nativeIn = inlineInput(String(p.native ?? 1), (v) => ((p.native = Math.max(1, Math.min(4094, parseInt(v, 10) || 1))), this.commit()), (v) => isValidVlan(Number(v)));
       vlanIn.classList.add('narrow');
       nativeIn.classList.add('narrow');
+      allowedIn.classList.add('allowed');
       const mode = select(
         [
           ['access', 'Access'],

@@ -161,6 +161,12 @@ svg.net.panning { cursor: grabbing; }
 .link .led.learn { fill: #f2c200; }
 .link .led.block { fill: #f07b16; }
 .link text.port { font-size: 10px; fill: var(--muted); text-anchor: middle; paint-order: stroke; stroke: var(--canvas); stroke-width: 3px; }
+/* Kabel unter der Maus: hervorheben, Port-Beschriftungen gut lesbar */
+.link:not(.wireless):hover .wire { stroke: var(--accent); stroke-width: 3; }
+.link:hover text.port, .link-focus text.port { fill: var(--accent); font-weight: 700; stroke-width: 5px; }
+.link-focus { pointer-events: none; }
+.link-focus text.port { font-size: 10px; text-anchor: middle; paint-order: stroke; stroke: var(--canvas); }
+#app.present .link-focus text.port { font-size: 12px; }
 .mode-delete .link { cursor: pointer; }
 .mode-delete .link:hover .wire { stroke: var(--danger); stroke-width: 3; }
 .mode-delete .dev:hover .halo { fill: rgba(198, 40, 40, .12); stroke: var(--danger); }
@@ -336,6 +342,10 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-bott
 .tbl.form input.narrow { width: 70px; }
 .vlan-table tr.unlinked td { opacity: .55; }
 .vlan-table select { width: auto; }
+.vlan-table th { width: auto; }
+.svi-table th { width: auto; }
+.svi-table td input:not(.narrow) { min-width: 125px; }
+.vlan-table input.allowed { width: 100%; min-width: 160px; box-sizing: border-box; }
 .vlan-table .routed-ip { display: flex; gap: 6px; }
 .vlan-table .routed-ip input { flex: 1; min-width: 0; }
 
@@ -620,7 +630,16 @@ th.layer-col, td.layer-col { width: 26px; padding-left: 2px; padding-right: 2px;
 .check-tools { display: flex; flex: 0 0 auto; }
 .check-tools .icon-btn { padding: 0 4px; font-size: 13px; }
 .check-hint { margin-top: 3px; font-size: 12px; color: #8a5a00; }
-.task-done { padding: 8px; text-align: center; font-weight: 600; color: #2e7d4f; background: #eaf7ee; border-radius: 8px; }
+.task-done { padding: 8px; text-align: center; font-weight: 600; color: #2e7d4f; background: #eaf7ee; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.task-done .muted { font-weight: 400; }
+.task-folder { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: var(--subtle); }
+.task-folder-title { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 13px; }
+.task-folder-title .muted { font-weight: 400; font-size: 12px; }
+.task-steps { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.task-steps button { all: unset; cursor: pointer; display: block; width: 100%; box-sizing: border-box; padding: 2px 6px; border-radius: 5px; font-size: 12px; }
+.task-steps button:hover { background: var(--border); }
+.task-steps li.current button { background: var(--accent); color: #fff; cursor: default; }
+.dropdown .menu-sub { padding-left: 26px; font-size: 12px; }
 .ok { color: #2e7d4f; }
 .fail { color: var(--danger); }
 .checklist li.ok, .checklist li.fail { color: var(--text); }

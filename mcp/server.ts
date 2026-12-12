@@ -127,7 +127,7 @@ Standardmaske 255.255.255.0.
 - {"type":"http","from":"PC1","url":"www.schule.lan","contains":"Willkommen","expect":true}
 - {"type":"config","device":"R1","field":"ip|mask|gateway|dns|dhcpClient|nat|defaultRoute|dhcpServer|dnsServer|httpServer|dnsRecord|dhcpRelay|stpRoot|rip|portVlan|ip6","port":0,"value":"..."}
     (Ja/Nein-Felder: "true"/"false"; dnsRecord: "name ip"; dhcpRelay: Server-IP, port = Index der Router-Schnittstelle 0=Gi0/0 1=Gi0/1 2=WAN;
-     stpRoot: "true" = dieser Switch muss STP-Root-Bridge sein; portVlan: Switch-Port (port = Index, 0 = Fa0/1) hat VLAN "10" bzw. ist "trunk")
+     stpRoot: "true" = dieser Switch muss STP-Root-Bridge sein; portVlan: Switch-Port (port = Index, 0 = Fa0/1) hat VLAN "10" bzw. ist "trunk" (oder "trunk 10,20": Trunk, der genau diese VLANs erlaubt))
 - {"type":"devices","deviceType":"pc","min":3}
 - {"type":"link","a":"PC1","b":"Switch1"}
 Funktionstests (ping/dhcp/dns/http) laufen in einer echten Simulation – jede funktionierende Lösung zählt.

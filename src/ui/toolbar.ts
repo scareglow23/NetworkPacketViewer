@@ -4,6 +4,7 @@ import { h } from './dom';
 import { deviceIcon, TOOL_ICONS } from './icons';
 import { DEVICE_LABELS, DEVICE_TYPES } from '../model/topology';
 import { EXAMPLE_TASKS } from '../task/examples';
+import { TASK_FOLDERS } from '../task/folders';
 import { getLang, LANGUAGES, t, type Lang } from '../i18n';
 
 function iconButton(svg: string, label: string, active: boolean, title: string, onClick: () => void): HTMLButtonElement {
@@ -245,6 +246,16 @@ export class Toolbar {
     const item = (label: string, onClick: () => void, title = '') => this.item(label, onClick, title);
     const entries: HTMLElement[] = [h('div', { class: 'menu-title' }, t('toolbar.exampleTasks'))];
     EXAMPLE_TASKS.forEach((ex, i) => entries.push(item(ex.task.title, () => app.loadExampleTask(i))));
+    // Aufgabenordner: zusammenhängende Aufgaben, die aufeinander aufbauen
+    entries.push(h('div', { class: 'menu-title' }, t('toolbar.taskFolders')));
+    TASK_FOLDERS.forEach((f, fi) => {
+      entries.push(item(`📁 ${f.title}`, () => app.loadFolderTask(fi, 0), f.text));
+      f.tasks.forEach((ex, i) => {
+        const it = item(ex.task.title, () => app.loadFolderTask(fi, i));
+        it.classList.add('menu-sub');
+        entries.push(it);
+      });
+    });
     entries.push(h('div', { class: 'menu-title' }, t('toolbar.openTaskTitle')));
     entries.push(item(t('toolbar.openTaskFile'), () => app.openFile()));
     entries.push(h('div', { class: 'menu-title' }, t('toolbar.forTeachers')));

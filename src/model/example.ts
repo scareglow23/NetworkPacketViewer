@@ -700,7 +700,9 @@ export function createFirmennetzDemo(): Topology {
       d.ports[0].mode = 'trunk';
       depts.forEach((v, i) => (d.ports[i + 1].vlan = v));
     });
-    link(core, 2 - fi, sw, 0); // Port 1 = 2.OG, Port 2 = 1.OG, Port 3 = EG
+    link(core, fi, sw, 0); // Port 1 (Gi0/1) = 2.OG, Port 2 = 1.OG, Port 3 = EG – wie in der Netzwerkskizze
+    // Über den Trunk nur die VLANs, die es auf der Etage gibt (VLAN-Pruning)
+    core.ports[fi].allowed = [...depts].sort((a, b) => a - b).join(',');
     depts.forEach((v, i) => {
       const pc = add('pc', 400 + i * 160, y + 110, (d) => {
         d.name = `${vlans.find((x) => x.vlan === v)!.name}-${floor}`;

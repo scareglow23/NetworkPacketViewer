@@ -66,6 +66,9 @@ export class Canvas {
   /** Gruppe mit Zoom/Verschiebung; enthält alle Ebenen (Weltkoordinaten) */
   private readonly world = group('world');
   private readonly linkLayer = group('links');
+  /** Port-Beschriftungen des Kabels unter der Maus – über den Geräten, damit Gerätetexte sie nicht verdecken */
+  private readonly focusLayer = group('link-focus');
+  private hoveredLink: string | null = null;
   private readonly overlay = group('overlay');
   private readonly devLayer = group('devices');
   private readonly pktLayer = group('packets');
@@ -89,7 +92,21 @@ export class Canvas {
   ) {
     this.svg = document.createElementNS(NS, 'svg');
     this.svg.setAttribute('class', 'net');
-    this.world.append(this.linkLayer, this.overlay, this.devLayer, this.pktLayer);
+    this.world.append(this.linkLayer, this.overlay, this.devLayer, this.focusLayer, this.pktLayer);
+    // Kabel unter der Maus nach vorn holen und seine Port-Beschriftungen über allem zeigen
+    this.linkLayer.addEventListener('mouseover', (e) => {
+      const g = (e.target as Element).closest('g.link');
+      if (!g || g.parentNode !== this.linkLayer) return;
+      if (g !== this.linkLayer.lastElementChild) this.linkLayer.append(g);
+      this.hoveredLink = g.getAttribute('data-link');
+      this.showFocus();
+    });
+    this.linkLayer.addEventListener('mouseout', (e) => {
+      const to = e.relatedTarget as Element | null;
+      if (to && to.closest('g.link')?.getAttribute('data-link') === this.hoveredLink) return;
+      this.hoveredLink = null;
+      this.showFocus();
+    });
     this.svg.append(this.world);
     wrap.append(this.svg);
 
@@ -257,8 +274,7 @@ export class Canvas {
       const dy = b.y - a.y;
       const len = Math.hypot(dx, dy) || 1;
       const frac = Math.min(0.45, 62 / len);
-      const label = (d: DeviceConfig, port: number, tt: number) => {
-        if (!view.showPorts) return '';
+      const portText = (d: DeviceConfig, port: number) => {
         const p = d.ports[port];
         // Switch-Ports: VLAN bzw. Trunk mit anzeigen (VLAN 1 nur, wenn es weitere VLANs gibt)
         let suffix = '';
@@ -268,9 +284,14 @@ export class Canvas {
           else if (p.mode === 'trunk') suffix = ` · ${t('devices.trunk')}`;
           else if (usesVlans) suffix = ` · V${p.vlan ?? 1}`;
         }
-        return `<text class="port" x="${(a.x + dx * tt).toFixed(1)}" y="${(a.y + dy * tt).toFixed(1)}">${esc((p?.name ?? '') + suffix)}</text>`;
+        return (p?.name ?? '') + suffix;
       };
+      const label = (d: DeviceConfig, port: number, tt: number) =>
+        view.showPorts ? `<text class="port" x="${(a.x + dx * tt).toFixed(1)}" y="${(a.y + dy * tt).toFixed(1)}">${esc(portText(d, port))}</text>` : '';
+      // Tooltip: welches Kabel steckt in welchem Port (auch wenn sich Beschriftungen überlappen)
+      const cableTitle = `${a.name} ${portText(a, l.a.port)}  ↔  ${b.name} ${portText(b, l.b.port)}`;
       s += `<g class="link" data-link="${esc(l.id)}">
+        <title>${esc(cableTitle)}</title>
         <line class="hit" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>
         <line class="wire" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>
         <circle class="led ${this.ledClass(a.id, l.a.port)}" cx="${(a.x + dx * frac * 0.62).toFixed(1)}" cy="${(a.y + dy * frac * 0.62).toFixed(1)}" r="3.5"><title>${esc(this.ledTitle(a.id, l.a.port))}</title></circle>
@@ -279,6 +300,7 @@ export class Canvas {
       </g>`;
     }
     this.linkLayer.innerHTML = s;
+    this.showFocus(); // nach dem Neuzeichnen wieder an der aktuellen Stelle
 
     let d = '';
     for (const dev of topo.devices) {
@@ -341,6 +363,18 @@ export class Canvas {
    * VPN-Tunnel zwischen zwei Routern: gebogene „Röhre“ über den Kabeln, mit Schloss in der Mitte.
    * Grau gestrichelt = eingerichtet, Aufbau läuft bzw. noch kein Verkehr; farbig = steht; rot = fehlgeschlagen.
    */
+  /** Port-Beschriftungen des Kabels unter der Maus in die oberste Ebene kopieren */
+  private showFocus(): void {
+    const g = this.hoveredLink ? [...this.linkLayer.querySelectorAll('g.link')].find((x) => x.getAttribute('data-link') === this.hoveredLink) : undefined;
+    if (!g) {
+      this.hoveredLink = null;
+      this.focusLayer.replaceChildren();
+      return;
+    }
+    if (g !== this.linkLayer.lastElementChild) this.linkLayer.append(g);
+    this.focusLayer.replaceChildren(...[...g.querySelectorAll('text.port')].map((x) => x.cloneNode(true)));
+  }
+
   private tunnelSvg(): string {
     const { topo, engine } = this.app;
     const wanOf = (d: DeviceConfig) => d.ports[2]?.ip ?? '';

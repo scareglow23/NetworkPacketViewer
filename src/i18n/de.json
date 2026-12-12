@@ -189,7 +189,8 @@
     "returns": "liefert {ip}",
     "noAnswer": "keine Antwort",
     "noContent": "Seite ohne den erwarteten Inhalt",
-    "failed": "Prüfung fehlgeschlagen: {msg}"
+    "failed": "Prüfung fehlgeschlagen: {msg}",
+    "allowed": "erlaubt: {list}"
   },
   "common": {
     "dragToMove": "Zum Verschieben ziehen",
@@ -517,6 +518,56 @@
       "v30": "Labor",
       "v40": "Marketing",
       "v99": "IT"
+    },
+    "ft": {
+      "title": "Firmennetz einrichten",
+      "text": "Ein Firmennetz über drei Etagen und ein Rechenzentrum wird Schritt für Schritt eingerichtet. Jede Aufgabe beginnt mit dem Netz, in dem die vorige gelöst ist.",
+      "t1": {
+        "title": "1 · VLANs und Trunks",
+        "text": "Die Firma zieht in ein neues Gebäude. Die Abteilungen sind über alle Etagen verteilt und bekommen eigene VLANs:\n  VLAN 10 – Verwaltung\n  VLAN 20 – Forschung\n  VLAN 30 – Labor\n  VLAN 40 – Marketing\n  VLAN 99 – IT (Rechenzentrum)\n\nDie Etagen-Switches sind fertig eingerichtet: Die PC-Ports gehören zum VLAN der jeweiligen Abteilung, Fa0/1 ist der Uplink zum Core-Switch und als Trunk (getaggt, 802.1Q) eingestellt.\n\nRichte den Core-Switch ein (Port 1 = Gi0/1 … Port 8 = Gi0/8):\n• Port 1–3 führen zu den Etagen (2. OG, 1. OG, EG).\n• Port 7 führt zum Switch im Rechenzentrum.\nÜberlege für jeden Port: Welche VLANs müssen darüber laufen – und muss er dafür getaggt sein?\nZusatz: Erlaube auf den Trunks nur die VLANs, die auf der jeweiligen Etage gebraucht werden.\n\nNoch erreicht kein DHCP-Server die Etagen – die PCs geben sich deshalb selbst APIPA-Adressen (169.254.x.x). Das reicht zum Testen innerhalb eines VLANs: PCs derselben Abteilung müssen sich über die Etagen hinweg erreichen, PCs verschiedener Abteilungen nicht.",
+        "hTrunk": "Welche VLANs gibt es auf dieser Etage – eines oder mehrere?",
+        "hRz": "Zu welchem VLAN gehören das Rechenzentrum und die IT?",
+        "hPing": "Die Etagen-Switches schicken die Frames getaggt. Kommen sie am Core-Switch an einem Access-Port an, werden sie verworfen.",
+        "hSep": "Verschiedene VLANs dürfen sich ohne Router nicht erreichen – sind alle Ports im selben VLAN?",
+        "lPort": "Core-Switch: Port {port} ({name}, zum {floor}) richtig eingestellt",
+        "lRz": "Core-Switch: Port 7 (Gi0/7, zum Rechenzentrum) richtig eingestellt",
+        "lAllowed": "Zusatz: Port {port} ({name}) erlaubt nur die VLANs, die es im {floor} gibt",
+        "hAllowed": "Welche Abteilungen sitzen auf dieser Etage? Nur deren VLANs müssen über den Trunk – Feld „Erlaubte VLANs“."
+      },
+      "t2": {
+        "title": "2 · IP-Netze und Gateways",
+        "text": "Die VLANs stehen. Jetzt bekommen sie IP-Netze. Der Core-Switch ist ein Layer-3-Switch und soll für jedes VLAN das Standardgateway sein. Seine VLAN-Schnittstellen Vlan10 … Vlan99 sind schon angelegt, haben aber noch keine Adresse.\n\n• VLAN 10–40: Teile den privaten Bereich 172.16.0.0/12 in vier gleich große Subnetze auf – aufsteigend, VLAN 10 bekommt das erste.\n• VLAN 99 (Rechenzentrum und IT): das komplette private Netz 10.0.0.0/8.\n• Das Standardgateway ist jeweils die letzte mögliche IP-Adresse im Netz.\n\nTrage an jeder VLAN-Schnittstelle die Gateway-Adresse und die Subnetzmaske ein.\n\nServer1 (10.0.0.10) im Rechenzentrum ist schon eingerichtet. Die IT-PCs bekommen von ihm ihre Adresse – mit ihnen kannst du die Gateways testen.",
+        "hGw": "Vier gleich große Netze: Wie viele Bit mehr braucht die Maske? Das Gateway ist die Adresse direkt vor der Broadcast-Adresse des Netzes.",
+        "hMask": "Wie viele Einsen hat die neue Maske – und wie sieht das als Dezimalmaske aus?",
+        "hGw99": "Welche ist die letzte nutzbare Adresse im Netz 10.0.0.0/8, und wie lautet die Maske dazu?",
+        "hPing": "Die IT-PCs schicken alles in fremde Netze an ihr Gateway 10.255.255.254 – hat Vlan99 schon seine Adresse?",
+        "lGw": "Vlan{vlan}: Gateway-Adresse richtig",
+        "lMask": "Vlan{vlan}: Subnetzmaske richtig",
+        "lPing": "IT-PC1 erreicht das Gateway von VLAN {vlan}"
+      },
+      "t3": {
+        "title": "3 · Fehlersuche: keine Adresse per DHCP",
+        "text": "Ein Mitarbeiter der Verwaltung meldet, dass bei ihm nichts geht. ipconfig zeigt:\n  IPv4-Adresse . . . : 169.254.x.x\n  Subnetzmaske . . . : 255.255.0.0\n\nAlle Clients in den VLANs 10–40 haben solche Adressen. Nur die IT-PCs in VLAN 99 bekommen vom DHCP-Server eine Adresse aus dem richtigen Bereich.\n\nServer1 (10.0.0.10) verteilt die Adressen zentral und hat für jedes VLAN einen passenden Bereich eingerichtet.\n\nFinde die Ursache und behebe sie, sodass alle Clients eine Adresse aus dem Netz ihres VLANs bekommen.\nTipp: Danach im Terminal eines PCs ipconfig /renew – oder „Alles zurücksetzen“.",
+        "hDhcp": "Die DHCP-Anfrage ist ein Broadcast. Wie weit kommt sie? Beobachte im Simulationsmodus ipconfig /renew an diesem PC."
+      },
+      "t4": {
+        "title": "4 · Default-Route und NAT",
+        "text": "Alle Clients haben Adressen und erreichen sich über alle VLANs. Ins Internet kommt aber noch niemand.\n\nDer Core-Switch ist über das Verbindungsnetz 192.168.250.0/30 mit dem Router verbunden:\n  Core-Switch Gi0/8: 192.168.250.1\n  Router Gi0/0:      192.168.250.2\nDer Router kennt schon die Wege zurück zu den internen Netzen und hat am WAN-Port die öffentliche Adresse 198.51.100.2/30 vom Provider.\n\n1. Ergänze am Core-Switch die notwendige Route.\n2. Die Firma bekommt vom Provider nur eine einzige öffentliche IPv4-Adresse. Sorge am Router dafür, dass trotzdem alle internen Geräte mit dem Internet kommunizieren können.\n\nTeste mit tracert 8.8.8.8 und im Browser mit www.example.com.",
+        "hRoute": "Alle internen Netze sind direkt am Core-Switch angeschlossen. Was braucht er für alle anderen Ziele?",
+        "hNat": "Private Adressen werden im Internet nicht geroutet. Was muss der Router mit den Absenderadressen tun?",
+        "hPing": "Mit tracert siehst du, wie weit die Pakete kommen: bis zum Gateway, bis zum Router – oder weiter?",
+        "hHttp": "Der Browser braucht DNS (8.8.8.8 im Internet) und eine Verbindung nach draußen.",
+        "lRoute": "Core-Switch: Route für alle übrigen Ziele",
+        "lNat": "Router: Internetzugang mit nur einer öffentlichen Adresse"
+      },
+      "t5": {
+        "title": "5 · Fehlersuche: DNS-Weiterleitung",
+        "text": "Am neuen Standort gibt es einen leistungsfähigeren FTP-Server mit dem Namen ftp1.firma.example. Für den alten Namen ftp.firma.example wurde eine Weiterleitung eingerichtet. Nun berichten Nutzer, dass sie über den alten Namen nicht beim FTP-Server landen.\n\nDie öffentlichen DNS-Einträge der Firma stehen in der Internet-Wolke unter „Öffentliche Server“:\n  firma.example        A      203.0.113.80\n  ftp1.firma.example   A      203.0.113.21\n  ftp.firma.example    CNAME  firma.example\n  ns.firma.example     A      203.0.113.53\n  (dazu AAAA-Einträge für IPv6)\n\nPrüfe mit nslookup ftp.firma.example, wohin der alte Name führt. Finde den Fehler und korrigiere den Eintrag.",
+        "hRecord": "Auf welchen Namen zeigt der CNAME – und unter welchem Namen ist der neue FTP-Server eingetragen?",
+        "hDns": "nslookup zeigt unter „Name“ das Ziel der Weiterleitung und darunter die Adresse.",
+        "lRecord": "DNS-Eintrag für ftp.firma.example korrigiert",
+        "lDns": "{pc} findet über ftp.firma.example den FTP-Server"
+      }
     }
   },
   "file": {
@@ -1376,7 +1427,7 @@
       "dhcpRelay": "DHCP-Relay aktiv → Server-IP (Router)",
       "stpRoot": "ist STP-Root-Bridge (Switch)",
       "stp": "Spanning Tree aktiv (Switch)",
-      "portVlan": "Switch-Port: VLAN-Nummer oder „trunk“",
+      "portVlan": "Switch-Port: VLAN-Nummer, „trunk“ oder „trunk 10,20“ (mit erlaubten VLANs)",
       "ip6": "IPv6-Adresse (z. B. 2001:db8:1::1/64)",
       "rip": "RIP aktiv (Router)"
     },
@@ -1429,7 +1480,8 @@
       "access": "{dev} {port} ist Access-Port in VLAN {vlan}",
       "rule": "Regel",
       "ripYes": "{dev}: RIP aktiv",
-      "ripNo": "{dev}: RIP aus"
+      "ripNo": "{dev}: RIP aus",
+      "trunkAllowed": "{dev} {port} ist ein Trunk und erlaubt nur VLAN {list}"
     },
     "corrupt": "Die Aufgaben-/Abgabedatei ist beschädigt."
   },
@@ -1512,7 +1564,12 @@
     "all": "Alle",
     "none": "Keine",
     "pointsParen": "  ({n} P.)",
-    "added": "{n} Regel(n) übernommen."
+    "added": "{n} Regel(n) übernommen.",
+    "nextTask": "Weiter: {title} →",
+    "folderDone": "Das war die letzte Aufgabe in diesem Ordner.",
+    "folderPos": "Aufgabe {n} von {total}",
+    "label": "Anzeigetext in der Checkliste (optional)",
+    "labelPh": "leer = automatische Beschreibung; eigener Text verrät die Lösung nicht"
   },
   "toolbar": {
     "more": "Weitere Funktionen",
@@ -1604,6 +1661,7 @@
     "exL3Switch": "Layer-3-Switch (VLANs routen)",
     "exL3SwitchTitle": "Der Layer-3-Switch routet selbst zwischen VLAN 10 (Verwaltung), VLAN 20 (Schüler) und VLAN 30 (Server) – jedes VLAN hat eine VLAN-Schnittstelle als Gateway. Die Clients holen ihre Adresse per DHCP-Relay vom Server in VLAN 30. Ins Internet geht es über einen gerouteten Port zum Router (NAT). Ping von PC0 zu PC1 im Simulationsmodus verfolgen: Im selben VLAN wird nur geswitcht, ins andere VLAN geroutet (TTL sinkt, MAC-Adressen wechseln).",
     "exFirmennetz": "Firmennetz mit Layer-3-Core",
-    "exFirmennetzTitle": "Firmennetz über drei Etagen und ein Rechenzentrum, fertig konfiguriert: VLAN 10/20/30/40 aus 172.16.0.0/12 (vier /14-Netze, Gateway = letzte Adresse), VLAN 99 = 10.0.0.0/8. Der Core-Switch (Layer 3) routet zwischen den VLANs; Port 1–3 sind Trunks zu den Etagen, Port 7 geht ins Rechenzentrum, Port 8 ist geroutet (192.168.250.1/30) zum Router mit NAT. Server1 verteilt per DHCP-Relay Adressen für alle VLANs. Im Internet: die DNS-Einträge der Firma mit CNAME ftp.firma.example → ftp1.firma.example."
+    "exFirmennetzTitle": "Firmennetz über drei Etagen und ein Rechenzentrum, fertig konfiguriert: VLAN 10/20/30/40 aus 172.16.0.0/12 (vier /14-Netze, Gateway = letzte Adresse), VLAN 99 = 10.0.0.0/8. Der Core-Switch (Layer 3) routet zwischen den VLANs; Port 1–3 sind Trunks zu den Etagen, Port 7 geht ins Rechenzentrum, Port 8 ist geroutet (192.168.250.1/30) zum Router mit NAT. Server1 verteilt per DHCP-Relay Adressen für alle VLANs. Im Internet: die DNS-Einträge der Firma mit CNAME ftp.firma.example → ftp1.firma.example.",
+    "taskFolders": "Aufgabenordner"
   }
 }

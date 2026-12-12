@@ -3,7 +3,7 @@ import { Engine } from '../sim/engine';
 import { HostDevice, isApipa } from '../sim/devices/host';
 import { SwitchDevice } from '../sim/devices/switch';
 import { L3SwitchDevice } from '../sim/devices/l3switch';
-import { defaultRouteOf, isEndDevice, isRouting, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
+import { defaultRouteOf, isEndDevice, isRouting, parseVlanList, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { findRef, newId, describeCheck, type Check, type ConfigCheck } from '../model/task';
 import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask } from '../net/addr';
 import { eq6, isValidIp6 } from '../net/ipv6';
@@ -127,6 +127,16 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
     case 'config': {
       const d = findRef(topo, c.device);
       if (!d) return { ok: false, detail: t('checker.missing') };
+      // Trunk mit vorgegebenen erlaubten VLANs: „trunk 10,30,40“ (Reihenfolge und Schreibweise wie 10-30 egal)
+      const trunkList = c.field === 'portVlan' ? /^trunk\s+(\S.*)$/i.exec(c.value.trim()) : null;
+      if (trunkList) {
+        const p = d.ports[c.port];
+        const want = parseVlanList(trunkList[1]);
+        const have = p?.mode === 'trunk' ? parseVlanList(p.allowed) : undefined;
+        const same = !!want && !!have && want.size === have.size && [...want].every((v) => have.has(v));
+        const shown = p?.mode !== 'trunk' ? String(p?.vlan ?? 1) : `trunk, ${t('checker.allowed', { list: have ? [...have].sort((a, b) => a - b).join(',') : t('dialog.all') })}`;
+        return { ok: same, detail: t('checker.current', { value: shown }) };
+      }
       if (c.field === 'stp') {
         if (d.type !== 'switch' && d.type !== 'l3switch') return { ok: false, detail: t('checker.notSwitch', { name: d.name }) };
         const on = d.stp !== false;
@@ -237,7 +247,7 @@ export function evaluate(checks: Check[], topo: Topology): CheckResult[] {
     } catch (e) {
       r = { ok: false, detail: t('checker.failed', { msg: (e as Error).message }) };
     }
-    return { check, label: describeCheck(check, topo), ...r };
+    return { check, label: check.label?.trim() || describeCheck(check, topo), ...r };
   });
 }
 
