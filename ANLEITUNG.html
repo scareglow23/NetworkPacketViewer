@@ -48,14 +48,14 @@
   <div class="note">„App herunterladen (offline)“ im Menü „Einstellungen“ funktioniert nur in der gebauten Version (GitHub Pages oder <code>dist/index.html</code>), nicht mit <code>npm run dev</code>.</div>
 
   <h2>3 · Schülerversion mit ausgewählten Aufgaben</h2>
-  <p>Erzeugt <b>eine HTML-Datei</b>, die nur die Aufgaben, Ordner und Beispielnetze enthält, die du auswählst. Alle anderen sind nicht in der Datei.</p>
+  <p>Erzeugt <b>eine HTML-Datei</b>, die nur die Aufgaben, Sammlungen und Beispielnetze enthält, die du auswählst. Alle anderen sind nicht in der Datei.</p>
   <div class="card cmd">
     <code>npm run packagebuild</code>
     <span><b>Assistent:</b> fragt alles Schritt für Schritt ab, speichert die Einstellungen und baut auf Wunsch gleich die Datei.</span>
     <code>npm run packagebuild -- klasse10a</code>
     <span>Baut eine schon angelegte Einheit neu (Einstellungen in <code>schueler/klasse10a.json</code>).</span>
     <code>npm run packagebuild -- --liste</code>
-    <span>Zeigt alle Kürzel von Aufgaben, Ordnern und Beispielnetzen.</span>
+    <span>Zeigt alle Kürzel von Aufgaben, Sammlungen und Beispielnetzen.</span>
   </div>
   <div class="note">Das <code>--</code> vor dem Namen gehört dazu – sonst gibt npm den Namen nicht weiter.</div>
 
@@ -64,7 +64,7 @@
     <ol class="steps">
       <li><b>Titel</b> eingeben, z. B. „Fehlersuche Klasse 10a“ (Enter = „PacketViewer“).</li>
       <li><b>Kurzname</b> der Einstellungsdatei bestätigen (Vorschlag mit Enter übernehmen).</li>
-      <li><b>Aufgaben und Ordner</b> per Nummer wählen, z. B. <code>2,3,13</code> oder <code>1-4</code>.</li>
+      <li><b>Aufgaben und Sammlungen</b> per Nummer wählen, z. B. <code>2,3,13</code> oder <code>1-4</code>.</li>
       <li><b>Eigene Aufgaben (.pva)</b> angeben – Datei einfach ins Terminal ziehen. Leere Zeile = fertig.</li>
       <li><b>Beispielnetze</b> anzeigen? Bei „j“ einzelne Netze per Nummer wählen (leer = alle).</li>
       <li><b>Bereich „Für Lehrkräfte“</b> anzeigen? (Standard: nein)</li>
@@ -79,7 +79,7 @@
 <pre>{
   "titel": "Fehlersuche Klasse 10a",
   "aufgaben": ["dhcp", "dns"],
-  "ordner": ["fehlersuche-1"],
+  "sammlungen": ["fehlersuche-1"],
   "dateien": ["meine-aufgabe.pva"],
   "beispielnetze": ["dhcp", "hub"],
   "lehrkraft": false,
@@ -87,7 +87,7 @@
 }</pre>
     <table>
       <tr><td>titel</td><td>Dateiname und Titel im Browser (ohne Angabe: PacketViewer)</td></tr>
-      <tr><td>aufgaben, ordner</td><td>Kürzel aus <code>npm run packagebuild -- --liste</code></td></tr>
+      <tr><td>aufgaben, sammlungen</td><td>Kürzel aus <code>npm run packagebuild -- --liste</code></td></tr>
       <tr><td>dateien</td><td>eigene Aufgaben (Aufgabe → Aufgabe bearbeiten → Exportieren), Pfad relativ zur JSON-Datei</td></tr>
       <tr><td>beispielnetze</td><td><code>false</code> = Menü „Beispiel“ ausblenden, <code>true</code> = alle, oder eine Liste von Kürzeln</td></tr>
       <tr><td>lehrkraft</td><td>Bereich „Für Lehrkräfte“ anzeigen? (<code>true</code> / <code>false</code>)</td></tr>

@@ -241,15 +241,14 @@ export class Toolbar {
     const entries: HTMLElement[] = [];
     if (CATALOG_TASKS.length) entries.push(h('div', { class: 'menu-title' }, UNIT ? t('toolbar.unitTasks') : t('toolbar.exampleTasks')));
     CATALOG_TASKS.forEach((ex, i) => entries.push(item(ex.task.title, () => app.loadExampleTask(i))));
-    // Aufgabenordner: zusammenhängende Aufgaben, die aufeinander aufbauen
+    // Aufgabensammlungen: nur die Sammlung selbst – die einzelnen Aufgaben stehen im Aufgabenbereich
     if (CATALOG_FOLDERS.length) entries.push(h('div', { class: 'menu-title' }, t('toolbar.taskFolders')));
     CATALOG_FOLDERS.forEach((f, fi) => {
-      entries.push(item(`📁 ${f.title}`, () => app.loadFolderTask(fi, 0), f.text));
-      f.tasks.forEach((ex, i) => {
-        const it = item(ex.task.title, () => app.loadFolderTask(fi, i));
-        it.classList.add('menu-sub');
-        entries.push(it);
-      });
+      // Ist die Sammlung schon offen, bleibt die aktuelle Aufgabe; sonst beginnt sie mit Aufgabe 1
+      const open = app.task !== null && app.folder?.folder === fi;
+      const it = item(`📁 ${f.title}`, () => (open ? undefined : app.loadFolderTask(fi, 0)), f.text);
+      if (open) it.classList.add('active');
+      entries.push(it);
     });
     entries.push(h('div', { class: 'menu-title' }, t('toolbar.openTaskTitle')));
     entries.push(item(t('toolbar.openTaskFile'), () => app.openFile()));

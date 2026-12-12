@@ -639,7 +639,6 @@ th.layer-col, td.layer-col { width: 26px; padding-left: 2px; padding-right: 2px;
 .task-steps button { all: unset; cursor: pointer; display: block; width: 100%; box-sizing: border-box; padding: 2px 6px; border-radius: 5px; font-size: 12px; }
 .task-steps button:hover { background: var(--border); }
 .task-steps li.current button { background: var(--accent); color: #fff; cursor: default; }
-.dropdown .menu-sub { padding-left: 26px; font-size: 12px; }
 .ok { color: #2e7d4f; }
 .fail { color: var(--danger); }
 .checklist li.ok, .checklist li.fail { color: var(--text); }

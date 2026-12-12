@@ -1,14 +1,14 @@
 // Schülerversion bauen: eine einzige HTML-Datei, die nur die gewählten Aufgaben enthält.
 //
 //   npm run packagebuild                     Assistent: fragt alles ab, legt schueler/<name>.json an und baut
-//   npm run packagebuild -- --liste          alle Kürzel von Aufgaben und Ordnern anzeigen
+//   npm run packagebuild -- --liste          alle Kürzel von Aufgaben, Sammlungen und Beispielnetzen anzeigen
 //   npm run packagebuild -- fehlersuche      baut schueler/fehlersuche.json → schueler/dist/<Titel>.html
 //
 // Aufbau der Einstellungen (schueler/<name>.json):
 //   {
 //     "titel": "Fehlersuche Klasse 10a",   Name der Datei und Titel im Browser (ohne Angabe: PacketViewer)
 //     "aufgaben": ["dhcp", "dns"],          einzelne mitgelieferte Aufgaben (Kürzel)
-//     "ordner": ["fehlersuche-1"],          Aufgabenordner (Kürzel)
+//     "sammlungen": ["fehlersuche-1"],      Aufgabensammlungen (Kürzel; alter Name "ordner" geht auch)
 //     "dateien": ["meine-aufgabe.pva"],     eigene Aufgaben, Pfad relativ zur Einstellungsdatei
 //     "beispielnetze": false,               Menü „Beispiel“: false = ausblenden, true = alle Beispielnetze,
 //                                           ["dhcp", "dns"] = nur diese (Kürzel: --liste)
@@ -48,7 +48,7 @@ function parseNumbers(text, max) {
 function printList() {
   console.log('Einzelne Aufgaben ("aufgaben"):');
   for (const e of catalog.tasks) console.log(`  ${e.id.padEnd(20)} ${title(e.i18n)}`);
-  console.log('\nAufgabenordner ("ordner"):');
+  console.log('\nAufgabensammlungen ("sammlungen"):');
   for (const e of catalog.folders) console.log(`  ${e.id.padEnd(20)} ${title(e.i18n)}`);
   console.log('\nBeispielnetze ("beispielnetze"):');
   for (const e of catalog.networks) console.log(`  ${e.id.padEnd(20)} ${label(e.label)}`);
@@ -109,7 +109,7 @@ async function wizard() {
   const all = [...catalog.tasks.map((e) => ({ ...e, kind: 'task' })), ...catalog.folders.map((e) => ({ ...e, kind: 'folder' }))];
   console.log('\nEinzelne Aufgaben:');
   all.forEach((e, i) => {
-    if (i === catalog.tasks.length) console.log('Aufgabenordner (alle Aufgaben des Ordners):');
+    if (i === catalog.tasks.length) console.log('Aufgabensammlungen (alle Aufgaben der Sammlung):');
     console.log(`  ${String(i + 1).padStart(2)}  ${e.kind === 'folder' ? '📁 ' : ''}${title(e.i18n)}`);
   });
   let picked = [];
@@ -175,7 +175,7 @@ async function wizard() {
   const cfg = {
     titel: unitTitle,
     aufgaben: picked.filter((e) => e.kind === 'task').map((e) => e.id),
-    ordner: picked.filter((e) => e.kind === 'folder').map((e) => e.id),
+    sammlungen: picked.filter((e) => e.kind === 'folder').map((e) => e.id),
     dateien: files,
     beispielnetze: networks,
     lehrkraft: teacher,
@@ -208,9 +208,9 @@ async function buildUnit(cfgPath) {
     for (const x of ids) if (!known.some((e) => e.id === x)) errors.push(`Unbekannte ${what}: "${x}" (Liste: npm run packagebuild -- --liste)`);
   };
   const tasks = list(cfg.aufgaben);
-  const folders = list(cfg.ordner);
+  const folders = [...list(cfg.sammlungen), ...list(cfg.ordner)];
   check(tasks, catalog.tasks, 'Aufgabe');
-  check(folders, catalog.folders, 'Ordner');
+  check(folders, catalog.folders, 'Sammlung');
   const nets = cfg.beispielnetze === true ? catalog.networks.map((e) => e.id) : list(cfg.beispielnetze);
   check(nets, catalog.networks, 'Beispielnetz');
   if (cfg.start === 'beispiel' && !nets.length) errors.push('"start": "beispiel" braucht mindestens ein Beispielnetz ("beispielnetze").');
@@ -225,7 +225,7 @@ async function buildUnit(cfgPath) {
     return text;
   });
   if (cfg.start !== undefined && !['aufgabe', 'leer', 'beispiel'].includes(cfg.start)) errors.push(`"start" muss "aufgabe", "leer" oder "beispiel" sein, nicht "${cfg.start}".`);
-  if (!tasks.length && !folders.length && !files.length) errors.push('Keine Aufgaben gewählt ("aufgaben", "ordner" oder "dateien").');
+  if (!tasks.length && !folders.length && !files.length) errors.push('Keine Aufgaben gewählt ("aufgaben", "sammlungen" oder "dateien").');
   if (errors.length) {
     for (const e of errors) console.error(e);
     process.exit(1);
@@ -251,7 +251,7 @@ async function buildUnit(cfgPath) {
   copyFileSync(join(tmp, 'index.html'), out);
   rmSync(tmp, { recursive: true, force: true });
   console.log(`Fertig: ${out}`);
-  console.log(`  ${tasks.length} Aufgabe(n), ${folders.length} Ordner, ${files.length} eigene Datei(en)` + `, Beispielnetze ${nets.length === catalog.networks.length ? 'alle' : nets.length || 'nein'}, Lehrkraft-Bereich ${unit.teacher ? 'ja' : 'nein'}, Start ${{ empty: 'leer', example: `mit Beispielnetz „${nets[0]}“`, task: 'mit Aufgabe' }[unit.start]}`);
+  console.log(`  ${tasks.length} Aufgabe(n), ${folders.length} Sammlung(en), ${files.length} eigene Datei(en)` + `, Beispielnetze ${nets.length === catalog.networks.length ? 'alle' : nets.length || 'nein'}, Lehrkraft-Bereich ${unit.teacher ? 'ja' : 'nein'}, Start ${{ empty: 'leer', example: `mit Beispielnetz „${nets[0]}“`, task: 'mit Aufgabe' }[unit.start]}`);
 }
 
 // ---------- Start ----------

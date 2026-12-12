@@ -24,13 +24,13 @@ Hinweis: „App herunterladen (offline)“ im Menü „Einstellungen“ funktion
 
 ## Schülerversion mit ausgewählten Aufgaben
 
-Eine einzige HTML-Datei, die nur die gewählten Aufgaben, Ordner und Beispielnetze enthält.
+Eine einzige HTML-Datei, die nur die gewählten Aufgaben, Sammlungen und Beispielnetze enthält.
 
 | Befehl | Was passiert |
 |---|---|
 | `npm run packagebuild` | **Assistent**: fragt Titel, Aufgaben, eigene `.pva`-Dateien, Beispielnetze, Lehrkraft-Bereich und Start ab, speichert `schueler/<name>.json` und baut auf Wunsch gleich die Datei. |
 | `npm run packagebuild -- <name>` | Baut eine vorhandene Einheit neu, z. B. `npm run packagebuild -- klasse10a` für `schueler/klasse10a.json`. |
-| `npm run packagebuild -- --liste` | Zeigt alle Kürzel von Aufgaben, Ordnern und Beispielnetzen (zum Bearbeiten der JSON-Datei von Hand). |
+| `npm run packagebuild -- --liste` | Zeigt alle Kürzel von Aufgaben, Sammlungen und Beispielnetzen (zum Bearbeiten der JSON-Datei von Hand). |
 
 Die fertige Datei liegt in `schueler/dist/<Titel>.html` – diese eine Datei bekommen die Schüler (Moodle, Mail, USB-Stick).
 
@@ -42,7 +42,7 @@ Aufbau einer Einstellungsdatei (Vorlage: `schueler/beispiel.json`):
 {
   "titel": "Fehlersuche Klasse 10a",
   "aufgaben": ["dhcp", "dns"],
-  "ordner": ["fehlersuche-1"],
+  "sammlungen": ["fehlersuche-1"],
   "dateien": ["meine-aufgabe.pva"],
   "beispielnetze": ["dhcp", "hub"],
   "lehrkraft": false,
@@ -51,7 +51,7 @@ Aufbau einer Einstellungsdatei (Vorlage: `schueler/beispiel.json`):
 ```
 
 - `titel`: Dateiname und Titel im Browser (ohne Angabe: PacketViewer)
-- `aufgaben`, `ordner`: Kürzel aus `--liste`
+- `aufgaben`, `sammlungen`: Kürzel aus `--liste`
 - `dateien`: eigene Aufgaben (exportiert über „Aufgabe → Bearbeiten → Exportieren“), Pfad relativ zur JSON-Datei
 - `beispielnetze`: `false` = Menü „Beispiel“ ausblenden, `true` = alle, oder eine Liste von Kürzeln
 - `lehrkraft`: Bereich „Für Lehrkräfte“ anzeigen?
