@@ -363,6 +363,8 @@ export class Canvas {
       const c = dev.vpnClient;
       // Eingerichtet, aber nicht verbunden: graue Röhre zum Gateway aus dem Profil
       const gwIp = c.state === 'down' ? (h.vpnProfile?.gateway ?? '') : c.gateway;
+      // Ohne VPN-Profil keine Röhre (sonst passt die leere Adresse auf jeden Router ohne WAN-IP)
+      if (!gwIp) continue;
       const gw = routers.find((r) => wanOf(r) === gwIp);
       if (!gw) continue;
       const state = c.state === 'up' ? 'up' : c.state === 'failed' ? 'failed' : c.state === 'down' ? 'down' : 'building';
