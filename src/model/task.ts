@@ -264,6 +264,8 @@ export function describeCheck(c: Check, topo: Topology): string {
       switch (c.field) {
         case 'ip':
         case 'mask':
+          // „192.168.1.0/25“ bei der IP-Adresse: beliebige Host-Adresse aus diesem Netz mit passender Maske
+          if (c.field === 'ip' && c.value.includes('/')) return `${dn} ${dev?.ports[c.port]?.name ?? ''}: ${t('task.ipInNet', { net: c.value.trim() })}`;
           return `${dn} ${dev?.ports[c.port]?.name ?? ''}: ${CONFIG_FIELD_LABELS[c.field]} = ${c.value}`;
         case 'gateway':
           return t('task.d.gateway', { dev: dn, value: c.value });

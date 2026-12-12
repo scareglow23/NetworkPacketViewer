@@ -6,7 +6,7 @@ import { L3SwitchDevice } from '../sim/devices/l3switch';
 import { RouterDevice } from '../sim/devices/router';
 import { defaultRouteOf, isEndDevice, isRouting, parseVlanList, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { findRef, newId, describeCheck, type Check, type ConfigCheck } from '../model/task';
-import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask } from '../net/addr';
+import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask, parseIp } from '../net/addr';
 import { eq6, isValidIp6 } from '../net/ipv6';
 import { t } from '../i18n';
 
@@ -72,6 +72,16 @@ function cidrContains(network: string, ip: string): boolean {
 }
 
 const norm = (s: string | undefined) => (s ?? '').trim().toLowerCase();
+
+/** Ist ip eine Host-Adresse (nicht Netz- oder Broadcast-Adresse) im Netz net/len? */
+export function isHostIn(ip: string, net: string, len: number): boolean {
+  if (!isValidIp(ip) || !isValidIp(net) || len < 0 || len > 32) return false;
+  const mask = prefixToMask(len);
+  if (networkAddress(net, mask) !== net || !sameSubnet(ip, net, mask)) return false;
+  if (len >= 31) return true;
+  const host = parseIp(ip)! - parseIp(net)!; // Host-Teil (ip liegt im Netz)
+  return host !== 0 && host !== 2 ** (32 - len) - 1;
+}
 
 function configValue(d: DeviceConfig, c: ConfigCheck): string {
   switch (c.field) {
@@ -175,6 +185,15 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
         const isCname = a?.toUpperCase() === 'CNAME';
         const ok = recs.some((r) => norm(r.name) === norm(name) && (isCname ? norm(r.cname ?? '') === norm(b ?? '') : !a || r.ip.trim() === a));
         return { ok, detail: ok ? t('checker.recOk') : t('checker.recBad') };
+      }
+      // IP-Adresse „im Netz“: Wert 192.168.1.0/25 → Host-Adresse aus diesem Netz mit genau dieser Maske
+      const inNet = c.field === 'ip' ? /^(\d+\.\d+\.\d+\.\d+)\/(\d+)$/.exec(c.value.trim()) : null;
+      if (inNet) {
+        const p = d.ports[c.port];
+        const len = Number(inNet[2]);
+        const ip = p?.ip ?? '';
+        const ok = isValidIp(ip) && isValidMask(p.mask) && prefixLength(p.mask) === len && isHostIn(ip, inNet[1], len);
+        return { ok, detail: t('checker.current', { value: isValidIp(ip) ? `${ip}/${isValidMask(p.mask) ? prefixLength(p.mask) : '?'}` : t('checker.empty') }) };
       }
       const actual = configValue(d, c);
       const ok = norm(actual) === norm(c.value);

@@ -658,6 +658,142 @@
         "text": "Über Router-2 wurde Netz B neu angeschlossen. Laut Netzplan gilt:\n  Netz A (an Router-1): 192.168.50.0/25\n  Netz B (an Router-2): 192.168.50.128/26\n\nSeitdem erreichen manche PCs in Netz A den Server nicht mehr, andere schon. Netz B funktioniert.",
         "hint": "Schreibe für Netz A und Netz B den Adressbereich auf – so, wie sie tatsächlich eingerichtet sind."
       }
+    },
+    "fr": {
+      "title": "Fehlersuche Routing",
+      "text": "Fünf Netze mit mehreren Routern und je einem Fehler rund um statische Routen, Default-Route und RIP – von leicht bis knifflig. Finde heraus, was nicht stimmt, und behebe es. Teste die Verbindungen selbst mit ping und tracert.",
+      "t1": {
+        "title": "1 – Nur in eine Richtung?",
+        "text": "Zwei Standorte A und B mit je einem Router sind über ein Transfernetz verbunden.\n\nDie PCs in A erreichen die PCs in B nicht – und umgekehrt auch nicht. Innerhalb jedes Standorts funktioniert alles.",
+        "hint": "Ein Ping braucht zwei Wege: hin und zurück. Kennen beide Router beide Wege?"
+      },
+      "t2": {
+        "title": "2 – Route ins Leere",
+        "text": "Wieder zwei Standorte. Diesmal sind auf beiden Routern Routen zum anderen Standort eingetragen, und die beiden Router erreichen sich gegenseitig.\n\nTrotzdem kommen die PCs nicht zum anderen Standort durch.",
+        "hint": "Schau dir jede Route genau an: Wohin soll der Router die Pakete schicken – und gibt es dort jemanden?"
+      },
+      "t3": {
+        "title": "3 – Kein Internet",
+        "text": "Das Firmennetz hängt hinter zwei Routern: Router-Innen für das LAN und Router-Rand mit dem Anschluss zum Provider (203.0.113.1).\n\nIm Firmennetz klappt alles, auch Router-Rand und der Provider sind erreichbar. Webseiten und 8.8.8.8 aber nicht.",
+        "hint": "tracert 8.8.8.8 zeigt, welchen Weg die Pakete nehmen. Fällt dir etwas auf?"
+      },
+      "t4": {
+        "title": "4 – Ein Netz fehlt",
+        "text": "Vier Router im Ring tauschen ihre Netze mit RIP aus, an jedem Router hängt ein PC.\n\nPC1, PC2 und PC4 erreichen sich gegenseitig. PC3 erreicht niemanden, und niemand erreicht PC3.",
+        "hint": "Vergleiche die Routing-Tabellen (Reiter „Status“ oder show ip route) der Router."
+      },
+      "t5": {
+        "title": "5 – Altlast",
+        "text": "Drei Router im Dreieck, alle sprechen RIP. Früher stand an diesem Standort ein weiterer Router, der inzwischen abgebaut ist.\n\nPC1 und PC3 erreichen sich nicht. Alle anderen Verbindungen funktionieren.",
+        "hint": "Welche Route benutzt R1 für das Netz von PC3 – und woher kommt sie?"
+      }
+    },
+    "fv": {
+      "title": "Fehlersuche VLAN und Layer-3-Switch",
+      "text": "Fünf Netze mit VLANs, Trunks, Router-on-a-Stick und Layer-3-Switch – je ein Fehler, von leicht bis knifflig. Finde heraus, was nicht stimmt, und behebe es. Teste die Verbindungen selbst.",
+      "admin": "PC Verwaltung",
+      "teach": "PC Unterricht",
+      "t1": {
+        "title": "1 – Über die Etage hinweg",
+        "text": "Zwei Etagen-Switches sind über einen Trunk verbunden. VLAN 10 ist die Verwaltung (192.168.10.0/24), VLAN 20 der Unterricht (192.168.20.0/24).\n\nDie Unterrichts-PCs erreichen sich über beide Etagen. Die Verwaltungs-PCs im EG und im OG erreichen sich nicht.",
+        "hint": "Welche VLANs dürfen über die Verbindung zwischen den Switches?"
+      },
+      "t2": {
+        "title": "2 – Ungetaggt",
+        "text": "Gleicher Aufbau wie eben: zwei Etagen, ein Trunk, VLAN 10 Verwaltung und VLAN 20 Unterricht. Am OG-Switch wurde kürzlich etwas umgestellt.\n\nDer Unterricht funktioniert über beide Etagen. Die Verwaltung im EG erreicht die Verwaltung im OG nicht.",
+        "hint": "Vergleiche die Trunk-Einstellungen beider Switches. Welche Frames schickt ein Trunk ohne VLAN-Kennung?"
+      },
+      "t3": {
+        "title": "3 – Router-on-a-Stick",
+        "text": "Ein Router verbindet VLAN 10 (Verwaltung, Gateway 192.168.10.1) und VLAN 20 (Unterricht, Gateway 192.168.20.1) über einen Trunk.\n\nDie Verwaltung erreicht ihr Gateway. Die Unterrichts-PCs erreichen ihr Gateway nicht und kommen auch nicht zur Verwaltung.",
+        "hint": "Woher weiß der Router, aus welchem VLAN ein Frame kommt?"
+      },
+      "t4": {
+        "title": "4 – Server weg",
+        "text": "Ein Layer-3-Switch routet zwischen VLAN 10 (Verwaltung), VLAN 20 (Unterricht) und VLAN 30 (Server, 192.168.30.0/24). Nach einem Umbau am Switch …\n\n… erreicht niemand mehr den Server. Verwaltung und Unterricht erreichen sich weiterhin.",
+        "hint": "show ip interface brief am Core-Switch zeigt, welche VLAN-Schnittstellen „up“ sind. Warum ist eine „down“?"
+      },
+      "t5": {
+        "title": "5 – Keine Adresse",
+        "text": "Alle PCs und Notebooks holen ihre Adresse per DHCP. Der DHCP-Server steht in VLAN 30 und hat Bereiche für VLAN 10 und VLAN 20.\n\nIn der Verwaltung (VLAN 10) klappt alles. Im Unterricht (VLAN 20) bekommen die Geräte keine passende Adresse.",
+        "hint": "Ein DHCP-Discover ist ein Broadcast. Wie kommt er aus VLAN 20 bis zum Server in VLAN 30?"
+      }
+    },
+    "fw": {
+      "title": "Firewall, NAT und DMZ",
+      "text": "Eine Firma mit LAN, einer DMZ mit Webshop und Internetanschluss. Baue Schritt für Schritt eine Firewall auf, richte eine Portweiterleitung ein und finde zum Schluss einen Fehler. Teste die Verbindungen selbst – auch die, die gesperrt sein sollen.",
+      "shop": "Webshop",
+      "t1": {
+        "title": "1 – Das LAN schützen",
+        "text": "Die Firewall am Router ist noch ausgeschaltet. Der Besucher im Internet kann deshalb die PCs im LAN (192.168.1.0/24) erreichen.\n\nSchalte die Firewall ein, sodass aus dem Internet niemand mehr ins LAN kommt. Alles andere soll weiter funktionieren: Das LAN surft im Internet, und der Webshop in der DMZ ist von überall erreichbar.",
+        "hint": "An welcher Schnittstelle kommen die Pakete aus dem Internet herein?"
+      },
+      "t2": {
+        "title": "2 – Alles zu, was nicht nötig ist",
+        "text": "Die Chefin möchte es strenger: Was nicht ausdrücklich erlaubt ist, soll gesperrt sein.\n\nErlaubt sein sollen nur noch: der Webshop (HTTP, TCP-Port 80) für alle und alles, was das LAN selbst nach draußen schickt. Ein Ping aus dem Internet auf den Webserver soll nicht mehr durchkommen.",
+        "hint": "Was passiert mit Paketen, auf die keine Regel passt? Und wie kommen die Antworten zurück ins LAN?"
+      },
+      "t3": {
+        "title": "3 – Updates für den Webserver",
+        "text": "Der Webserver in der DMZ muss Updates aus dem Internet holen (z. B. von www.example.com). Seit Aufgabe 2 darf er aber gar nichts mehr.\n\nErlaube dem Webserver den Weg ins Internet. Ins LAN darf er auf keinen Fall – falls er gehackt wird, soll der Angreifer dort nicht weiterkommen. Aus dem LAN soll der Webserver weiter erreichbar sein.",
+        "hint": "Kommt der Webserver ins Internet? Teste mit ping 8.8.8.8 und dem Browser am Server.",
+        "hint2": "Die Regeln werden von oben nach unten geprüft – die erste passende entscheidet."
+      },
+      "t4": {
+        "title": "4 – Portweiterleitung",
+        "text": "Eine andere Firma: Ihr Router hat nur eine öffentliche Adresse (WAN 203.0.113.2). LAN und DMZ haben private Adressen, der Webserver in der DMZ hat 172.16.0.10. Im Internet zeigt www.firma.example auf die WAN-Adresse.\n\nDer Besucher im Internet soll www.firma.example öffnen können. Die Firewall-Regel für den Webserver ist schon eingetragen.",
+        "hint": "Woher soll der Router wissen, dass Anfragen an seine WAN-Adresse auf Port 80 eigentlich für den Webserver sind?"
+      },
+      "t5": {
+        "title": "5 – Webshop offline",
+        "text": "Wieder die Firma mit der öffentlichen DMZ. Der Administrator hat die Firewall „aufgeräumt“ und eine zusätzliche Sperre für die DMZ eingebaut.\n\nSeitdem ist der Webshop aus dem Internet nicht mehr erreichbar. Aus dem LAN funktioniert er.",
+        "hint": "Geh die Regeln für eine Anfrage des Besuchers von oben nach unten durch. Welche Regel passt zuerst? Die Trefferzähler im Reiter „Status“ helfen."
+      }
+    },
+    "sp": {
+      "title": "Subnetting planen",
+      "text": "Fünf Netze, die du selbst aufteilst und einrichtest – vom halbierten /24 bis zum Firmennetz mit VLSM. Die Geräte sind verkabelt, die Adressen fehlen. Die Gateways bekommen am besten die erste nutzbare Adresse. Teste die Verbindungen selbst mit ping.",
+      "netA": "Netz A",
+      "netB": "Netz B",
+      "purchase": "Einkauf",
+      "stock": "Lager",
+      "office": "Büro",
+      "workshop": "Werkstatt",
+      "lab": "Labor",
+      "north": "Nord",
+      "south": "Süd",
+      "hq": "Zentrale",
+      "plant": "Werk",
+      "admin": "Verwaltung",
+      "guest": "Gäste",
+      "prod": "Produktion",
+      "t1": {
+        "title": "1 – Halbe-halbe",
+        "text": "Das Netz 192.168.100.0/24 soll in zwei gleich große Subnetze geteilt werden. Netz A (links) bekommt das erste, Netz B (rechts) das zweite.\n\nRichte den Router und alle PCs ein. Danach sollen sich alle PCs gegenseitig erreichen.",
+        "hint": "Hat jeder PC ein Standardgateway aus seinem eigenen Netz?"
+      },
+      "t2": {
+        "title": "2 – Reservierte Netze",
+        "text": "Das Netz 172.16.5.0/24 ist in vier gleich große Subnetze (/26) aufgeteilt. Das erste und das dritte sind für andere Standorte reserviert.\n\nDer Einkauf bekommt das zweite /26, das Lager das vierte. Richte Router und PCs ein, sodass sich alle erreichen.",
+        "hint": "Wo beginnen die vier /26-Netze? Rechne die Blockgröße aus."
+      },
+      "t3": {
+        "title": "3 – Unterschiedlich groß (VLSM)",
+        "text": "Aus 192.168.50.0/24 brauchst du drei Netze:\n• Büro: 60 Hosts\n• Werkstatt: 25 Hosts\n• Labor: 10 Hosts\n\nWähle jeweils das kleinste passende Netz und vergib sie der Größe nach lückenlos ab 192.168.50.0 (das größte zuerst). Richte Router und PCs ein.",
+        "hint": "Wie viele Hosts passen in ein /26, /27, /28? Liegen Gateway und PCs im selben Netz?"
+      },
+      "t4": {
+        "title": "4 – Zwei Standorte verbinden",
+        "text": "Die Standorte Nord (10.8.1.0/24) und Süd (10.8.2.0/24) sind fertig eingerichtet. Die beiden Router sind verkabelt, die Verbindung dazwischen ist aber noch nicht konfiguriert.\n\nNimm als Transfernetz 10.8.255.0/30 und sorge dafür, dass sich die PCs beider Standorte erreichen.",
+        "hint": "Erreichen sich die Router? Wenn ja: Kennt jeder Router das Netz des anderen Standorts?"
+      },
+      "t5": {
+        "title": "5 – Das Firmennetz planen",
+        "text": "Eine Firma bekommt 172.20.8.0/24. Gebraucht werden:\n• Verwaltung (Zentrale): 100 Hosts\n• Produktion (Werk): 50 Hosts\n• Gäste (Zentrale): 20 Hosts\n• Transfernetz zwischen den Routern: 2 Hosts\n\nPlane die Netze der Größe nach lückenlos ab 172.20.8.0 (das größte zuerst) und richte alles ein – auch die Routen. Danach sollen sich alle Geräte erreichen.",
+        "hint": "Prüfe Schritt für Schritt: PC → eigenes Gateway, Router → Router, dann über die Router hinweg."
+      },
+      "addrOf": "{dev}: Adresse und Maske passen zu „{net}“",
+      "addrTransfer": "{dev}: Adresse und Maske passen zum Transfernetz"
     }
   },
   "file": {
@@ -1573,7 +1709,8 @@
       "ripNo": "{dev}: RIP aus",
       "trunkAllowed": "{dev} {port} ist ein Trunk und erlaubt nur VLAN {list}"
     },
-    "corrupt": "Die Aufgaben-/Abgabedatei ist beschädigt."
+    "corrupt": "Die Aufgaben-/Abgabedatei ist beschädigt.",
+    "ipInNet": "IP-Adresse im Netz {net}"
   },
   "taskPanel": {
     "collapse": "Aufgabenbereich einklappen (A)",

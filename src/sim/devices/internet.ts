@@ -3,7 +3,7 @@ import { L3Device } from '../l3';
 import type { StatusTable } from '../device';
 import type { Frame, IpPacket, Ipv4Packet, Ipv6Packet, TcpSegment, UdpDatagram } from '../../net/packets';
 import type { DnsRecord } from '../../model/topology';
-import { BROADCAST_IP, isValidIp, isValidMask, sameSubnet } from '../../net/addr';
+import { BROADCAST_IP, isPrivateIp, isValidIp, isValidMask, sameSubnet } from '../../net/addr';
 import { eq6, isLinkLocal, isMulticast6, isValidIp6, norm6 } from '../../net/ipv6';
 import { escapeHtml, lookupDns, replyDns, serveHttp } from '../services';
 import type { RouteResult } from '../l3';
@@ -21,10 +21,17 @@ export class InternetDevice extends L3Device {
    * die Wolke, über welchen Nachbarn (MAC) eine Quelladresse hereinkam – kein NAT bei IPv6.
    */
   private readonly returnPath6 = new Map<string, { mac: string; port: number }>();
+  /**
+   * Rückweg für öffentliche IPv4-Kundennetze (z. B. eine DMZ mit eigenen öffentlichen Adressen hinter dem
+   * Kunden-Router): Der Provider routet sie zum Kunden zurück. Vereinfacht wie bei IPv6 – gemerkt wird,
+   * über welchen Nachbarn eine öffentliche Quelladresse hereinkam. Private Adressen routet er nie.
+   */
+  private readonly returnPath4 = new Map<string, { mac: string; port: number }>();
 
   reset(): void {
     super.reset();
     this.returnPath6.clear();
+    this.returnPath4.clear();
   }
 
   private records(): DnsRecord[] {
@@ -54,7 +61,20 @@ export class InternetDevice extends L3Device {
     if (this.v6 && p.kind === 'IPv6' && !isLinkLocal(p.src) && !isMulticast6(p.dst) && isValidIp6(p.src)) {
       this.returnPath6.set(norm6(p.src), { mac: frame.src, port });
     }
+    if (p.kind === 'IPv4' && isValidIp(p.src) && !isPrivateIp(p.src) && !this.onCustomerNet(p.src) && !this.isLocalIp(p.src)) {
+      this.returnPath4.set(p.src, { mac: frame.src, port });
+    }
     super.receive(frame, port);
+  }
+
+  route(dst: string): RouteResult | null {
+    const r = super.route(dst);
+    if (r) return r;
+    const back = this.returnPath4.get(dst);
+    if (!back) return null;
+    // Nächster Hop = der Kunden-Router; seine MAC ist bekannt → direkt dorthin
+    this.arp.set(dst, back);
+    return { port: back.port, nextHop: dst };
   }
 
   route6(dst: string): RouteResult | null {

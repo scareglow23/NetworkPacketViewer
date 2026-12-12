@@ -1,8 +1,9 @@
 // Aufgabenordner: zusammenhängende Aufgaben, die aufeinander aufbauen.
 // Jede Aufgabe startet mit dem Netz, in dem die vorige gelöst ist – alles andere ist schon vorbereitet.
-import { createFirmennetzDemo } from '../model/example';
+import { createDmzNatDemo, createFirmennetzDemo, DNAT_HOST } from '../model/example';
 import { emptyTask, newId, type Check, type CheckDraft } from '../model/task';
-import { connect, createDevice, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
+import { connect, createDevice, defaultFirewall, setDefaultRoute, sviName, type DeviceConfig, type DeviceType, type FirewallConfig, type Topology } from '../model/topology';
+import { randomMac } from '../net/addr';
 import type { ExampleTask } from './examples';
 import { t, tDyn } from '../i18n';
 
@@ -311,7 +312,6 @@ const M30 = '255.255.255.252';
 
 export function subnettingFolder(): TaskFolder {
   const { make, byId, pings, ping1 } = faultHelpers('examples.fs');
-  const ifc = (d: DeviceConfig, i: number, ip: string, mask: string) => Object.assign(d.ports[i], { ip, mask });
 
   // 1: Ein PC hat eine zu kleine Maske (/25) und liegt damit aus seiner Sicht in einem anderen Netz
   const s1 = (() => {
@@ -444,4 +444,704 @@ export function subnettingFolder(): TaskFolder {
   return { title: t('examples.fs.title'), text: t('examples.fs.text'), tasks: [s1, s2, s3, s4, s5] };
 }
 
-export const TASK_FOLDERS: TaskFolder[] = [/* @__PURE__ */ firmennetzFolder(), /* @__PURE__ */ beginnerFolder(), /* @__PURE__ */ subnettingFolder()];
+// ---------- Gemeinsame Bausteine für die weiteren Sammlungen ----------
+
+const ifc = (d: DeviceConfig, i: number, ip: string, mask: string) => Object.assign(d.ports[i], { ip, mask });
+const named = <T extends DeviceConfig>(d: T, name: string): T => ((d.name = name), d);
+/** Router ohne Internetanschluss: der dritte Port dient als normales Netz und heißt dann Gi0/2 statt WAN */
+const lanRouter = (d: DeviceConfig) => (d.ports[2].name = 'Gi0/2');
+/** Ping-Regel zu einer Adresse statt zu einem Gerät */
+const pingIp = (a: DeviceConfig, ip: string, points: number, hint?: string, expect = true): CheckDraft => ({ type: 'ping', from: a.id, to: ip, expect, points, ...(hint ? { hint } : {}) });
+
+// ---------- Fehlersuche Routing ----------
+// Statische Routen, Next Hop, Default-Route, RIP. Je ein Fehler, Verbindungen selbst testen.
+
+export function routingFolder(): TaskFolder {
+  const { k, make, byId, pings, ping1 } = faultHelpers('examples.fr');
+
+  /** Zwei Standorte A und B, je ein Router mit Switch und zwei PCs, verbunden über ein Transfernetz */
+  const twoSites = (transferMask: string, ipA: string, ipB: string, routeA: string | null, routeB: string | null) => {
+    const { topo, add, link, pc } = builder();
+    const ra = add('router', 300, 110, (d) => {
+      d.name = 'Router-A';
+      ifc(d, 0, '192.168.1.1', M24);
+      ifc(d, 1, ipA, transferMask);
+      if (routeA) d.routes = [{ network: '192.168.2.0', mask: M24, nextHop: routeA }];
+    });
+    const rb = add('router', 680, 110, (d) => {
+      d.name = 'Router-B';
+      ifc(d, 0, '192.168.2.1', M24);
+      ifc(d, 1, ipB, transferMask);
+      if (routeB) d.routes = [{ network: '192.168.1.0', mask: M24, nextHop: routeB }];
+    });
+    const swa = add('switch', 300, 250);
+    const swb = add('switch', 680, 250);
+    const a1 = named(pc(180, 420, '192.168.1.10', '192.168.1.1'), 'PC A1');
+    const a2 = named(pc(400, 420, '192.168.1.11', '192.168.1.1'), 'PC A2');
+    const b1 = named(pc(580, 420, '192.168.2.10', '192.168.2.1'), 'PC B1');
+    const b2 = named(pc(800, 420, '192.168.2.11', '192.168.2.1'), 'PC B2');
+    link(ra, 1, rb, 1);
+    link(ra, 0, swa, 0);
+    link(rb, 0, swb, 0);
+    [a1, a2].forEach((d, i) => link(d, 0, swa, i + 1));
+    [b1, b2].forEach((d, i) => link(d, 0, swb, i + 1));
+    return { topo, ra, rb, a1, a2, b1, b2 };
+  };
+
+  // 1: Router-B kennt den Rückweg nicht (Route fehlt)
+  const r1 = (() => {
+    const n = twoSites(M30, '10.0.0.1', '10.0.0.2', '10.0.0.2', null);
+    return make(1, n.topo, [...pings([[n.a1, n.b1], [n.b2, n.a2]], 1), ping1(n.a1, n.a2), ping1(n.b1, n.b2)], (s) => {
+      byId(s, n.rb.id).routes = [{ network: '192.168.1.0', mask: M24, nextHop: '10.0.0.1' }];
+    });
+  })();
+
+  // 2: Route mit falschem Next Hop (10.0.0.3 gibt es nicht, Router-B hat 10.0.0.2)
+  const r2 = (() => {
+    const n = twoSites('255.255.255.248', '10.0.0.1', '10.0.0.2', '10.0.0.3', '10.0.0.1');
+    return make(2, n.topo, [...pings([[n.a1, n.b1], [n.b2, n.a2]], 2), ping1(n.ra, n.rb), ping1(n.a1, n.a2)], (s) => {
+      byId(s, n.ra.id).routes = [{ network: '192.168.2.0', mask: M24, nextHop: '10.0.0.2' }];
+    });
+  })();
+
+  // 3: Default-Route am Rand-Router zeigt zurück ins Firmennetz statt zum Provider (Schleife)
+  const r3 = (() => {
+    const { topo, add, link, pc } = builder();
+    const inet = add('internet', 820, 110);
+    const inner = add('router', 300, 110, (d) => {
+      d.name = 'Router-Innen';
+      ifc(d, 0, '192.168.10.1', M24);
+      ifc(d, 1, '10.0.0.1', M30);
+      setDefaultRoute(d, '10.0.0.2');
+    });
+    const edge = add('router', 560, 110, (d) => {
+      d.name = 'Router-Rand';
+      ifc(d, 0, '10.0.0.2', M30);
+      ifc(d, 2, '203.0.113.2', M24);
+      d.routes = [{ network: '192.168.10.0', mask: M24, nextHop: '10.0.0.1' }];
+      setDefaultRoute(d, '10.0.0.1');
+      d.nat = true;
+    });
+    const sw = add('switch', 300, 260);
+    const p1 = pc(180, 420, '192.168.10.10', '192.168.10.1', '8.8.8.8');
+    const p2 = pc(420, 420, '192.168.10.11', '192.168.10.1', '8.8.8.8');
+    link(inner, 1, edge, 0);
+    link(edge, 2, inet, 0);
+    link(inner, 0, sw, 0);
+    [p1, p2].forEach((d, i) => link(d, 0, sw, i + 1));
+    return make(
+      3,
+      topo,
+      [
+        { type: 'http', from: p1.id, url: 'www.example.com', contains: '', expect: true, points: 2, hint: k(3, 'hint') },
+        pingIp(p2, '8.8.8.8', 2, k(3, 'hint')),
+        ping1(p1, edge),
+        pingIp(p2, '203.0.113.1', 1),
+      ],
+      (s) => setDefaultRoute(byId(s, edge.id), '203.0.113.1'),
+    );
+  })();
+
+  /**
+   * Routerring mit RIP: n Router, jeder mit einem PC an Gi0/0 (192.168.i.0/24),
+   * Gi0/1 zum nächsten Router, WAN-Port zum vorigen (Transfernetze 10.0.ij.0/30).
+   */
+  const ripRing = (pos: [number, number][], ripOn: (i: number) => boolean) => {
+    const { topo, add, link, pc } = builder();
+    const n = pos.length;
+    const net = (i: number) => `10.0.${i + 1}${((i + 1) % n) + 1}`; // Transfernetz zwischen Router i und i+1
+    const routers = pos.map(([x, y], i) =>
+      add('router', x, y, (d) => {
+        d.name = `R${i + 1}`;
+        lanRouter(d);
+        ifc(d, 0, `192.168.${i + 1}.1`, M24);
+        ifc(d, 1, `${net(i)}.1`, M30);
+        ifc(d, 2, `${net((i + n - 1) % n)}.2`, M30);
+        d.rip = { enabled: ripOn(i) };
+      }),
+    );
+    const cx = pos.reduce((a, p) => a + p[0], 0) / n;
+    const cy = pos.reduce((a, p) => a + p[1], 0) / n;
+    const pcs = routers.map((_, i) => {
+      // PC nach außen versetzt
+      const [x, y] = pos[i];
+      const dx = x - cx;
+      const dy = y - cy;
+      const len = Math.hypot(dx, dy) || 1;
+      return named(pc(Math.round(x + (dx / len) * 170), Math.round(y + (dy / len) * 150), `192.168.${i + 1}.10`, `192.168.${i + 1}.1`), `PC${i + 1}`);
+    });
+    routers.forEach((r, i) => {
+      link(r, 1, routers[(i + 1) % n], 2);
+      link(pcs[i], 0, r, 0);
+    });
+    return { topo, routers, pcs };
+  };
+
+  // 4: An einem Router im Ring ist RIP aus – sein Netz kennt niemand, und er kennt keine fremden Netze
+  const r4 = (() => {
+    const { topo, routers, pcs } = ripRing(
+      [
+        [300, 170],
+        [620, 170],
+        [620, 400],
+        [300, 400],
+      ],
+      (i) => i !== 2,
+    );
+    const [p1, p2, p3, p4] = pcs;
+    return make(4, topo, [...pings([[p1, p3], [p3, p2], [p4, p3]], 4), ping1(p1, p2), ping1(p2, p4), ping1(p4, p1)], (s) => {
+      byId(s, routers[2].id).rip = { enabled: true };
+    });
+  })();
+
+  // 5: Alte statische Route an R1 (zu einem Router, den es nicht mehr gibt) hat Vorrang vor RIP
+  const r5 = (() => {
+    const { topo, routers, pcs } = ripRing(
+      [
+        [460, 150],
+        [680, 400],
+        [240, 400],
+      ],
+      () => true,
+    );
+    routers[0].routes = [{ network: '192.168.3.0', mask: M24, nextHop: '192.168.1.254' }];
+    const [p1, p2, p3] = pcs;
+    return make(5, topo, [...pings([[p1, p3], [p3, p1]], 5), ping1(p2, p3), ping1(p1, p2)], (s) => {
+      byId(s, routers[0].id).routes = [];
+    });
+  })();
+
+  return { title: t('examples.fr.title'), text: t('examples.fr.text'), tasks: [r1, r2, r3, r4, r5] };
+}
+
+// ---------- Fehlersuche VLAN und Layer-3-Switch ----------
+
+export function vlanFolder(): TaskFolder {
+  const { k, make, byId, pings, ping1 } = faultHelpers('examples.fv');
+  const adm = (n: number) => `${t('examples.fv.admin')} ${n}`;
+  const tch = (n: number) => `${t('examples.fv.teach')} ${n}`;
+  type Port = DeviceConfig['ports'][number];
+
+  /** Zwei Etagen-Switches mit Trunk (Fa0/8), VLAN 10 Verwaltung und VLAN 20 Unterricht */
+  const floors = (trunk1: Partial<Port>, trunk2: Partial<Port>) => {
+    const { topo, add, link, pc } = builder();
+    const sw1 = add('switch', 280, 130, (d) => {
+      d.name = 'Switch-EG';
+      d.ports[0].vlan = 10;
+      d.ports[1].vlan = 20;
+      Object.assign(d.ports[7], { mode: 'trunk' }, trunk1);
+    });
+    const sw2 = add('switch', 680, 130, (d) => {
+      d.name = 'Switch-OG';
+      d.ports[0].vlan = 10;
+      d.ports[1].vlan = 20;
+      d.ports[2].vlan = 10;
+      Object.assign(d.ports[7], { mode: 'trunk' }, trunk2);
+    });
+    const v1 = named(pc(160, 360, '192.168.10.11'), adm(1));
+    const u1 = named(pc(400, 360, '192.168.20.11'), tch(1));
+    const v2 = named(pc(560, 360, '192.168.10.12'), adm(2));
+    const u2 = named(pc(720, 380, '192.168.20.12'), tch(2));
+    const v3 = named(pc(880, 360, '192.168.10.13'), adm(3));
+    link(sw1, 7, sw2, 7);
+    link(v1, 0, sw1, 0);
+    link(u1, 0, sw1, 1);
+    link(v2, 0, sw2, 0);
+    link(u2, 0, sw2, 1);
+    link(v3, 0, sw2, 2);
+    return { topo, sw1, sw2, v1, u1, v2, u2, v3 };
+  };
+
+  // 1: Auf dem Trunk im EG ist nur VLAN 20 erlaubt
+  const v1 = (() => {
+    const n = floors({ allowed: '20' }, {});
+    return make(1, n.topo, [...pings([[n.v1, n.v2], [n.v3, n.v1]], 1), ping1(n.u1, n.u2), ping1(n.v2, n.v3)], (s) => {
+      byId(s, n.sw1.id).ports[7].allowed = '';
+    });
+  })();
+
+  // 2: Native VLAN passt nicht zusammen (OG: 10, EG: 1)
+  const v2 = (() => {
+    const n = floors({}, { native: 10 });
+    return make(2, n.topo, [...pings([[n.v1, n.v2], [n.v3, n.v1]], 2), ping1(n.u1, n.u2), ping1(n.v2, n.v3)], (s) => {
+      delete byId(s, n.sw2.id).ports[7].native;
+    });
+  })();
+
+  // 3: Router-on-a-Stick – Subinterface für VLAN 20 hört auf VLAN 30
+  const v3 = (() => {
+    const { topo, add, link, pc } = builder();
+    const r = add('router', 480, 90, (d) => {
+      d.ports.push({ name: 'Gi0/0.10', mac: d.ports[0].mac, ip: '192.168.10.1', mask: M24, parent: 0, vlan: 10 });
+      d.ports.push({ name: 'Gi0/0.20', mac: d.ports[0].mac, ip: '192.168.20.1', mask: M24, parent: 0, vlan: 30 });
+    });
+    const sw = add('switch', 480, 240, (d) => {
+      [10, 10, 20, 20].forEach((v, i) => (d.ports[i].vlan = v));
+      d.ports[7].mode = 'trunk';
+    });
+    const a1 = named(pc(160, 420, '192.168.10.11', '192.168.10.1'), adm(1));
+    const a2 = named(pc(380, 440, '192.168.10.12', '192.168.10.1'), adm(2));
+    const u1 = named(pc(580, 440, '192.168.20.11', '192.168.20.1'), tch(1));
+    const u2 = named(pc(800, 420, '192.168.20.12', '192.168.20.1'), tch(2));
+    [a1, a2, u1, u2].forEach((d, i) => link(d, 0, sw, i));
+    link(r, 0, sw, 7);
+    return make(3, topo, [...pings([[u1, a1], [a2, u2]], 3), pingIp(u1, '192.168.20.1', 2, k(3, 'hint')), ping1(a1, a2), pingIp(a1, '192.168.10.1', 1)], (s) => {
+      byType(s, 'router').ports[4].vlan = 20;
+    });
+  })();
+
+  /** Layer-3-Switch mit SVIs für VLAN 10, 20 und 30 (Gateway jeweils .1) */
+  const l3 =
+    (setup: (d: DeviceConfig) => void) =>
+    (d: DeviceConfig): void => {
+      d.name = 'Core-Switch';
+      for (const vlan of [10, 20, 30]) d.ports.push({ name: sviName(vlan), mac: randomMac(), ip: `192.168.${vlan}.1`, mask: M24, svi: true, vlan });
+      setup(d);
+    };
+
+  // 4: Der Port zum Server ist versehentlich „geroutet“ (no switchport) – VLAN 30 hat keinen Port mehr
+  const v4 = (() => {
+    const { topo, add, link, pc } = builder();
+    const mls = add(
+      'l3switch',
+      480,
+      130,
+      l3((d) => {
+        d.ports[0].vlan = 10;
+        d.ports[1].vlan = 10;
+        d.ports[2].vlan = 20;
+        d.ports[3].mode = 'routed';
+      }),
+    );
+    const a1 = named(pc(160, 360, '192.168.10.11', '192.168.10.1'), adm(1));
+    const a2 = named(pc(340, 400, '192.168.10.12', '192.168.10.1'), adm(2));
+    const u1 = named(pc(540, 400, '192.168.20.11', '192.168.20.1'), tch(1));
+    const srv = add('server', 800, 340, (d) => {
+      d.name = 'Server';
+      ifc(d, 0, '192.168.30.10', M24);
+      d.gateway = '192.168.30.1';
+      d.services!.http.page = `<!doctype html>\n<html><body style="font-family:sans-serif">\n  <h1>${t('examples.schoolServer')}</h1>\n</body></html>`;
+    });
+    [a1, a2, u1, srv].forEach((d, i) => link(d, 0, mls, i));
+    return make(
+      4,
+      topo,
+      [
+        { type: 'http', from: a1.id, url: '192.168.30.10', contains: t('examples.schoolServer'), expect: true, points: 2, hint: k(4, 'hint') },
+        ...pings([[u1, srv]], 4),
+        ping1(a1, u1),
+        ping1(a2, a1),
+      ],
+      (s) => {
+        const p = byId(s, mls.id).ports[3];
+        delete p.mode;
+        p.vlan = 30;
+      },
+    );
+  })();
+
+  // 5: DHCP-Relay fehlt an der SVI von VLAN 20 – die Clients dort bekommen keine Adresse
+  const v5 = (() => {
+    const { topo, add, link } = builder();
+    const mls = add(
+      'l3switch',
+      440,
+      110,
+      l3((d) => {
+        [10, 10, 20, 20, 30].forEach((v, i) => (d.ports[i].vlan = v));
+        const svi10 = d.ports.find((p) => p.svi && p.vlan === 10)!;
+        Object.assign(svi10, { relay: true, helper: '192.168.30.10' });
+      }),
+    );
+    const client = (type: DeviceType, x: number, y: number, name: string) => named(add(type, x, y, (d) => (d.dhcpClient = true)), name);
+    const a1 = client('pc', 80, 420, adm(1));
+    const a2 = client('pc', 290, 460, adm(2));
+    const u1 = client('pc', 520, 460, tch(1));
+    const u2 = client('pc', 730, 420, tch(2));
+    const srv = add('server', 860, 200, (d) => {
+      d.name = t('examples.l3DhcpServer');
+      ifc(d, 0, '192.168.30.10', M24);
+      d.gateway = '192.168.30.1';
+      d.services!.http.enabled = false;
+      d.services!.dhcp = { name: t('examples.l3PoolAdmin'), enabled: true, start: '192.168.10.100', count: 50, mask: M24, gateway: '192.168.10.1', dns: '' };
+      d.services!.dhcpExtra = [{ name: t('examples.l3PoolStudents'), enabled: true, start: '192.168.20.100', count: 50, mask: M24, gateway: '192.168.20.1', dns: '' }];
+    });
+    [a1, a2, u1, u2, srv].forEach((d, i) => link(d, 0, mls, i));
+    return make(
+      5,
+      topo,
+      [
+        { type: 'dhcp', device: u1.id, network: '192.168.20.0/24', points: 2, hint: k(5, 'hint') },
+        { type: 'dhcp', device: u2.id, network: '192.168.20.0/24', points: 2, hint: k(5, 'hint') },
+        ...pings([[u1, srv]], 5),
+        { type: 'dhcp', device: a1.id, network: '192.168.10.0/24', points: 1 },
+        ping1(a2, srv),
+      ],
+      (s) => {
+        const svi20 = byId(s, mls.id).ports.find((p) => p.svi && p.vlan === 20)!;
+        Object.assign(svi20, { relay: true, helper: '192.168.30.10' });
+      },
+    );
+  })();
+
+  return { title: t('examples.fv.title'), text: t('examples.fv.text'), tasks: [v1, v2, v3, v4, v5] };
+}
+
+// ---------- Firewall, NAT und DMZ ----------
+// Schritt für Schritt eine Firewall aufbauen (Aufgaben 1–4), zum Schluss eine Fehlersuche.
+
+/** Öffentliche DMZ: Webserver mit eigener öffentlicher Adresse, LAN privat mit NAT */
+const WEB = '198.51.100.10';
+const LAN_OUT = { action: 'allow', proto: 'any', src: '192.168.1.0/24', dst: 'any', port: '', iface: 'Gi0/0' } as const;
+const WEB_IN = { action: 'allow', proto: 'tcp', src: 'any', dst: WEB, port: '80', iface: 'any' } as const;
+
+export function firewallFolder(): TaskFolder {
+  const { k, make, byId, ping1 } = faultHelpers('examples.fw');
+  const page = () => `<!doctype html>\n<html><body style="font-family:sans-serif">\n  <h1>${t('examples.fw.shop')}</h1>\n</body></html>`;
+
+  /** Gleiches Netz für die Aufgaben 1–3 und 5, nur die Firewall unterscheidet sich */
+  const dmz = (fw: FirewallConfig | undefined) => {
+    const { topo, add, link, pc } = builder();
+    const inet = add('internet', 140, 110);
+    const isp = add('switch', 140, 290);
+    const visitor = add('laptop', 70, 460, (d) => {
+      d.name = t('examples.dmzVisitor');
+      ifc(d, 0, '203.0.113.50', M24);
+      d.gateway = '203.0.113.2'; // Der Provider leitet alles für die Firma an deren Router
+      d.dns = '8.8.8.8';
+    });
+    const r = add('router', 440, 290, (d) => {
+      ifc(d, 0, '192.168.1.1', M24);
+      ifc(d, 1, '198.51.100.1', M24);
+      ifc(d, 2, '203.0.113.2', M24);
+      setDefaultRoute(d, '203.0.113.1');
+      d.nat = true;
+      if (fw) d.firewall = structuredClone(fw);
+    });
+    const lan = add('switch', 760, 160);
+    const p1 = pc(640, 20, '192.168.1.10', '192.168.1.1', '8.8.8.8');
+    const p2 = add('laptop', 900, 20, (d) => {
+      ifc(d, 0, '192.168.1.11', M24);
+      Object.assign(d, { gateway: '192.168.1.1', dns: '8.8.8.8' });
+    });
+    const dmzSw = add('switch', 760, 420);
+    const web = add('server', 760, 580, (d) => {
+      d.name = t('examples.dmzServer');
+      ifc(d, 0, WEB, M24);
+      Object.assign(d, { gateway: '198.51.100.1', dns: '8.8.8.8' });
+      d.services!.http.page = page();
+    });
+    link(inet, 0, isp, 0);
+    link(visitor, 0, isp, 1);
+    link(r, 2, isp, 2);
+    link(r, 0, lan, 0);
+    link(p1, 0, lan, 1);
+    link(p2, 0, lan, 2);
+    link(r, 1, dmzSw, 0);
+    link(web, 0, dmzSw, 1);
+    return { topo, r, visitor, p1, p2, web };
+  };
+  const http = (from: DeviceConfig, url: string, points: number, hint?: string, contains = ''): CheckDraft => ({ type: 'http', from: from.id, url, contains, expect: true, points, ...(hint ? { hint } : {}) });
+  const fw = (defaultAction: 'allow' | 'deny', rules: FirewallConfig['rules']): FirewallConfig => ({ ...defaultFirewall(), enabled: true, defaultAction, stateful: true, rules: rules.map((x) => ({ ...x })) });
+  const setFw = (s: Topology, id: string, f: FirewallConfig) => (byId(s, id).firewall = f);
+
+  // 1: Firewall einschalten – aus dem Internet darf niemand ins LAN
+  const f1Solution = fw('allow', [{ action: 'deny', proto: 'any', src: 'any', dst: '192.168.1.0/24', port: '', iface: 'WAN' }]);
+  const f1 = (() => {
+    const n = dmz(undefined);
+    return make(
+      1,
+      n.topo,
+      [
+        { type: 'ping', from: n.visitor.id, to: n.p1.id, expect: false, points: 3, hint: k(1, 'hint') },
+        { type: 'ping', from: n.visitor.id, to: n.p2.id, expect: false, points: 1 },
+        http(n.p1, 'www.example.com', 1),
+        http(n.visitor, WEB, 1),
+      ],
+      (s) => setFw(s, n.r.id, structuredClone(f1Solution)),
+    );
+  })();
+
+  // 2: Standard „sperren“ – nur noch erlauben, was gebraucht wird (Webseite, LAN nach draußen)
+  const f2Solution = fw('deny', [WEB_IN, LAN_OUT]);
+  const f2 = (() => {
+    const n = dmz(f1Solution);
+    return make(
+      2,
+      n.topo,
+      [
+        { type: 'ping', from: n.visitor.id, to: n.web.id, expect: false, points: 3, hint: k(2, 'hint') },
+        http(n.visitor, WEB, 2, undefined, t('examples.fw.shop')),
+        http(n.p1, 'www.example.com', 1),
+        pingIp(n.p2, '8.8.8.8', 1),
+        { type: 'ping', from: n.visitor.id, to: n.p1.id, expect: false, points: 1 },
+      ],
+      (s) => setFw(s, n.r.id, structuredClone(f2Solution)),
+    );
+  })();
+
+  // 3: Der Webserver soll Updates aus dem Internet holen – aber nicht ins LAN dürfen (Reihenfolge der Regeln)
+  const f3 = (() => {
+    const n = dmz(f2Solution);
+    return make(
+      3,
+      n.topo,
+      [
+        http(n.web, 'www.example.com', 2, k(3, 'hint')),
+        pingIp(n.web, '8.8.8.8', 1),
+        { type: 'ping', from: n.web.id, to: n.p1.id, expect: false, points: 3, hint: k(3, 'hint2') },
+        { type: 'ping', from: n.web.id, to: n.p2.id, expect: false, points: 1 },
+        ping1(n.p1, n.web),
+      ],
+      (s) =>
+        setFw(
+          s,
+          n.r.id,
+          fw('deny', [
+            WEB_IN,
+            LAN_OUT,
+            { action: 'deny', proto: 'any', src: '198.51.100.0/24', dst: '192.168.1.0/24', port: '', iface: 'Gi0/1' },
+            { action: 'allow', proto: 'any', src: '198.51.100.0/24', dst: 'any', port: '', iface: 'Gi0/1' },
+          ]),
+        ),
+    );
+  })();
+
+  // 4: Portweiterleitung – Webserver mit privater Adresse über die WAN-Adresse erreichbar machen
+  const f4 = (() => {
+    const topo = createDmzNatDemo();
+    const r = topo.devices.find((d) => d.type === 'router')!;
+    r.portForwards = [];
+    const visitor = topo.devices.find((d) => d.ports[0]?.ip === '203.0.113.50')!;
+    const p1 = topo.devices.find((d) => d.ports[0]?.ip === '192.168.1.10')!;
+    return make(4, topo, [http(visitor, DNAT_HOST, 3, k(4, 'hint')), http(p1, '172.16.0.10', 1), http(p1, 'www.example.com', 1)], (s) => {
+      byId(s, r.id).portForwards = [{ proto: 'tcp', port: 80, insideIp: '172.16.0.10', insidePort: 80 }];
+    });
+  })();
+
+  // 5: Fehlersuche – eine Sperrregel steht vor der Erlaubnis für die Webseite
+  const f5 = (() => {
+    const deny = { action: 'deny', proto: 'any', src: 'any', dst: '198.51.100.0/24', port: '', iface: 'WAN' } as const;
+    const n = dmz(fw('deny', [deny, WEB_IN, LAN_OUT]));
+    return make(
+      5,
+      n.topo,
+      [http(n.visitor, WEB, 3, k(5, 'hint'), t('examples.fw.shop')), { type: 'ping', from: n.visitor.id, to: n.web.id, expect: false, points: 1 }, http(n.p1, WEB, 1), http(n.p2, 'www.example.com', 1)],
+      (s) => setFw(s, n.r.id, fw('deny', [WEB_IN, deny, LAN_OUT])),
+    );
+  })();
+
+  return { title: t('examples.fw.title'), text: t('examples.fw.text'), tasks: [f1, f2, f3, f4, f5] };
+}
+
+// ---------- Subnetting planen ----------
+// Netze aufteilen und selbst einrichten. Geprüft wird „Adresse liegt im richtigen Netz, Maske passt“
+// (Regel IP-Adresse mit Wert Netz/Präfix) und dass die Verbindungen funktionieren.
+
+export function subnetPlanFolder(): TaskFolder {
+  const { k, make, byId } = faultHelpers('examples.sp');
+  /**
+   * Adresse liegt im Netz net/len (beliebige Host-Adresse, passende Maske). Der Anzeigetext nennt nur den
+   * Namen des Netzes (bzw. „Transfernetz“), nicht die Lösung.
+   */
+  const inNet = (d: DeviceConfig, port: number, net: string, label: string | null, points = 1): CheckDraft => {
+    const dev = `${d.name} ${d.ports[port].name}`;
+    return { type: 'config', device: d.id, field: 'ip', port, value: net, points, label: label === null ? t('examples.sp.addrTransfer', { dev }) : t('examples.sp.addrOf', { dev, net: label }) };
+  };
+  const ping = (a: DeviceConfig, b: DeviceConfig, points: number, hint?: string): CheckDraft => ({ type: 'ping', from: a.id, to: b.id, expect: true, points, ...(hint ? { hint } : {}) });
+  const set = (s: Topology, d: DeviceConfig, port: number, ip: string, mask: string, gateway?: string) => {
+    const x = byId(s, d.id);
+    ifc(x, port, ip, mask);
+    if (gateway !== undefined) x.gateway = gateway;
+  };
+  const blankPc = (pc: ReturnType<typeof builder>['pc'], x: number, y: number, name: string) => named(pc(x, y, '', '', '', ''), name);
+  /** Router, zwei Switches, je zwei PCs ohne Adressen */
+  const twoNets = (names: [string, string]) => {
+    const { topo, add, link, pc } = builder();
+    const r = add('router', 480, 100);
+    const swa = add('switch', 280, 250);
+    const swb = add('switch', 680, 250);
+    const a = [blankPc(pc, 170, 420, `${names[0]} 1`), blankPc(pc, 390, 420, `${names[0]} 2`)];
+    const b = [blankPc(pc, 570, 420, `${names[1]} 1`), blankPc(pc, 790, 420, `${names[1]} 2`)];
+    link(r, 0, swa, 0);
+    link(r, 1, swb, 0);
+    a.forEach((d, i) => link(d, 0, swa, i + 1));
+    b.forEach((d, i) => link(d, 0, swb, i + 1));
+    return { topo, r, a, b };
+  };
+  /** Aufgabe mit zwei Netzen: Router, PCs im jeweiligen Netz, Pings über den Router */
+  const twoNetTask = (n: number, names: [string, string], nets: [string, string], sol: { mask: string; gw: [string, string]; first: [number, number] }, netNames = names) => {
+    const x = twoNets(names);
+    const [A, B] = nets;
+    const [la, lb] = netNames;
+    return make(
+      n,
+      x.topo,
+      [
+        inNet(x.r, 0, A, la),
+        inNet(x.r, 1, B, lb),
+        ...x.a.map((d) => inNet(d, 0, A, la)),
+        ...x.b.map((d) => inNet(d, 0, B, lb)),
+        ping(x.a[0], x.b[0], 2, k(n, 'hint')),
+        ping(x.b[1], x.a[1], 2, k(n, 'hint')),
+      ],
+      (s) => {
+        set(s, x.r, 0, sol.gw[0], sol.mask);
+        set(s, x.r, 1, sol.gw[1], sol.mask);
+        const base = (ip: string) => ip.replace(/\d+$/, '');
+        x.a.forEach((d, i) => set(s, d, 0, `${base(sol.gw[0])}${sol.first[0] + i}`, sol.mask, sol.gw[0]));
+        x.b.forEach((d, i) => set(s, d, 0, `${base(sol.gw[1])}${sol.first[1] + i}`, sol.mask, sol.gw[1]));
+      },
+    );
+  };
+
+  // 1: 192.168.100.0/24 halbieren (zwei /25)
+  const s1 = twoNetTask(
+    1,
+    [`PC ${t('examples.sp.netA')}`, `PC ${t('examples.sp.netB')}`],
+    ['192.168.100.0/25', '192.168.100.128/25'],
+    { mask: M25, gw: ['192.168.100.1', '192.168.100.129'], first: [10, 140] },
+    [t('examples.sp.netA'), t('examples.sp.netB')],
+  );
+
+  // 2: Das 2. und das 4. /26 aus 172.16.5.0/24
+  const s2 = twoNetTask(2, [t('examples.sp.purchase'), t('examples.sp.stock')], ['172.16.5.64/26', '172.16.5.192/26'], {
+    mask: M26,
+    gw: ['172.16.5.65', '172.16.5.193'],
+    first: [70, 200],
+  });
+
+  // 3: VLSM – 60, 25 und 10 Hosts aus 192.168.50.0/24, der Größe nach lückenlos
+  const s3 = (() => {
+    const { topo, add, link, pc } = builder();
+    const r = add('router', 480, 100, lanRouter);
+    const sws = [add('switch', 200, 260), add('switch', 480, 280), add('switch', 760, 260)];
+    const labels = [t('examples.sp.office'), t('examples.sp.workshop'), t('examples.sp.lab')];
+    const pcs = sws.map((sw, i) => [0, 1].map((j) => blankPc(pc, sw.x - 90 + j * 180, 450 + (i === 1 ? 20 : 0), `${labels[i]} ${j + 1}`)));
+    sws.forEach((sw, i) => {
+      link(r, i, sw, 0);
+      pcs[i].forEach((d, j) => link(d, 0, sw, j + 1));
+    });
+    const nets = ['192.168.50.0/26', '192.168.50.64/27', '192.168.50.96/28'];
+    const masks = [M26, M27, '255.255.255.240'];
+    const gws = ['192.168.50.1', '192.168.50.65', '192.168.50.97'];
+    return make(
+      3,
+      topo,
+      [
+        ...nets.map((x, i) => inNet(r, i, x, labels[i])),
+        ...pcs.flatMap((g, i) => g.map((d) => inNet(d, 0, nets[i], labels[i]))),
+        ping(pcs[0][0], pcs[1][0], 2, k(3, 'hint')),
+        ping(pcs[2][0], pcs[0][1], 2, k(3, 'hint')),
+        ping(pcs[1][1], pcs[2][1], 2, k(3, 'hint')),
+      ],
+      (s) => {
+        nets.forEach((_, i) => {
+          set(s, r, i, gws[i], masks[i]);
+          pcs[i].forEach((d, j) => set(s, d, 0, gws[i].replace(/\d+$/, (x) => String(Number(x) + 5 + j)), masks[i], gws[i]));
+        });
+      },
+    );
+  })();
+
+  // 4: Zwei Standorte – Transfernetz /30 einrichten und statische Routen eintragen
+  const s4 = (() => {
+    const { topo, add, link, pc } = builder();
+    const north = t('examples.sp.north');
+    const south = t('examples.sp.south');
+    const rn = add('router', 300, 110, (d) => {
+      d.name = `Router-${north}`;
+      ifc(d, 0, '10.8.1.1', M24);
+    });
+    const rs = add('router', 680, 110, (d) => {
+      d.name = `Router-${south}`;
+      ifc(d, 0, '10.8.2.1', M24);
+    });
+    const swn = add('switch', 300, 260);
+    const sws = add('switch', 680, 260);
+    const n1 = named(pc(180, 420, '10.8.1.10', '10.8.1.1'), `PC ${north} 1`);
+    const n2 = named(pc(400, 420, '10.8.1.11', '10.8.1.1'), `PC ${north} 2`);
+    const s1p = named(pc(580, 420, '10.8.2.10', '10.8.2.1'), `PC ${south} 1`);
+    const s2p = named(pc(800, 420, '10.8.2.11', '10.8.2.1'), `PC ${south} 2`);
+    link(rn, 1, rs, 1);
+    link(rn, 0, swn, 0);
+    link(rs, 0, sws, 0);
+    [n1, n2].forEach((d, i) => link(d, 0, swn, i + 1));
+    [s1p, s2p].forEach((d, i) => link(d, 0, sws, i + 1));
+    const T = '10.8.255.0/30';
+    return make(4, topo, [inNet(rn, 1, T, null), inNet(rs, 1, T, null), ping(rn, rs, 1), ping(n1, s1p, 3, k(4, 'hint')), ping(s2p, n2, 3, k(4, 'hint'))], (s) => {
+      set(s, rn, 1, '10.8.255.1', M30);
+      set(s, rs, 1, '10.8.255.2', M30);
+      byId(s, rn.id).routes = [{ network: '10.8.2.0', mask: M24, nextHop: '10.8.255.2' }];
+      byId(s, rs.id).routes = [{ network: '10.8.1.0', mask: M24, nextHop: '10.8.255.1' }];
+    });
+  })();
+
+  // 5: Aus Vorgaben planen: Verwaltung 100, Produktion 50, Gäste 20 Hosts und ein Transfernetz aus 172.20.8.0/24
+  const s5 = (() => {
+    const { topo, add, link, pc } = builder();
+    const r1 = add('router', 320, 110, (d) => {
+      d.name = `Router-${t('examples.sp.hq')}`;
+      lanRouter(d);
+    });
+    const r2 = add('router', 720, 110, (d) => (d.name = `Router-${t('examples.sp.plant')}`));
+    const swV = add('switch', 160, 270);
+    const swG = add('switch', 420, 290);
+    const swP = add('switch', 720, 270);
+    const v = [blankPc(pc, 80, 440, `${t('examples.sp.admin')} 1`), blankPc(pc, 240, 460, `${t('examples.sp.admin')} 2`)];
+    const g = [blankPc(pc, 420, 470, `${t('examples.sp.guest')} 1`)];
+    const p = [blankPc(pc, 620, 440, `${t('examples.sp.prod')} 1`), blankPc(pc, 820, 440, `${t('examples.sp.prod')} 2`)];
+    link(r1, 0, swV, 0);
+    link(r1, 2, swG, 0);
+    link(r1, 1, r2, 1);
+    link(r2, 0, swP, 0);
+    v.forEach((d, i) => link(d, 0, swV, i + 1));
+    g.forEach((d, i) => link(d, 0, swG, i + 1));
+    p.forEach((d, i) => link(d, 0, swP, i + 1));
+    const V = '172.20.8.0/25';
+    const P = '172.20.8.128/26';
+    const G = '172.20.8.192/27';
+    const T = '172.20.8.224/30';
+    return make(
+      5,
+      topo,
+      [
+        inNet(r1, 0, V, t('examples.sp.admin')),
+        inNet(r2, 0, P, t('examples.sp.prod')),
+        inNet(r1, 2, G, t('examples.sp.guest')),
+        inNet(r1, 1, T, null),
+        inNet(r2, 1, T, null),
+        ...v.map((d) => inNet(d, 0, V, t('examples.sp.admin'))),
+        ...p.map((d) => inNet(d, 0, P, t('examples.sp.prod'))),
+        ...g.map((d) => inNet(d, 0, G, t('examples.sp.guest'))),
+        ping(v[0], p[0], 3, k(5, 'hint')),
+        ping(p[1], g[0], 2, k(5, 'hint')),
+        ping(g[0], v[1], 2, k(5, 'hint')),
+      ],
+      (s) => {
+        set(s, r1, 0, '172.20.8.1', M25);
+        set(s, r1, 2, '172.20.8.193', M27);
+        set(s, r1, 1, '172.20.8.225', M30);
+        set(s, r2, 0, '172.20.8.129', M26);
+        set(s, r2, 1, '172.20.8.226', M30);
+        byId(s, r1.id).routes = [{ network: '172.20.8.128', mask: M26, nextHop: '172.20.8.226' }];
+        setDefaultRoute(byId(s, r2.id), '172.20.8.225');
+        v.forEach((d, i) => set(s, d, 0, `172.20.8.${10 + i}`, M25, '172.20.8.1'));
+        p.forEach((d, i) => set(s, d, 0, `172.20.8.${140 + i}`, M26, '172.20.8.129'));
+        g.forEach((d, i) => set(s, d, 0, `172.20.8.${200 + i}`, M27, '172.20.8.193'));
+      },
+    );
+  })();
+
+  return { title: t('examples.sp.title'), text: t('examples.sp.text'), tasks: [s1, s2, s3, s4, s5] };
+}
+
+export const TASK_FOLDERS: TaskFolder[] = [
+  /* @__PURE__ */ firmennetzFolder(),
+  /* @__PURE__ */ beginnerFolder(),
+  /* @__PURE__ */ subnettingFolder(),
+  /* @__PURE__ */ routingFolder(),
+  /* @__PURE__ */ vlanFolder(),
+  /* @__PURE__ */ firewallFolder(),
+  /* @__PURE__ */ subnetPlanFolder(),
+];

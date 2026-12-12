@@ -15,7 +15,11 @@
   "folders": [
     { "id": "firmennetz", "fn": "firmennetzFolder", "i18n": "examples.ft" },
     { "id": "fehlersuche-1", "fn": "beginnerFolder", "i18n": "examples.fe" },
-    { "id": "fehlersuche-subnetting", "fn": "subnettingFolder", "i18n": "examples.fs" }
+    { "id": "fehlersuche-subnetting", "fn": "subnettingFolder", "i18n": "examples.fs" },
+    { "id": "fehlersuche-routing", "fn": "routingFolder", "i18n": "examples.fr" },
+    { "id": "fehlersuche-vlan", "fn": "vlanFolder", "i18n": "examples.fv" },
+    { "id": "firewall-dmz", "fn": "firewallFolder", "i18n": "examples.fw" },
+    { "id": "subnetting-planen", "fn": "subnetPlanFolder", "i18n": "examples.sp" }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },

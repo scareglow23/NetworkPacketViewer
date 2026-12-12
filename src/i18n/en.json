@@ -658,6 +658,142 @@
         "text": "Network B was newly connected via Router-2. According to the network plan:\n  Network A (on Router-1): 192.168.50.0/25\n  Network B (on Router-2): 192.168.50.128/26\n\nSince then, some PCs in network A no longer reach the server, others still do. Network B works.",
         "hint": "Write down the address range of network A and network B – as they are actually configured."
       }
+    },
+    "fr": {
+      "title": "Troubleshooting routing",
+      "text": "Five networks with several routers, each with one fault around static routes, default routes and RIP – from easy to tricky. Find out what is wrong and fix it. Test the connections yourself with ping and tracert.",
+      "t1": {
+        "title": "1 – One way only?",
+        "text": "Two sites A and B, each with a router, are connected through a transfer network.\n\nThe PCs in A cannot reach the PCs in B – and vice versa. Everything works within each site.",
+        "hint": "A ping needs two paths: there and back. Do both routers know both paths?"
+      },
+      "t2": {
+        "title": "2 – Route to nowhere",
+        "text": "Two sites again. This time both routers have routes to the other site, and the two routers can reach each other.\n\nStill, the PCs cannot get through to the other site.",
+        "hint": "Look closely at each route: where should the router send the packets – and is anybody there?"
+      },
+      "t3": {
+        "title": "3 – No internet",
+        "text": "The company network sits behind two routers: Router-Innen for the LAN and Router-Rand with the uplink to the provider (203.0.113.1).\n\nEverything inside works, and Router-Rand and the provider can be reached. Web pages and 8.8.8.8 cannot.",
+        "hint": "tracert 8.8.8.8 shows which way the packets travel. Do you notice something?"
+      },
+      "t4": {
+        "title": "4 – A network is missing",
+        "text": "Four routers in a ring exchange their networks with RIP, and a PC is connected to each router.\n\nPC1, PC2 and PC4 can reach each other. PC3 reaches nobody, and nobody reaches PC3.",
+        "hint": "Compare the routing tables of the routers (tab “Status” or show ip route)."
+      },
+      "t5": {
+        "title": "5 – Leftovers",
+        "text": "Three routers in a triangle, all speaking RIP. There used to be another router at this site, which has since been removed.\n\nPC1 and PC3 cannot reach each other. All other connections work.",
+        "hint": "Which route does R1 use for PC3's network – and where does it come from?"
+      }
+    },
+    "fv": {
+      "title": "Troubleshooting VLANs and layer 3 switches",
+      "text": "Five networks with VLANs, trunks, router-on-a-stick and a layer 3 switch – one fault each, from easy to tricky. Find out what is wrong and fix it. Test the connections yourself.",
+      "admin": "PC Office",
+      "teach": "PC Classroom",
+      "t1": {
+        "title": "1 – Across floors",
+        "text": "Two floor switches are connected by a trunk. VLAN 10 is the office (192.168.10.0/24), VLAN 20 the classrooms (192.168.20.0/24).\n\nThe classroom PCs reach each other across both floors. The office PCs on the ground floor and the upper floor cannot reach each other.",
+        "hint": "Which VLANs may cross the link between the switches?"
+      },
+      "t2": {
+        "title": "2 – Untagged",
+        "text": "Same setup as before: two floors, one trunk, VLAN 10 office and VLAN 20 classrooms. Something was recently changed on the upper floor switch.\n\nThe classrooms work across both floors. The office on the ground floor cannot reach the office on the upper floor.",
+        "hint": "Compare the trunk settings of both switches. Which frames does a trunk send without a VLAN tag?"
+      },
+      "t3": {
+        "title": "3 – Router-on-a-stick",
+        "text": "A router connects VLAN 10 (office, gateway 192.168.10.1) and VLAN 20 (classrooms, gateway 192.168.20.1) over a trunk.\n\nThe office reaches its gateway. The classroom PCs cannot reach their gateway and cannot get to the office either.",
+        "hint": "How does the router know which VLAN a frame comes from?"
+      },
+      "t4": {
+        "title": "4 – Server gone",
+        "text": "A layer 3 switch routes between VLAN 10 (office), VLAN 20 (classrooms) and VLAN 30 (servers, 192.168.30.0/24). After some changes on the switch …\n\n… nobody can reach the server any more. Office and classrooms still reach each other.",
+        "hint": "show ip interface brief on the core switch shows which VLAN interfaces are “up”. Why is one “down”?"
+      },
+      "t5": {
+        "title": "5 – No address",
+        "text": "All PCs and notebooks get their address via DHCP. The DHCP server is in VLAN 30 and has pools for VLAN 10 and VLAN 20.\n\nEverything works in the office (VLAN 10). In the classrooms (VLAN 20) the devices do not get a proper address.",
+        "hint": "A DHCP discover is a broadcast. How does it get from VLAN 20 to the server in VLAN 30?"
+      }
+    },
+    "fw": {
+      "title": "Firewall, NAT and DMZ",
+      "text": "A company with a LAN, a DMZ with a web shop and an internet connection. Build a firewall step by step, set up port forwarding and finally find a fault. Test the connections yourself – including the ones that should be blocked.",
+      "shop": "Web shop",
+      "t1": {
+        "title": "1 – Protect the LAN",
+        "text": "The router's firewall is still turned off, so the visitor on the internet can reach the PCs in the LAN (192.168.1.0/24).\n\nTurn on the firewall so that nobody from the internet can get into the LAN. Everything else should keep working: the LAN can browse the internet, and the web shop in the DMZ can be reached from everywhere.",
+        "hint": "On which interface do the packets from the internet come in?"
+      },
+      "t2": {
+        "title": "2 – Close everything that is not needed",
+        "text": "The boss wants it stricter: whatever is not explicitly allowed should be blocked.\n\nOnly these should still be allowed: the web shop (HTTP, TCP port 80) for everyone and everything the LAN itself sends out. A ping from the internet to the web server should no longer get through.",
+        "hint": "What happens to packets that match no rule? And how do the replies get back into the LAN?"
+      },
+      "t3": {
+        "title": "3 – Updates for the web server",
+        "text": "The web server in the DMZ needs to fetch updates from the internet (e.g. from www.example.com). Since task 2, however, it is not allowed to do anything.\n\nAllow the web server to reach the internet. It must never get into the LAN – if it gets hacked, the attacker should not get any further. The web server should still be reachable from the LAN.",
+        "hint": "Does the web server get to the internet? Test with ping 8.8.8.8 and the browser on the server.",
+        "hint2": "Rules are checked from top to bottom – the first matching rule decides."
+      },
+      "t4": {
+        "title": "4 – Port forwarding",
+        "text": "Another company: its router has only one public address (WAN 203.0.113.2). LAN and DMZ use private addresses, the web server in the DMZ has 172.16.0.10. On the internet, www.firma.example points to the WAN address.\n\nThe visitor on the internet should be able to open www.firma.example. The firewall rule for the web server is already in place.",
+        "hint": "How should the router know that requests to its WAN address on port 80 are really meant for the web server?"
+      },
+      "t5": {
+        "title": "5 – Web shop offline",
+        "text": "The company with the public DMZ again. The administrator has “tidied up” the firewall and added an extra block for the DMZ.\n\nSince then the web shop cannot be reached from the internet. It works from the LAN.",
+        "hint": "Go through the rules from top to bottom for a request from the visitor. Which rule matches first? The hit counters in the “Status” tab help."
+      }
+    },
+    "sp": {
+      "title": "Planning subnets",
+      "text": "Five networks that you subnet and set up yourself – from a halved /24 to a company network with VLSM. The devices are cabled, the addresses are missing. Gateways should get the first usable address. Test the connections yourself with ping.",
+      "netA": "Net A",
+      "netB": "Net B",
+      "purchase": "Purchasing",
+      "stock": "Warehouse",
+      "office": "Office",
+      "workshop": "Workshop",
+      "lab": "Lab",
+      "north": "North",
+      "south": "South",
+      "hq": "HQ",
+      "plant": "Plant",
+      "admin": "Admin",
+      "guest": "Guests",
+      "prod": "Production",
+      "t1": {
+        "title": "1 – Half and half",
+        "text": "The network 192.168.100.0/24 should be split into two subnets of equal size. Net A (left) gets the first one, net B (right) the second.\n\nSet up the router and all PCs. Afterwards all PCs should reach each other.",
+        "hint": "Does every PC have a default gateway from its own network?"
+      },
+      "t2": {
+        "title": "2 – Reserved networks",
+        "text": "The network 172.16.5.0/24 is split into four subnets of equal size (/26). The first and the third are reserved for other sites.\n\nPurchasing gets the second /26, the warehouse the fourth. Set up the router and the PCs so that everyone can reach everyone.",
+        "hint": "Where do the four /26 networks start? Work out the block size."
+      },
+      "t3": {
+        "title": "3 – Different sizes (VLSM)",
+        "text": "From 192.168.50.0/24 you need three networks:\n• Office: 60 hosts\n• Workshop: 25 hosts\n• Lab: 10 hosts\n\nChoose the smallest fitting network for each and assign them by size without gaps starting at 192.168.50.0 (largest first). Set up the router and the PCs.",
+        "hint": "How many hosts fit in a /26, /27, /28? Are the gateway and the PCs in the same network?"
+      },
+      "t4": {
+        "title": "4 – Connecting two sites",
+        "text": "The sites North (10.8.1.0/24) and South (10.8.2.0/24) are fully set up. The two routers are cabled, but the link between them is not configured yet.\n\nUse 10.8.255.0/30 as the transfer network and make sure the PCs of both sites can reach each other.",
+        "hint": "Can the routers reach each other? If so: does each router know the other site's network?"
+      },
+      "t5": {
+        "title": "5 – Planning the company network",
+        "text": "A company gets 172.20.8.0/24. It needs:\n• Admin (HQ): 100 hosts\n• Production (plant): 50 hosts\n• Guests (HQ): 20 hosts\n• Transfer network between the routers: 2 hosts\n\nPlan the networks by size without gaps starting at 172.20.8.0 (largest first) and set everything up – including the routes. Afterwards all devices should reach each other.",
+        "hint": "Check step by step: PC → own gateway, router → router, then across the routers."
+      },
+      "addrOf": "{dev}: address and mask fit “{net}”",
+      "addrTransfer": "{dev}: address and mask fit the transfer network"
     }
   },
   "file": {
@@ -1573,7 +1709,8 @@
       "ripNo": "{dev}: RIP off",
       "trunkAllowed": "{dev} {port} is a trunk and only allows VLAN {list}"
     },
-    "corrupt": "The task/submission file is damaged."
+    "corrupt": "The task/submission file is damaged.",
+    "ipInNet": "IP address in network {net}"
   },
   "taskPanel": {
     "collapse": "Collapse task panel (A)",
