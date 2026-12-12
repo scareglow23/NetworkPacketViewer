@@ -2,7 +2,7 @@
 import type { App, WaitingPacket } from './app';
 import { deviceIcon } from './icons';
 import { esc, h, storageGet, storageSet } from './dom';
-import { WLAN_RANGE, freePorts, isPhysical, isSwitching, type DeviceConfig, type Topology } from '../model/topology';
+import { AREA_MIN, NOTE_COLORS, WLAN_RANGE, freePorts, isPhysical, isSwitching, type DeviceConfig, type NoteConfig, type Topology } from '../model/topology';
 import { computeWlan } from '../model/wireless';
 import { QUICK_PREFIX } from '../model/quick-ip';
 import { frameColor, frameEsp, summarize, type Frame } from '../net/packets';
@@ -50,6 +50,19 @@ interface BoxState {
   base: string[];
 }
 
+/** Bereich an der Ecke unten rechts aufziehen */
+interface ResizeState {
+  id: string;
+  sx: number;
+  sy: number;
+  w: number;
+  h: number;
+}
+
+/** Zeilenhöhe und Innenabstand einer Notiz (Weltkoordinaten) */
+const NOTE_LINE = 17;
+const NOTE_PAD = 8;
+
 interface PanState {
   sx: number;
   sy: number;
@@ -71,6 +84,14 @@ export class Canvas {
   private hoveredLink: string | null = null;
   private readonly overlay = group('overlay');
   private readonly devLayer = group('devices');
+  /** Bereiche liegen ganz hinten (unter den Kabeln), Notizen über den Geräten */
+  private readonly areaLayer = group('areas');
+  private readonly noteLayer = group('notes');
+  private resize: ResizeState | null = null;
+  /** Notiz bzw. Bereich, dessen Text gerade bearbeitet wird */
+  private editing: string | null = null;
+  /** Beim Export: keine Auswahl-Hervorhebung zeichnen */
+  private exporting = false;
   private readonly pktLayer = group('packets');
   private readonly zoomLabel: HTMLButtonElement;
   private drag: DragState | null = null;
@@ -92,7 +113,7 @@ export class Canvas {
   ) {
     this.svg = document.createElementNS(NS, 'svg');
     this.svg.setAttribute('class', 'net');
-    this.world.append(this.linkLayer, this.overlay, this.devLayer, this.focusLayer, this.pktLayer);
+    this.world.append(this.areaLayer, this.linkLayer, this.overlay, this.devLayer, this.noteLayer, this.focusLayer, this.pktLayer);
     // Kabel unter der Maus nach vorn holen und seine Port-Beschriftungen über allem zeigen
     this.linkLayer.addEventListener('mouseover', (e) => {
       const g = (e.target as Element).closest('g.link');
@@ -127,6 +148,7 @@ export class Canvas {
     this.svg.addEventListener('pointerup', (e) => this.onUp(e));
     this.svg.addEventListener('pointerleave', () => (this.mouseInside = false));
     this.svg.addEventListener('contextmenu', (e) => this.onContext(e));
+    this.svg.addEventListener('dblclick', (e) => this.onDblClick(e));
     this.svg.addEventListener('pointerenter', () => (this.mouseInside = true));
     this.svg.addEventListener('pointercancel', (e) => {
       this.pointers.delete(e.pointerId);
@@ -219,14 +241,18 @@ export class Canvas {
   /** Alle Geräte einpassen */
   fit(maxScale = 2): void {
     const devs = this.app.topo.devices;
+    const notes = this.app.topo.notes ?? [];
     const r = this.svg.getBoundingClientRect();
-    if (!devs.length || r.width === 0) {
+    if ((!devs.length && !notes.length) || r.width === 0) {
       this.zoom = { x: 0, y: 0, s: 1 };
     } else {
-      const minX = Math.min(...devs.map((d) => d.x)) - 60;
-      const maxX = Math.max(...devs.map((d) => d.x)) + 60;
-      const minY = Math.min(...devs.map((d) => d.y)) - 50;
-      const maxY = Math.max(...devs.map((d) => d.y)) + 80;
+      // Notizen: grob geschätzte Größe (ohne Messen), Bereiche mit ihrer Größe
+      const xs = [...devs.flatMap((d) => [d.x - 60, d.x + 60]), ...notes.flatMap((n) => [n.x, n.x + (n.w ?? 160)])];
+      const ys = [...devs.flatMap((d) => [d.y - 50, d.y + 80]), ...notes.flatMap((n) => [n.y, n.y + (n.h ?? 30)])];
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
       const s = Math.min(maxScale, Math.max(MIN_ZOOM, Math.min(r.width / (maxX - minX), r.height / (maxY - minY))));
       this.zoom = {
         s,
@@ -255,6 +281,64 @@ export class Canvas {
 
   private device(id: string): DeviceConfig | undefined {
     return this.app.topo.devices.find((d) => d.id === id);
+  }
+
+  private note(id: string): NoteConfig | undefined {
+    return this.app.topo.notes?.find((n) => n.id === id);
+  }
+
+  /** Gerät oder Notiz/Bereich – beide haben x/y und lassen sich gleich verschieben */
+  private item(id: string): { x: number; y: number } | undefined {
+    return this.device(id) ?? this.note(id);
+  }
+
+  /** Notizen und Bereiche zeichnen; Notizen bekommen danach ihren Hintergrund in passender Größe */
+  private renderNotes(): void {
+    const notes = this.app.topo.notes ?? [];
+    const sel = (n: NoteConfig) => (!this.exporting && this.app.selectionVisible && this.app.selection.has(n.id) ? ' selected' : '');
+    const cls = (n: NoteConfig) => `c-${n.color ?? (n.kind === 'note' ? 'yellow' : 'blue')}${sel(n)}${this.editing === n.id ? ' editing' : ''}`;
+    let areas = '';
+    let texts = '';
+    for (const n of notes) {
+      if (n.kind === 'area') {
+        const w = n.w ?? 260;
+        const hh = n.h ?? 180;
+        const title = n.text.split('\n')[0];
+        areas += `<g class="area ${cls(n)}" data-note="${esc(n.id)}" transform="translate(${n.x},${n.y})">
+          <rect class="area-bg" width="${w}" height="${hh}" rx="10"/>
+          <rect class="area-hit" width="${w}" height="${hh}" rx="10"><title>${esc(t('canvas.areaTitle'))}</title></rect>
+          ${title ? `<text class="area-title" x="12" y="22">${esc(title)}<title>${esc(t('canvas.areaTitle'))}</title></text>` : ''}
+          ${sel(n) && !this.exporting ? `<rect class="area-grip" data-resize="${esc(n.id)}" x="${w - 12}" y="${hh - 12}" width="16" height="16" rx="3"><title>${esc(t('canvas.areaResize'))}</title></rect>` : ''}
+        </g>`;
+      } else {
+        const lines = n.text.split('\n');
+        texts += `<g class="note ${cls(n)}" data-note="${esc(n.id)}" data-lines="${lines.length}" transform="translate(${n.x},${n.y})">
+          <title>${esc(t('canvas.noteTitle'))}</title>
+          <rect class="note-bg" rx="4" width="${NOTE_PAD * 2 + 10 * Math.max(...lines.map((l) => l.length), 1)}" height="${lines.length * NOTE_LINE + 9}"/>
+          <text class="note-text">${lines.map((l, i) => `<tspan x="${NOTE_PAD}" y="${18 + i * NOTE_LINE}">${esc(l) || ' '}</tspan>`).join('')}</text>
+        </g>`;
+      }
+    }
+    this.areaLayer.innerHTML = areas;
+    this.noteLayer.innerHTML = texts;
+    // Hintergrund an die tatsächliche Textbreite anpassen (Schätzung oben nur als Rückfall)
+    for (const g of this.noteLayer.querySelectorAll<SVGGElement>('g.note')) {
+      const text = g.querySelector<SVGTextElement>('text');
+      const rect = g.querySelector('rect');
+      try {
+        const bb = text?.getBBox();
+        if (bb && bb.width > 0 && rect) rect.setAttribute('width', String(Math.ceil(bb.width + NOTE_PAD * 2)));
+      } catch {
+        /* nicht gezeichnet (z. B. ausgeblendet) – Schätzung bleibt */
+      }
+    }
+  }
+
+  /** Größe einer Notiz bzw. eines Bereichs in Weltkoordinaten */
+  private noteBox(n: NoteConfig): { x: number; y: number; w: number; h: number } {
+    if (n.kind === 'area') return { x: n.x, y: n.y, w: n.w ?? 260, h: n.h ?? 180 };
+    const rect = this.noteLayer.querySelector(`g.note[data-note="${CSS.escape(n.id)}"] rect`);
+    return { x: n.x, y: n.y, w: Number(rect?.getAttribute('width')) || 120, h: Number(rect?.getAttribute('height')) || 26 };
   }
 
   // ---------- Zeichnen ----------
@@ -313,7 +397,7 @@ export class Canvas {
       ].join('\n');
       const source = tool.kind === 'pdu' && tool.from === dev.id;
       const first = tool.kind === 'cable' && tool.first?.device === dev.id;
-      const selected = this.app.selectionVisible && this.app.selection.has(dev.id);
+      const selected = !this.exporting && this.app.selectionVisible && this.app.selection.has(dev.id);
       d += `<g class="dev${source || first ? ' active' : ''}${selected ? ' selected' : ''}" data-id="${esc(dev.id)}" transform="translate(${dev.x},${dev.y})">
         <title>${esc(title)}</title>
         <rect class="halo" x="-38" y="-32" width="76" height="${76 + (lines.length + macs.length) * 13}" rx="8"/>
@@ -325,6 +409,7 @@ export class Canvas {
       </g>`;
     }
     this.devLayer.innerHTML = d;
+    this.renderNotes();
     for (const c of [...this.svg.classList]) if (c.startsWith('tool-')) this.svg.classList.remove(c);
     this.svg.classList.add(`tool-${tool.kind}`);
     this.renderOverlay();
@@ -444,7 +529,19 @@ export class Canvas {
    * ohne Pakete, Auswahl und Hilfslinien, zugeschnitten auf das Netz. null, wenn das Netz leer ist.
    */
   exportSvg(): { svg: string; width: number; height: number } | null {
-    if (!this.app.topo.devices.length) return null;
+    if (!this.app.topo.devices.length && !this.app.topo.notes?.length) return null;
+    // Ohne Auswahl-Hervorhebung zeichnen, danach wieder wie vorher
+    this.exporting = true;
+    this.render();
+    try {
+      return this.buildExport();
+    } finally {
+      this.exporting = false;
+      this.render();
+    }
+  }
+
+  private buildExport(): { svg: string; width: number; height: number } {
     const clone = this.world.cloneNode(true) as SVGGElement;
     const src = [this.world, ...this.world.querySelectorAll('*')];
     const dst = [clone, ...clone.querySelectorAll('*')];
@@ -452,10 +549,10 @@ export class Canvas {
       const cs = getComputedStyle(el);
       dst[i].setAttribute('style', EXPORT_STYLES.map((p) => `${p}:${cs.getPropertyValue(p)}`).join(';'));
     });
-    clone.querySelectorAll('.packets, .overlay, .hit, .halo, .wlan-range, title').forEach((el) => el.remove());
+    clone.querySelectorAll('.packets, .overlay, .hit, .halo, .wlan-range, .area-hit, .area-grip, title').forEach((el) => el.remove());
     clone.removeAttribute('transform');
     // Ausschnitt: alles, was zu Geräten und Kabeln gehört, plus Rand
-    const boxes = [this.linkLayer.getBBox(), this.devLayer.getBBox()].filter((b) => b.width || b.height);
+    const boxes = [this.areaLayer.getBBox(), this.linkLayer.getBBox(), this.devLayer.getBBox(), this.noteLayer.getBBox()].filter((b) => b.width || b.height);
     const pad = 24;
     const x = Math.floor(Math.min(...boxes.map((b) => b.x)) - pad);
     const y = Math.floor(Math.min(...boxes.map((b) => b.y)) - pad);
@@ -661,13 +758,15 @@ export class Canvas {
     }
     const devId = target.closest('[data-id]')?.getAttribute('data-id') ?? null;
     const linkId = target.closest('[data-link]')?.getAttribute('data-link') ?? null;
+    const noteId = target.closest('[data-note]')?.getAttribute('data-note') ?? null;
     const tool = this.app.tool;
     switch (tool.kind) {
       case 'place':
-        if (!devId) this.app.placeDevice(tool.type, pt.x, pt.y);
+        if (!devId && !noteId) this.app.placeDevice(tool.type, pt.x, pt.y);
         return;
       case 'delete':
         if (devId) this.app.deleteDevice(devId);
+        else if (noteId) this.app.deleteNote(noteId);
         else if (linkId) this.app.deleteLink(linkId);
         return;
       case 'cable':
@@ -679,7 +778,16 @@ export class Canvas {
         else if (tool.from) this.app.setTool({ kind: 'pdu' });
         return;
       case 'select': {
-        if (!devId) {
+        // Bereich an der Ecke aufziehen
+        const resizeId = target.closest('[data-resize]')?.getAttribute('data-resize');
+        const area = resizeId ? this.note(resizeId) : undefined;
+        if (area) {
+          this.resize = { id: area.id, sx: pt.x, sy: pt.y, w: area.w ?? 260, h: area.h ?? 180 };
+          this.svg.setPointerCapture(e.pointerId);
+          return;
+        }
+        const itemId = devId ?? noteId;
+        if (!itemId) {
           // Touch oder Alt + Ziehen: Ansicht verschieben
           if (e.pointerType === 'touch' || e.altKey) {
             this.startPan(e);
@@ -693,19 +801,19 @@ export class Canvas {
           return;
         }
         if (e.shiftKey || e.ctrlKey || e.metaKey) {
-          // Strg/Umschalt + Klick: Gerät zur Auswahl hinzufügen bzw. entfernen
-          this.app.toggleSelected(devId);
+          // Strg/Umschalt + Klick: Gerät bzw. Notiz zur Auswahl hinzufügen oder entfernen
+          this.app.toggleSelected(itemId);
           return;
         }
-        const d = this.device(devId);
+        const d = this.item(itemId);
         if (!d) return;
         const sel = this.app.selection;
         const group =
-          sel.has(devId) && sel.size > 1
-            ? this.app.topo.devices.filter((x) => sel.has(x.id)).map((x) => ({ id: x.id, x: x.x, y: x.y }))
+          sel.has(itemId) && sel.size > 1
+            ? [...this.app.topo.devices, ...(this.app.topo.notes ?? [])].filter((x) => sel.has(x.id)).map((x) => ({ id: x.id, x: x.x, y: x.y }))
             : undefined;
-        if (!group && sel.size) this.app.setSelection([]);
-        this.drag = { id: devId, dx: pt.x - d.x, dy: pt.y - d.y, sx: pt.x, sy: pt.y, moved: false, group };
+        if (!group && sel.size && !(noteId && sel.has(noteId))) this.app.setSelection([]);
+        this.drag = { id: itemId, dx: pt.x - d.x, dy: pt.y - d.y, sx: pt.x, sy: pt.y, moved: false, group };
         this.svg.setPointerCapture(e.pointerId);
       }
     }
@@ -718,10 +826,18 @@ export class Canvas {
     this.svg.setPointerCapture(e.pointerId);
   }
 
+  /** Geräte (Mittelpunkt) sowie Notizen und Bereiche (ganz) im Auswahlrahmen */
   private devicesInBox(b: BoxState): string[] {
     const [x0, x1] = [Math.min(b.x0, b.x1), Math.max(b.x0, b.x1)];
     const [y0, y1] = [Math.min(b.y0, b.y1), Math.max(b.y0, b.y1)];
-    return this.app.topo.devices.filter((d) => d.x >= x0 && d.x <= x1 && d.y >= y0 && d.y <= y1).map((d) => d.id);
+    const devs = this.app.topo.devices.filter((d) => d.x >= x0 && d.x <= x1 && d.y >= y0 && d.y <= y1).map((d) => d.id);
+    const notes = (this.app.topo.notes ?? [])
+      .filter((n) => {
+        const r = this.noteBox(n);
+        return r.x >= x0 && r.x + r.w <= x1 && r.y >= y0 && r.y + r.h <= y1;
+      })
+      .map((n) => n.id);
+    return [...devs, ...notes];
   }
 
   /** Mausposition in Weltkoordinaten, falls die Maus über der Arbeitsfläche ist (z. B. zum Einfügen) */
@@ -746,6 +862,14 @@ export class Canvas {
       this.zoom.x = this.pan.ox + (p.x - this.pan.sx);
       this.zoom.y = this.pan.oy + (p.y - this.pan.sy);
       this.applyZoom();
+    } else if (this.resize) {
+      const r = this.resize;
+      const n = this.note(r.id);
+      if (n) {
+        n.w = Math.round(Math.max(AREA_MIN.w, r.w + pt.x - r.sx));
+        n.h = Math.round(Math.max(AREA_MIN.h, r.h + pt.y - r.sy));
+        this.renderNotes();
+      }
     } else if (this.box) {
       this.box.x1 = pt.x;
       this.box.y1 = pt.y;
@@ -759,14 +883,14 @@ export class Canvas {
           const ddx = Math.round(pt.x - dr.sx);
           const ddy = Math.round(pt.y - dr.sy);
           for (const g of dr.group) {
-            const x = this.device(g.id);
+            const x = this.item(g.id);
             if (x) {
               x.x = g.x + ddx;
               x.y = g.y + ddy;
             }
           }
         } else {
-          const d = this.device(dr.id);
+          const d = this.item(dr.id);
           if (!d) return;
           d.x = Math.round(pt.x - dr.dx);
           d.y = Math.round(pt.y - dr.dy);
@@ -787,13 +911,15 @@ export class Canvas {
       this.saveZoom();
       return;
     }
+    if (this.resize) {
+      this.resize = null;
+      this.app.notesChanged();
+      return;
+    }
     const b = this.box;
     if (b) {
       this.box = null;
-      const [x0, x1] = [Math.min(b.x0, b.x1), Math.max(b.x0, b.x1)];
-      const [y0, y1] = [Math.min(b.y0, b.y1), Math.max(b.y0, b.y1)];
-      const inside = this.app.topo.devices.filter((d) => d.x >= x0 && d.x <= x1 && d.y >= y0 && d.y <= y1).map((d) => d.id);
-      this.app.setSelection([...b.base, ...inside]);
+      this.app.setSelection([...b.base, ...this.devicesInBox(b)]);
       this.renderOverlay();
       return;
     }
@@ -801,7 +927,10 @@ export class Canvas {
     if (!dr) return;
     this.drag = null;
     if (dr.moved) this.app.deviceMoved();
-    else {
+    else if (this.note(dr.id)) {
+      // Klick auf eine Notiz: auswählen (Entf löscht sie, Doppelklick bearbeitet den Text)
+      if (!(this.app.selection.has(dr.id) && this.app.selection.size === 1)) this.app.setSelection([dr.id]);
+    } else {
       // Klick auf ein Gerät: auswählen (Entf löscht es) und Konfiguration öffnen
       this.app.setSelection([dr.id], false);
       this.app.dialog.open(dr.id);
@@ -893,11 +1022,32 @@ export class Canvas {
     const target = e.target as Element;
     const devId = target.closest('[data-id]')?.getAttribute('data-id') ?? null;
     const linkId = target.closest('[data-link]')?.getAttribute('data-link') ?? null;
+    const noteId = target.closest('[data-note]')?.getAttribute('data-note') ?? null;
     const app = this.app;
     const btn = (label: string, run: () => void, cls = '') =>
       h('button', { class: cls, onClick: () => (this.closeMenu(), run()) }, label);
     const entries: HTMLElement[] = [];
-    if (devId) {
+    const note = noteId ? this.note(noteId) : undefined;
+    if (note) {
+      const multi = app.selection.has(note.id) && app.selection.size > 1;
+      entries.push(h('div', { class: 'menu-title' }, multi ? t('canvas.selectedCount', { n: app.selection.size }) : t(note.kind === 'area' ? 'canvas.area' : 'canvas.note')));
+      if (!multi) entries.push(btn(t('canvas.editText'), () => this.editNote(note.id)));
+      entries.push(
+        h(
+          'div',
+          { class: 'note-colors', role: 'group', 'aria-label': t('canvas.noteColor') },
+          ...NOTE_COLORS.map((c) =>
+            h('button', {
+              class: `swatch c-${c}${(note.color ?? (note.kind === 'note' ? 'yellow' : 'blue')) === c ? ' active' : ''}`,
+              title: t(`canvas.colors.${c}`),
+              'aria-label': t(`canvas.colors.${c}`),
+              onClick: () => (this.closeMenu(), app.setNoteColor(multi ? [...app.selection] : [note.id], c)),
+            }),
+          ),
+        ),
+      );
+      entries.push(btn(multi ? t('canvas.deleteMany', { n: app.selection.size }) : t('canvas.delete'), () => (multi ? app.deleteSelection() : app.deleteNote(note.id)), 'danger'));
+    } else if (devId) {
       const dev = this.device(devId);
       const multi = app.selection.has(devId) && app.selection.size > 1;
       entries.push(h('div', { class: 'menu-title' }, multi ? t('canvas.selectedCount', { n: app.selection.size }) : dev?.name ?? ''));
@@ -921,14 +1071,19 @@ export class Canvas {
           app.copySelection();
         }),
       );
+      // Mehrere Geräte: Bereich drumherum (z. B. „Verwaltung“)
+      if (multi) entries.push(btn(t('canvas.areaAround'), () => this.areaAround([...app.selection])));
       entries.push(
         btn(multi ? t('canvas.deleteMany', { n: app.selection.size }) : t('canvas.delete'), () => (multi ? app.deleteSelection() : app.deleteDevice(devId)), 'danger'),
       );
     } else if (linkId) {
       entries.push(h('div', { class: 'menu-title' }, t('canvas.link')), btn(t('canvas.deleteLink'), () => app.deleteLink(linkId), 'danger'));
     } else {
-      if (!app.hasClipboard()) return;
-      entries.push(btn(t('canvas.pasteHere'), () => app.paste()));
+      // Freie Fläche: Notiz oder Bereich an dieser Stelle, ggf. Einfügen
+      const pt = this.point(e);
+      entries.push(btn(t('canvas.addNote'), () => app.addNote('note', pt.x, pt.y)));
+      entries.push(btn(t('canvas.addArea'), () => app.addNote('area', pt.x, pt.y)));
+      if (app.hasClipboard()) entries.push(btn(t('canvas.pasteHere'), () => app.paste()));
     }
     const r = this.wrap.getBoundingClientRect();
     const menu = h('div', { class: 'port-menu ctx-menu' }, ...entries);
@@ -941,6 +1096,102 @@ export class Canvas {
   closeMenu(): void {
     this.menu?.remove();
     this.menu = null;
+  }
+
+  // ---------- Notizen und Bereiche ----------
+
+  /** Doppelklick: Notiz/Bereich bearbeiten, auf freier Fläche eine neue Notiz anlegen */
+  private onDblClick(e: MouseEvent): void {
+    if (this.app.tool.kind !== 'select' || e.altKey) return;
+    // Der erste Klick hat ggf. neu gezeichnet (Auswahl) – das Ziel des Doppelklicks ist dann veraltet
+    const target = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
+    if (!this.svg.contains(target)) return;
+    const noteId = target.closest('[data-note]')?.getAttribute('data-note');
+    if (noteId) {
+      this.editNote(noteId);
+      return;
+    }
+    if (target.closest('[data-id], [data-link], [data-pkt], [data-drop], [data-arrive], [data-wait], .link')) return;
+    const pt = this.point(e);
+    this.app.addNote('note', pt.x - NOTE_PAD, pt.y - 14);
+  }
+
+  /** Bereich um die Geräte (samt Beschriftung) mit Platz für den Titel */
+  private areaAround(ids: string[]): void {
+    let box: { x0: number; y0: number; x1: number; y1: number } | null = null;
+    for (const id of ids) {
+      const d = this.device(id);
+      const g = this.devLayer.querySelector<SVGGElement>(`g.dev[data-id="${CSS.escape(id)}"]`);
+      if (!d) continue;
+      let bb = { x: -40, y: -32, width: 80, height: 80 };
+      try {
+        if (g) bb = g.getBBox();
+      } catch {
+        /* Schätzung */
+      }
+      const r = { x0: d.x + bb.x, y0: d.y + bb.y, x1: d.x + bb.x + bb.width, y1: d.y + bb.y + bb.height };
+      box = box ? { x0: Math.min(box.x0, r.x0), y0: Math.min(box.y0, r.y0), x1: Math.max(box.x1, r.x1), y1: Math.max(box.y1, r.y1) } : r;
+    }
+    if (!box) return;
+    const pad = 16;
+    const x = box.x0 - pad;
+    const y = box.y0 - pad - 26; // Platz für den Titel
+    this.app.addNote('area', x, y, { w: box.x1 - box.x0 + 2 * pad, h: box.y1 - y + pad });
+  }
+
+  /**
+   * Text direkt im Netzplan bearbeiten: Notiz mehrzeilig (Umschalt+Enter = neue Zeile), Bereich einzeilig.
+   * Enter oder Klick daneben übernimmt, Esc bricht ab. Eine neue, leer gelassene Notiz verschwindet wieder.
+   */
+  editNote(id: string, isNew = false): void {
+    const n = this.note(id);
+    if (!n) return;
+    this.closeMenu();
+    this.wrap.querySelector('.note-editor')?.dispatchEvent(new Event('blur'));
+    const area = n.kind === 'area';
+    const { x: zx, y: zy, s } = this.zoom;
+    const el = area ? h('input', { class: 'note-editor area', type: 'text' }) : h('textarea', { class: 'note-editor', rows: 1, spellcheck: false });
+    const input = el as HTMLInputElement | HTMLTextAreaElement;
+    input.value = n.text;
+    input.placeholder = t(area ? 'canvas.areaPlaceholder' : 'canvas.notePlaceholder');
+    input.style.fontSize = `${(area ? 14 : 13) * s}px`;
+    input.style.left = `${(n.x + (area ? 6 : 0)) * s + zx}px`;
+    input.style.top = `${(n.y + (area ? 5 : 0)) * s + zy}px`;
+    if (area) input.style.width = `${Math.max(120, (n.w ?? 260) - 12) * s}px`;
+    const grow = () => {
+      if (area || !(input instanceof HTMLTextAreaElement)) return;
+      const lines = input.value.split('\n');
+      input.rows = lines.length;
+      input.style.width = `${Math.max(12, ...lines.map((l) => l.length + 2))}ch`;
+    };
+    grow();
+    this.editing = id;
+    this.renderNotes();
+    let done = false;
+    const finish = (save: boolean) => {
+      if (done) return;
+      done = true;
+      input.remove();
+      this.editing = null;
+      this.app.noteEdited(id, save ? input.value : null, isNew);
+    };
+    input.addEventListener('input', grow);
+    input.addEventListener('keydown', (e) => {
+      const ke = e as KeyboardEvent;
+      ke.stopPropagation(); // keine Tastenkürzel der App (Entf, Leertaste …) beim Tippen
+      if (ke.key === 'Escape') {
+        ke.preventDefault();
+        finish(false);
+      } else if (ke.key === 'Enter' && (area || !ke.shiftKey)) {
+        ke.preventDefault();
+        finish(true);
+      }
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.wrap.append(input);
+    input.focus();
+    input.select();
   }
 }
 

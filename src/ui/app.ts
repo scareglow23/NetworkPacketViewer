@@ -11,6 +11,11 @@ import {
   connect,
   createDevice,
   removeDevice,
+  removeNote,
+  createNote,
+  cloneNotes,
+  type NoteColor,
+  type NoteConfig,
   removeLink,
   DEVICE_LABELS,
   type DeviceConfig,
@@ -137,7 +142,7 @@ export class App {
   userTests: UserTest[] = [];
   /** Mehrfachauswahl auf der Arbeitsfläche (Geräte-IDs) */
   selection = new Set<string>();
-  private clipboard: { devices: DeviceConfig[]; links: LinkConfig[] } | null = null;
+  private clipboard: { devices: DeviceConfig[]; links: LinkConfig[]; notes: NoteConfig[] } | null = null;
   private pasteCount = 0;
   readonly terminals = new Map<string, TerminalState>();
   readonly browsers = new Map<string, BrowserState>();
@@ -434,7 +439,7 @@ export class App {
         this.redo();
       } else if (k === 'a') {
         e.preventDefault();
-        this.setSelection(this.topo.devices.map((d) => d.id));
+        this.setSelection([...this.topo.devices.map((d) => d.id), ...(this.topo.notes ?? []).map((n) => n.id)]);
       } else if (k === 'c') {
         if (this.copySelection()) e.preventDefault();
       } else if (k === 'v') {
@@ -598,7 +603,7 @@ export class App {
   selectionVisible = true;
 
   setSelection(ids: Iterable<string>, visible = true): void {
-    this.selection = new Set([...ids].filter((id) => this.topo.devices.some((d) => d.id === id)));
+    this.selection = new Set([...ids].filter((id) => this.topo.devices.some((d) => d.id === id) || this.topo.notes?.some((n) => n.id === id)));
     this.selectionVisible = visible;
     this.canvas.render();
   }
@@ -617,7 +622,8 @@ export class App {
   /** Auswahl in die (interne) Zwischenablage – inkl. der Kabel zwischen den ausgewählten Geräten */
   copySelection(): boolean {
     const devs = this.topo.devices.filter((d) => this.selection.has(d.id) && d.type !== 'internet');
-    if (!devs.length) {
+    const notes = (this.topo.notes ?? []).filter((n) => this.selection.has(n.id));
+    if (!devs.length && !notes.length) {
       if (this.selection.size) this.toast(t('app.noCopyInternet'));
       return false;
     }
@@ -625,40 +631,46 @@ export class App {
     this.clipboard = {
       devices: structuredClone(devs),
       links: structuredClone(this.topo.links.filter((l) => ids.has(l.a.device) && ids.has(l.b.device))),
+      notes: structuredClone(notes),
     };
     this.pasteCount = 0;
-    this.toast(tn('app.copied', devs.length));
+    this.toast(devs.length ? tn('app.copied', devs.length) : tn('app.copiedNotes', notes.length));
     return true;
   }
 
   paste(): void {
     const cb = this.clipboard;
     if (!cb) return;
-    if (!this.canAdd()) {
+    // Notizen dürfen immer eingefügt werden, Geräte nur, wenn die Aufgabe das erlaubt
+    if (cb.devices.length && !this.canAdd()) {
       this.toast(t('app.noAdd'));
       return;
     }
     this.pasteCount++;
-    // An der Mausposition einfügen (Mitte der kopierten Geräte); sonst versetzt neben das Original
-    const xs = cb.devices.map((d) => d.x);
-    const ys = cb.devices.map((d) => d.y);
+    // An der Mausposition einfügen (Mitte der kopierten Geräte und Notizen); sonst versetzt neben das Original
+    const xs = [...cb.devices.map((d) => d.x), ...cb.notes.flatMap((n) => [n.x, n.x + (n.w ?? 0)])];
+    const ys = [...cb.devices.map((d) => d.y), ...cb.notes.flatMap((n) => [n.y, n.y + (n.h ?? 0)])];
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
     const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
     const at = this.canvas.pointerWorld();
-    const { devices, links } = at
-      ? cloneDevices(this.topo, cb.devices, cb.links, at.x - cx, at.y - cy)
-      : cloneDevices(this.topo, cb.devices, cb.links, (Math.max(...xs) - Math.min(...xs) + 120) * this.pasteCount, 0);
+    const [dx, dy] = at ? [at.x - cx, at.y - cy] : [(Math.max(...xs) - Math.min(...xs) + 120) * this.pasteCount, 0];
+    const { devices, links } = cloneDevices(this.topo, cb.devices, cb.links, dx, dy);
+    const notes = cloneNotes(cb.notes, dx, dy);
     this.topo.devices.push(...devices);
     this.topo.links.push(...links);
+    if (notes.length) (this.topo.notes ??= []).push(...notes);
     this.structureChanged();
-    this.setSelection(devices.map((d) => d.id));
+    this.setSelection([...devices.map((d) => d.id), ...notes.map((n) => n.id)]);
     if (devices.some((d) => d.ports.some((p) => p.ip) && !d.dhcpClient && d.type !== 'switch')) {
       this.toast(t('app.pastedIps'));
     }
   }
 
   deleteSelection(): void {
-    const ids = [...this.selection];
+    // Notizen und Bereiche zuerst (ohne Sperren)
+    const noteIds = [...this.selection].filter((id) => this.topo.notes?.some((n) => n.id === id));
+    for (const id of noteIds) removeNote(this.topo, id);
+    const ids = [...this.selection].filter((id) => !noteIds.includes(id));
     const blocked = ids.map((id) => this.deleteBlocked(id)).find(Boolean);
     const ok = ids.filter((id) => !this.deleteBlocked(id));
     for (const id of ok) {
@@ -668,9 +680,58 @@ export class App {
     }
     this.selection = new Set(ids.filter((id) => !ok.includes(id)));
     if (blocked) this.toast(blocked);
-    if (!ok.length) return;
+    if (!ok.length) {
+      if (noteIds.length) this.notesChanged();
+      return;
+    }
     if (this.dialog.isOpen()) this.dialog.refresh();
     this.structureChanged();
+  }
+
+  // ---------- Notizen und Bereiche (nur Beschriftung, ohne Einfluss auf das Netz) ----------
+
+  /** Neue Notiz bzw. neuen Bereich anlegen und gleich den Text bearbeiten */
+  addNote(kind: NoteConfig['kind'], x: number, y: number, size?: { w: number; h: number }): void {
+    const n = createNote(kind, x, y, kind === 'area' ? t('canvas.areaDefault') : '', size);
+    (this.topo.notes ??= []).push(n);
+    this.setSelection([n.id]);
+    this.canvas.editNote(n.id, true);
+  }
+
+  /** Ende der Textbearbeitung: text = null → abgebrochen */
+  noteEdited(id: string, text: string | null, isNew: boolean): void {
+    const n = this.topo.notes?.find((x) => x.id === id);
+    if (!n) return;
+    if (text === null) {
+      if (isNew && n.kind === 'note') removeNote(this.topo, id);
+      if (isNew) this.notesChanged();
+      else this.canvas.render();
+      return;
+    }
+    const v = text.replace(/\s+$/, '');
+    // Leere Notiz entfernen; ein Bereich darf ohne Titel bleiben
+    if (!v && n.kind === 'note') removeNote(this.topo, id);
+    else n.text = v;
+    this.notesChanged();
+  }
+
+  setNoteColor(ids: string[], color: NoteColor): void {
+    for (const n of this.topo.notes ?? []) if (ids.includes(n.id)) n.color = color;
+    this.notesChanged();
+  }
+
+  deleteNote(id: string): void {
+    removeNote(this.topo, id);
+    this.selection.delete(id);
+    this.notesChanged();
+  }
+
+  /** Nach jeder Änderung an Notizen: speichern, Rückgängig-Schritt, neu zeichnen */
+  notesChanged(): void {
+    if (this.topo.notes && !this.topo.notes.length) delete this.topo.notes;
+    this.save();
+    this.commitHistory();
+    this.canvas.render();
   }
 
   canAdd(): boolean {
@@ -1525,6 +1586,7 @@ export class App {
             h('li', {}, t('app.help.test')),
             h('li', {}, t('app.help.pdu')),
             h('li', {}, t('app.help.sim')),
+            h('li', {}, t('app.help.notes')),
             h('li', {}, t('app.help.save')),
             h('li', {}, t('app.help.tasks')),
             h('li', {}, t('app.help.teachers')),

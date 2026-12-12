@@ -887,3 +887,47 @@ tr.result.fail td:last-child { color: #8a1c1c; }
 
 /* Aufgabe mit „selbst testen“ */
 .self-test-note { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--accent-soft, rgba(37, 99, 235, 0.08)); font-size: 12px; }
+
+/* ---------- Notizen und Bereiche im Netzplan ---------- */
+.c-yellow { --nc: #d4a106; }
+.c-blue { --nc: #2563eb; }
+.c-green { --nc: #16a34a; }
+.c-red { --nc: #dc2626; }
+.c-purple { --nc: #9333ea; }
+.c-gray { --nc: #64748b; }
+/* Bereich: getönte Fläche mit Rahmen; das Innere bleibt freie Fläche (Auswahlrahmen, Doppelklick) */
+.area rect.area-bg { fill: var(--nc); fill-opacity: .07; stroke: var(--nc); stroke-opacity: .75; stroke-width: 1.5; pointer-events: none; }
+.area rect.area-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: move; }
+.area text.area-title { font-size: 14px; font-weight: 700; fill: var(--nc); cursor: move; user-select: none; }
+.area.selected rect.area-bg { stroke: var(--accent); stroke-opacity: 1; stroke-width: 2; stroke-dasharray: 6 4; }
+.area rect.area-grip { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; cursor: nwse-resize; }
+/* Notiz: kleiner Zettel in der Notizfarbe */
+.note { cursor: move; }
+.note rect.note-bg { fill: var(--nc); fill-opacity: .16; stroke: var(--nc); stroke-opacity: .6; stroke-width: 1; }
+.note text.note-text { font-size: 13px; fill: var(--text); user-select: none; white-space: pre; }
+.note.selected rect.note-bg { stroke: var(--accent); stroke-opacity: 1; stroke-width: 2; }
+.note.editing text, .area.editing text.area-title { visibility: hidden; }
+#app.present .note text.note-text { font-size: 15px; }
+/* Text direkt im Netzplan bearbeiten */
+.note-editor {
+  position: absolute;
+  z-index: 6;
+  margin: 0;
+  padding: 2px 6px;
+  font-family: inherit;
+  line-height: 1.3;
+  color: var(--text);
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .15);
+  resize: none;
+  overflow: hidden;
+  min-width: 8ch;
+}
+.note-editor.area { font-weight: 700; }
+/* Farbwahl im Kontextmenü */
+.ctx-menu .note-colors { display: flex; gap: 6px; padding: 6px 8px; }
+.ctx-menu .note-colors .swatch { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 2px solid var(--surface); background: var(--nc); box-shadow: 0 0 0 1px var(--border); }
+.ctx-menu .note-colors .swatch.active { box-shadow: 0 0 0 2px var(--accent); }
+.ctx-menu .note-colors .swatch:hover { background: var(--nc); transform: scale(1.12); }

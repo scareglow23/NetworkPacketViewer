@@ -105,14 +105,19 @@
       "router": "Router: turn on DHCP relay (ip helper-address) at the bottom of the router configuration if the DHCP server is in another network.",
       "language": "Language: switch between German and English via “Settings” → “Language”.",
       "keys": "Keys: Ctrl+Z / Ctrl+Y = undo/redo, drag on empty space = selection box, Alt+drag or middle mouse button = pan view, Ctrl/Shift+click = add device to selection, Ctrl+A = select all, Ctrl+C / Ctrl+V = copy/paste, Ctrl+D = duplicate, Del = delete selection, Space = step, + − 0 F = zoom, Ctrl+mouse wheel or Ctrl + − 0 over a window = window size, T/S/A = show/hide toolbar/simulation/task, P = presentation mode, Esc = cancel.",
-      "internet": "Internet: 203.0.113.1 is the provider's gateway, 8.8.8.8 a public DNS server. Public web pages: see Internet cloud → Configuration."
+      "internet": "Internet: 203.0.113.1 is the provider's gateway, 8.8.8.8 a public DNS server. Public web pages: see Internet cloud → Configuration.",
+      "notes": "Notes and areas: double-click on empty space adds a note. Right-click on empty space → “Add area here”; with several devices selected, “Area around selection” (e.g. “Office”). Double-click edits the text, right-click picks the color; move, copy and delete like devices. They also appear in the exported network diagram."
     },
     "arrivedTitle": "Arrived: {title}",
     "quickIpFull": "No free address left in 192.168.1.0/24.",
     "quickIpNothing": "Devices already have an address from 192.168.1.0/24.",
     "vpnPendingDst": "(VPN tunnel being built)",
     "waitingVpn": "{device} – waiting for the VPN tunnel to {hop}",
-    "winZoom": "Window size: {n} %"
+    "winZoom": "Window size: {n} %",
+    "copiedNotes": {
+      "one": "{n} note copied – paste with Ctrl+V",
+      "other": "{n} notes copied – paste with Ctrl+V"
+    }
   },
   "canvas": {
     "zoom100": "Zoom to 100 % (key 0)",
@@ -157,7 +162,28 @@
       "failed": "VPN {a} → {b}: failed – see terminal or status",
       "down": "VPN {a} → {b}: configured, not connected – \"Connect\" in the device dialog or \"vpn connect\" in the terminal"
     },
-    "decryptedHost": "{device}: ESP packet decrypted – the inner packet (next to it) has arrived here"
+    "decryptedHost": "{device}: ESP packet decrypted – the inner packet (next to it) has arrived here",
+    "note": "Note",
+    "area": "Area",
+    "noteTitle": "Note – double-click to edit, right-click for color",
+    "areaTitle": "Area – drag by its border or title, double-click to edit the title, right-click for color",
+    "areaResize": "Resize",
+    "addNote": "📝 Add note here (double-click)",
+    "addArea": "▭ Add area here",
+    "areaAround": "▭ Area around selection",
+    "areaDefault": "Area",
+    "editText": "✎ Edit text",
+    "noteColor": "Colour",
+    "notePlaceholder": "Note … (Shift+Enter = new line)",
+    "areaPlaceholder": "Title, e.g. Office",
+    "colors": {
+      "yellow": "Yellow",
+      "blue": "Blue",
+      "green": "Green",
+      "red": "Red",
+      "purple": "Purple",
+      "gray": "Grey"
+    }
   },
   "checker": {
     "notFound": "Device “{ref}” not found",
@@ -1673,7 +1699,7 @@
     "showPorts": "Show port names",
     "showPortsTitle": "Port names at the connections",
     "darkMode": "Dark mode",
-    "darkModeTitle": "Dark colours – easier on the eyes in dimmed rooms. On first start the operating system setting applies.",
+    "darkModeTitle": "Dark colors – easier on the eyes in dimmed rooms. On first start the operating system setting applies.",
     "present": "Presentation mode (P)",
     "presentTitle": "For the projector: full screen, no toolbar, larger display. Show the simulation with S; P or Esc ends it.",
     "menuNet": "Network",

@@ -279,6 +279,46 @@ export interface Topology {
   links: LinkConfig[];
   /** IPv6 in diesem Netz eingeschaltet (Standard: aus) */
   ipv6?: boolean;
+  /** Notizen und Bereiche auf der Arbeitsfläche (ohne Einfluss auf das Netz) */
+  notes?: NoteConfig[];
+}
+
+export const NOTE_COLORS = ['yellow', 'blue', 'green', 'red', 'purple', 'gray'] as const;
+export type NoteColor = (typeof NOTE_COLORS)[number];
+
+/**
+ * Beschriftung im Netzplan: „note“ = Notiz (Textzettel, x/y = linke obere Ecke),
+ * „area“ = Bereich (Rahmen mit Titel, z. B. „Verwaltung“ oder „DMZ“, Größe w × h).
+ */
+export interface NoteConfig {
+  id: string;
+  kind: 'note' | 'area';
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  text: string;
+  color?: NoteColor;
+}
+
+export const AREA_MIN = { w: 80, h: 50 };
+
+export function createNote(kind: NoteConfig['kind'], x: number, y: number, text = '', size?: { w: number; h: number }): NoteConfig {
+  const n: NoteConfig = { id: uid('note'), kind, x: Math.round(x), y: Math.round(y), text, color: kind === 'note' ? 'yellow' : 'blue' };
+  if (kind === 'area') {
+    n.w = Math.round(Math.max(AREA_MIN.w, size?.w ?? 260));
+    n.h = Math.round(Math.max(AREA_MIN.h, size?.h ?? 180));
+  }
+  return n;
+}
+
+/** Notizen kopieren (Kopieren/Einfügen): neue IDs, verschoben um dx/dy */
+export function cloneNotes(notes: NoteConfig[], dx: number, dy: number): NoteConfig[] {
+  return notes.map((n) => ({ ...structuredClone(n), id: uid('note'), x: Math.round(n.x + dx), y: Math.round(n.y + dy) }));
+}
+
+export function removeNote(topo: Topology, id: string): void {
+  if (topo.notes) topo.notes = topo.notes.filter((n) => n.id !== id);
 }
 
 /** Startseite eines neuen Webservers (in der aktuellen Sprache) */

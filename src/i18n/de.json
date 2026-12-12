@@ -105,14 +105,19 @@
       "router": "Router: DHCP-Relay (ip helper-address) unten in der Router-Konfiguration einschalten, wenn der DHCP-Server in einem anderen Netz steht.",
       "language": "Sprache: Über „Einstellungen“ → „Sprache“ zwischen Deutsch und Englisch wechseln.",
       "keys": "Tasten: Strg+Z / Strg+Y = Rückgängig/Wiederholen, Ziehen auf freier Fläche = Auswahlrahmen, Alt+Ziehen oder mittlere Maustaste = Ansicht verschieben, Strg/Umschalt+Klick = Gerät zur Auswahl, Strg+A = alles auswählen, Strg+C / Strg+V = kopieren/einfügen, Strg+D = duplizieren, Entf = Auswahl löschen, Leertaste = Schritt, + − 0 F = Zoom, Strg+Mausrad bzw. Strg + − 0 über einem Fenster = Fenstergröße, T/S/A = Werkzeugleiste/Simulation/Aufgabe ein- und ausblenden, P = Präsentationsmodus, Esc = abbrechen.",
-      "internet": "Internet: 203.0.113.1 ist das Gateway des Providers, 8.8.8.8 ein öffentlicher DNS-Server. Öffentliche Webseiten: siehe Internet-Wolke → Konfiguration."
+      "internet": "Internet: 203.0.113.1 ist das Gateway des Providers, 8.8.8.8 ein öffentlicher DNS-Server. Öffentliche Webseiten: siehe Internet-Wolke → Konfiguration.",
+      "notes": "Notizen und Bereiche: Doppelklick auf freie Fläche legt eine Notiz an. Rechtsklick auf freie Fläche → „Bereich hier einfügen“, bei mehreren ausgewählten Geräten „Bereich um die Auswahl“ (z. B. „Verwaltung“). Doppelklick bearbeitet den Text, Rechtsklick wählt die Farbe; Verschieben, Kopieren und Löschen wie bei Geräten. Sie erscheinen auch im exportierten Netzplan."
     },
     "arrivedTitle": "Angekommen: {title}",
     "quickIpFull": "Im Netz 192.168.1.0/24 ist keine Adresse mehr frei.",
     "quickIpNothing": "Geräte haben schon eine Adresse aus 192.168.1.0/24.",
     "vpnPendingDst": "(VPN-Tunnel wird aufgebaut)",
     "waitingVpn": "{device} – wartet auf den VPN-Tunnel zu {hop}",
-    "winZoom": "Fenstergröße: {n} %"
+    "winZoom": "Fenstergröße: {n} %",
+    "copiedNotes": {
+      "one": "{n} Notiz kopiert – Einfügen mit Strg+V",
+      "other": "{n} Notizen kopiert – Einfügen mit Strg+V"
+    }
   },
   "canvas": {
     "zoom100": "Zoom auf 100 % (Taste 0)",
@@ -157,7 +162,28 @@
       "failed": "VPN {a} → {b}: fehlgeschlagen – Terminal oder Status ansehen",
       "down": "VPN {a} → {b}: eingerichtet, nicht verbunden – im Gerätedialog „Verbinden“ oder im Terminal „vpn connect“"
     },
-    "decryptedHost": "{device}: ESP-Paket entschlüsselt – das innere Paket (daneben) ist hier am Ziel"
+    "decryptedHost": "{device}: ESP-Paket entschlüsselt – das innere Paket (daneben) ist hier am Ziel",
+    "note": "Notiz",
+    "area": "Bereich",
+    "noteTitle": "Notiz – Doppelklick bearbeitet den Text, Rechtsklick für Farbe",
+    "areaTitle": "Bereich – am Rand oder Titel verschieben, Doppelklick bearbeitet den Titel, Rechtsklick für Farbe",
+    "areaResize": "Größe ändern",
+    "addNote": "📝 Notiz hier einfügen (Doppelklick)",
+    "addArea": "▭ Bereich hier einfügen",
+    "areaAround": "▭ Bereich um die Auswahl",
+    "areaDefault": "Bereich",
+    "editText": "✎ Text bearbeiten",
+    "noteColor": "Farbe",
+    "notePlaceholder": "Notiz … (Umschalt+Enter = neue Zeile)",
+    "areaPlaceholder": "Titel, z. B. Verwaltung",
+    "colors": {
+      "yellow": "Gelb",
+      "blue": "Blau",
+      "green": "Grün",
+      "red": "Rot",
+      "purple": "Lila",
+      "gray": "Grau"
+    }
   },
   "checker": {
     "notFound": "Gerät „{ref}“ nicht gefunden",
