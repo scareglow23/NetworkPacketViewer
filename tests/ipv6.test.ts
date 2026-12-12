@@ -74,7 +74,7 @@ describe('IPv6', () => {
     const { engine: e2, host: h2 } = setup();
     h2('C').tracert(h2('A').cfg.ports[0].ip6!, (l) => lines.push(l), () => {});
     e2.runUntilIdle();
-    const hops = lines.filter((l) => /^\s+\d+\s/.test(l)).map((l) => l.trim().split(/\s+/).pop());
+    const hops = lines.filter((l) => /^\s+\d+\s/.test(l)).map((l) => l.trim().split(/\s+/).pop()?.replace(/^\[|\]$/g, ""));
     expect(hops).toEqual(['2001:db8:2::1', h2('A').cfg.ports[0].ip6]);
   });
 

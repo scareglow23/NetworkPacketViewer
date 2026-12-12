@@ -143,7 +143,7 @@ describe('Routing über zwei Router', () => {
     host.tracert('192.168.2.10', (l) => lines.push(l), () => {});
     engine.runUntilIdle();
     const hops = lines.filter((l) => /^\s+\d+\s/.test(l));
-    expect(hops.map((l) => l.trim().split(/\s+/).pop())).toEqual(['192.168.1.1', '10.0.0.2', '192.168.2.10']);
+    expect(hops.map((l) => l.trim().split(/\s+/).pop()?.replace(/^\[|\]$/g, ""))).toEqual(['192.168.1.1', '10.0.0.2', '192.168.2.10']);
 
     // ohne Rückroute keine Antwort
     r2.routes = [];

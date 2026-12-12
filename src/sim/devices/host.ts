@@ -294,7 +294,26 @@ export class HostDevice extends L3Device {
     });
   }
 
-  tracert(target: string, print: Print, done: () => void): void {
+  /**
+   * Name zu einer Hop-Adresse – wie die Namensauflösung (PTR) bei Windows-tracert:
+   * Gerät mit dieser Adresse, sonst ein öffentlicher DNS-Eintrag der Internet-Wolke.
+   */
+  private hopName(ip: string): string {
+    const v6 = ip.includes(':');
+    const same = (a: string | undefined) => !!a && (v6 ? eq6(a, ip) : a === ip);
+    const topo = this.engine.topo;
+    const dev = topo.devices.find((d) => d.ports.some((p) => same(p.ip) || same(p.ip6)));
+    if (dev) return dev.name;
+    for (const d of topo.devices) {
+      if (d.type !== 'internet') continue;
+      const rec = d.services?.dns.records.find((r) => same(r.ip));
+      if (rec) return rec.name;
+    }
+    return '';
+  }
+
+  /** tracert [-d] <Ziel>: -d = Adressen nicht in Namen auflösen */
+  tracert(target: string, print: Print, done: () => void, names = true): void {
     const err = this.cannotReach(target);
     if (err) {
       print(err);
@@ -307,7 +326,12 @@ export class HostDevice extends L3Device {
         done();
         return;
       }
-      print(`Routenverfolgung zu ${ip} über maximal ${TRACERT_MAX_HOPS} Hops:`);
+      const named = (addr: string) => {
+        const n = names ? this.hopName(addr) : '';
+        return n ? `${n} [${addr}]` : addr;
+      };
+      const dest = ip === target.trim() ? named(ip) : `${target.trim()} [${ip}]`;
+      print(`Routenverfolgung zu ${dest} über maximal ${TRACERT_MAX_HOPS} Hops:`);
       print('');
       const id = this.nextEchoId();
       let hop = 0;
@@ -321,7 +345,7 @@ export class HostDevice extends L3Device {
             return;
           }
           if (r.kind === 'timeout') print(`${n}     *      Zeitüberschreitung der Anforderung.`);
-          else print(`${n}  ${String(r.time).padStart(3)} ms   ${r.from}${r.kind === 'unreachable' ? '  (Ziel nicht erreichbar)' : ''}`);
+          else print(`${n}  ${String(r.time).padStart(3)} ms   ${named(r.from)}${r.kind === 'unreachable' ? '  (Ziel nicht erreichbar)' : ''}`);
           if (r.kind === 'reply' || r.kind === 'unreachable' || hop >= TRACERT_MAX_HOPS) {
             print('');
             print('Ablaufverfolgung beendet.');

@@ -18,6 +18,8 @@ describe('Beispiel Firmennetz', () => {
     { device: 'Labor-EG', command: 'nslookup ftp.firma.example' },
     { device: 'Forschung-EG', command: 'ping -n 1 www.firma.example' },
     { device: 'Core-Switch', command: 'status' },
+    { device: 'Marketing-2.OG', command: 'tracert -d 8.8.8.8' },
+    { device: 'Marketing-2.OG', command: 'tracert www.example.com' },
   ]);
   const out = r.results.map((x) => x.output.join('\n'));
 
@@ -32,7 +34,7 @@ describe('Beispiel Firmennetz', () => {
 
   it('routet zwischen den VLANs und über Core-Switch und Router (NAT) ins Internet', () => {
     expect(replies(r.results[5].output)).toBe(1);
-    const hops = r.results[6].output.filter((l) => /^\s+\d+\s/.test(l)).map((l) => l.trim().split(/\s+/).pop());
+    const hops = r.results[6].output.filter((l) => /^\s+\d+\s/.test(l)).map((l) => l.trim().split(/\s+/).pop()?.replace(/^\[|\]$/g, ""));
     expect(hops).toEqual(['172.31.255.254', '192.168.250.2', '8.8.8.8']);
     expect(replies(r.results[8].output)).toBe(1);
   });
@@ -47,5 +49,14 @@ describe('Beispiel Firmennetz', () => {
     expect(out[9]).toMatch(/S\* \| 0\.0\.0\.0\/0 \| 192\.168\.250\.2/);
     expect(out[9]).toMatch(/Gi0\/1 \(erlaubt/);
     expect(out[9]).toMatch(/Gi0\/3 \(erlaubt/);
+  });
+
+  it('tracert zeigt zu jedem Hop den Gerätenamen (wie die Namensauflösung bei Windows), -d nur Adressen', () => {
+    expect(out[6]).toMatch(/Core-Switch \[172\.31\.255\.254\]/);
+    expect(out[6]).toMatch(/Router0 \[192\.168\.250\.2\]/);
+    expect(out[10]).not.toMatch(/Core-Switch/);
+    expect(out[10]).toMatch(/ms\s+172\.31\.255\.254/);
+    expect(out[11]).toMatch(/Routenverfolgung zu www\.example\.com \[93\.184\.216\.34\]/);
+    expect(out[11]).toMatch(/www\.example\.com \[93\.184\.216\.34\]\s*$/m);
   });
 });

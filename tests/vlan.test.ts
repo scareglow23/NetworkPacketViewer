@@ -72,7 +72,7 @@ describe('VLANs', () => {
     expect(replies(r.results[0].output)).toBe(1);
     expect(r.results[1].output.join('\n')).toMatch(/10\.20\.0\.10\d/);
     const hops = r.results[2].output.filter((l) => /^\s+\d+\s/.test(l));
-    expect(hops.map((l) => l.trim().split(/\s+/).pop())).toEqual(['10.10.0.1', '10.20.0.100']);
+    expect(hops.map((l) => l.trim().split(/\s+/).pop()?.replace(/^\[|\]$/g, ""))).toEqual(['10.10.0.1', '10.20.0.100']);
   });
 
   it('auf dem Trunk sieht man den 802.1Q-Tag, am Access-Port nicht', () => {

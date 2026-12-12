@@ -9,7 +9,7 @@ const HELP = [
   '  ipconfig /renew       Adresse per DHCP anfordern',
   '  ipconfig /release     DHCP-Adresse freigeben',
   '  ping [-n Anzahl] <Ziel>   Erreichbarkeit testen (IPv4/IPv6-Adresse oder Name)',
-  '  tracert <Ziel>        Weg zum Ziel verfolgen',
+  '  tracert [-d] <Ziel>   Weg zum Ziel verfolgen (-d: ohne Gerätenamen)',
   '  nslookup <Name>       Namen per DNS auflösen',
   '  arp -a                ARP-Tabelle anzeigen',
   '  arp -d                ARP-Tabelle leeren',
@@ -145,14 +145,18 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
       break;
     }
     case 'tracert':
-    case 'traceroute':
-      if (!args[0]) {
-        print('Syntax: tracert <IP-Adresse oder Name>');
+    case 'traceroute': {
+      // -d (Windows) bzw. -n (Linux): Hops nur als Adresse, ohne Namen
+      const noNames = args.some((a) => /^[-/](d|n)$/i.test(a));
+      const target = args.find((a) => !/^[-/](d|n)$/i.test(a));
+      if (!target) {
+        print('Syntax: tracert [-d] <IP-Adresse oder Name>');
         break;
       }
       start();
-      dev.tracert(args[0], print, done);
+      dev.tracert(target, print, done, !noNames);
       break;
+    }
     case 'nslookup':
       if (!args[0]) {
         print('Syntax: nslookup <Name>');

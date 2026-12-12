@@ -86,7 +86,7 @@ describe('Layer-3-Switch', () => {
     ]);
     expect(replies(r.results[0].output)).toBe(2);
     const hops = r.results[1].output.filter((l) => /^\s+\d+\s/.test(l));
-    expect(hops.map((l) => l.trim().split(/\s+/).pop())).toEqual(['192.168.10.1', '192.168.20.10']);
+    expect(hops.map((l) => l.trim().split(/\s+/).pop()?.replace(/^\[|\]$/g, ""))).toEqual(['192.168.10.1', '192.168.20.10']);
   });
 
   it('DHCP per Relay an der SVI, auch über den Trunk', () => {
@@ -148,7 +148,7 @@ describe('Layer-3-Switch', () => {
     expect(r.results[2].output.join('\n')).toMatch(/192\.168\.20\.10\d/);
     expect(replies(r.results[3].output)).toBe(1);
     const hops = r.results[4].output.filter((l) => /^\s+\d+\s/.test(l));
-    expect(hops.map((l) => l.trim().split(/\s+/).pop())).toEqual(['192.168.10.1', '192.168.20.100']);
+    expect(hops.map((l) => l.trim().split(/\s+/).pop()?.replace(/^\[|\]$/g, ""))).toEqual(['192.168.10.1', '192.168.20.100']);
     expect(replies(r.results[5].output)).toBe(1);
   });
 

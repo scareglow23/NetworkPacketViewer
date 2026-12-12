@@ -21,7 +21,7 @@ export interface HeadlessResult {
 
 /**
  * Führt Befehle nacheinander in einer Kopie des Netzes aus.
- * Unterstützt: ipconfig, ipconfig /renew, ping [-n N] <ziel>, tracert <ziel>, nslookup <name>, arp -a, browse <url>.
+ * Unterstützt: ipconfig, ipconfig /renew, ping [-n N] <ziel>, tracert [-d] <ziel>, nslookup <name>, arp -a, browse <url>.
  */
 export function runCommands(topo: Topology, commands: CommandSpec[], opts: { maxEvents?: number } = {}): HeadlessResult {
   const engine = new Engine(structuredClone(topo));
@@ -75,8 +75,13 @@ export function runCommands(topo: Topology, commands: CommandSpec[], opts: { max
       }
       case 'tracert':
       case 'traceroute':
-        if (args[0]) dev.tracert(args[0], print, done);
-        else print('Syntax: tracert <ziel>');
+        {
+          // -d / -n: Hops nur als Adresse, ohne Gerätenamen
+          const noNames = args.some((a) => /^[-/](d|n)$/i.test(a));
+          const target = args.find((a) => !/^[-/](d|n)$/i.test(a));
+          if (target) dev.tracert(target, print, done, !noNames);
+          else print('Syntax: tracert [-d] <ziel>');
+        }
         break;
       case 'nslookup':
         if (args[0]) dev.nslookup(args[0], print, done);
