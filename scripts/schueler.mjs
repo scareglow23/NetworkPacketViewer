@@ -47,11 +47,11 @@ function parseNumbers(text, max) {
 
 function printList() {
   console.log('Einzelne Aufgaben ("aufgaben"):');
-  for (const e of catalog.tasks) console.log(`  ${e.id.padEnd(20)} ${title(e.i18n)}`);
+  for (const e of catalog.tasks) console.log(`  ${e.id.padEnd(24)} ${title(e.i18n)}`);
   console.log('\nAufgabensammlungen ("sammlungen"):');
-  for (const e of catalog.folders) console.log(`  ${e.id.padEnd(20)} ${title(e.i18n)}`);
+  for (const e of catalog.folders) console.log(`  ${e.id.padEnd(24)} ${title(e.i18n)}`);
   console.log('\nBeispielnetze ("beispielnetze"):');
-  for (const e of catalog.networks) console.log(`  ${e.id.padEnd(20)} ${label(e.label)}`);
+  for (const e of catalog.networks) console.log(`  ${e.id.padEnd(24)} ${label(e.label)}`);
 }
 
 /** Titel, wenn keiner angegeben ist */
