@@ -228,6 +228,7 @@ export class Toolbar {
       this.item(t('toolbar.exSubnets'), () => app.loadExample('subnetze'), t('toolbar.exSubnetsTitle')),
       this.item(t('toolbar.exRouting'), () => app.loadExample('routing'), t('toolbar.exRoutingTitle')),
       this.item(t('toolbar.exRip'), () => app.loadExample('rip'), t('toolbar.exRipTitle')),
+      this.item(t('toolbar.exL3Switch'), () => app.loadExample('l3switch'), t('toolbar.exL3SwitchTitle')),
       this.item(t('toolbar.exHub'), () => app.loadExample('hub'), t('toolbar.exHubTitle')),
       this.item(t('toolbar.exStorm'), () => app.loadExample('sturm'), t('toolbar.exStormTitle')),
       this.item(t('toolbar.exWlan'), () => app.loadExample('wlan'), t('toolbar.exWlanTitle')),
@@ -235,6 +236,7 @@ export class Toolbar {
       this.item(t('toolbar.exDmzNat'), () => app.loadExample('dmzNat'), t('toolbar.exDmzNatTitle')),
       this.item(t('toolbar.exVpn'), () => app.loadExample('vpn'), t('toolbar.exVpnTitle')),
       this.item(t('toolbar.exVpnRa'), () => app.loadExample('vpnRa'), t('toolbar.exVpnRaTitle')),
+      this.item(t('toolbar.exFirmennetz'), () => app.loadExample('firmennetz'), t('toolbar.exFirmennetzTitle')),
     ]);
   }
 

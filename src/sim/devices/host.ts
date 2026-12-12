@@ -71,7 +71,7 @@ const WLAN_PROBLEM_DE: Record<WlanProblem, string> = {
 const DHCP_MAX_ATTEMPTS = 4;
 
 export class HostDevice extends L3Device {
-  private dnsWaiters = new Map<number, (ip: string | null) => void>();
+  private dnsWaiters = new Map<number, (ip: string | null, cname?: string[]) => void>();
   private tcpConns = new Map<number, TcpConn>();
   private dhcp: DhcpState | null = null;
   /** VPN-Client (End-to-Site): Einwahl ins Firmennetz per „vpn connect“ */
@@ -443,7 +443,8 @@ export class HostDevice extends L3Device {
   /**
    * Name auflösen. qtype "A" = IPv4, "AAAA" = IPv6, "any" = zuerst A, bei fehlendem Eintrag (und IPv6) AAAA.
    */
-  resolve(name: string, cb: (ip: string | null) => void, qtype: 'A' | 'AAAA' | 'any' = 'any'): void {
+  /** Name auflösen; cname = gefolgte CNAMEs (kanonische Namen), falls der Name ein Alias war */
+  resolve(name: string, cb: (ip: string | null, cname?: string[]) => void, qtype: 'A' | 'AAAA' | 'any' = 'any'): void {
     const n = name.trim();
     if (isValidIp(n)) {
       cb(n);
@@ -456,7 +457,7 @@ export class HostDevice extends L3Device {
     if (qtype === 'any') {
       // Ohne IPv4-Adresse nützt ein A-Eintrag nichts → direkt AAAA; sonst A, bei fehlendem Eintrag AAAA
       if (!this.hasIp()) this.resolve(n, this.v6 ? cb : () => cb(null), 'AAAA');
-      else this.resolve(n, (ip) => (ip || !this.v6 || !this.global6(0) ? cb(ip) : this.resolve(n, cb, 'AAAA')), 'A');
+      else this.resolve(n, (ip, cname) => (ip || !this.v6 || !this.global6(0) ? cb(ip, cname) : this.resolve(n, cb, 'AAAA')), 'A');
       return;
     }
     const dns = this.dnsServer();
@@ -467,12 +468,12 @@ export class HostDevice extends L3Device {
     const id = this.nextEchoId();
     let finished = false;
     let timer = 0;
-    const finish = (ip: string | null) => {
+    const finish = (ip: string | null, cname?: string[]) => {
       if (finished) return;
       finished = true;
       this.dnsWaiters.delete(id);
       this.engine.clearTimer(timer);
-      cb(ip);
+      cb(ip, cname);
     };
     timer = this.engine.setTimer(DNS_TIMEOUT, () => finish(null));
     this.dnsWaiters.set(id, finish);
@@ -491,12 +492,16 @@ export class HostDevice extends L3Device {
     print('');
     this.resolve(
       name,
-      (ip4) => {
-        const finish = (ip6: string | null) => {
+      (ip4, cname4) => {
+        const finish = (ip6: string | null, cname6?: string[]) => {
           if (ip4 || ip6) {
-            print(`Name:    ${name}`);
+            // Alias (CNAME): Windows zeigt den kanonischen Namen unter „Name“ und den gefragten unter „Aliases“
+            const chain = cname4?.length ? cname4 : cname6 ?? [];
+            const canonical = chain.length ? chain[chain.length - 1] : name;
+            print(`Name:    ${canonical}`);
             const addrs = [ip4, ip6].filter((x): x is string => !!x);
             print(`Address${addrs.length > 1 ? 'es' : ''}: ${addrs.join('\n          ')}`);
+            if (chain.length) print(`Aliases:  ${[name, ...chain.slice(0, -1)].join('\n          ')}`);
           } else {
             print(`*** ${dns} findet ${name} nicht (kein Eintrag oder keine Antwort).`);
           }
@@ -596,6 +601,15 @@ export class HostDevice extends L3Device {
     super.handleArp(a, port);
   }
 
+  /** Wie beim Neustart: per DHCP bezogene Adresse (samt Gateway und DNS) vergessen – statische Adressen bleiben */
+  forgetLease(): void {
+    if (!this.cfg.dhcpClient) return;
+    this.cfg.ports[0].ip = '';
+    this.cfg.gateway = '';
+    this.cfg.dns = '';
+    this.configUpdated();
+  }
+
   release(print: Print): void {
     if (!this.cfg.dhcpClient) {
       print('Die Schnittstelle ist statisch konfiguriert – nichts freizugeben.');
@@ -679,7 +693,7 @@ export class HostDevice extends L3Device {
       this.drop(t('host.dhcp6NoServerHere', { op: m.op }));
     } else if (m.kind === 'DNS' && m.response) {
       const w = this.dnsWaiters.get(m.id);
-      if (w) w(m.answer ?? null);
+      if (w) w(m.answer ?? null, m.cname);
       else this.drop(t('host.dnsNoRequest'));
     } else {
       this.drop(t('host.dnsNoServerHere'));

@@ -22,7 +22,11 @@ import {
   type PortConfig,
   type RouteConfig,
   defaultRouteOf,
+  isL3Port,
+  isPhysical,
+  sviName,
 } from '../model/topology';
+import { randomMac } from '../net/addr';
 import { isValidIp, isValidMask, networkAddress, prefixLength, prefixToMask } from '../net/addr';
 import { isValidNet } from '../sim/vpn';
 import { isValidIp6, isValidPrefixLen, linkLocal } from '../net/ipv6';
@@ -45,6 +49,7 @@ function tabsFor(cfg: DeviceConfig): TabId[] {
     case 'phone':
       return ['config', 'cmd', 'browser', 'status'];
     case 'router':
+    case 'l3switch':
       return ['config', 'cmd', 'status'];
     default:
       return ['config', 'status'];
@@ -52,6 +57,11 @@ function tabsFor(cfg: DeviceConfig): TabId[] {
 }
 
 // ---------- Formular-Helfer ----------
+
+/** Schnittstellen mit IP-Adresse: beim Router alle, beim Layer-3-Switch die VLAN-Schnittstellen und gerouteten Ports */
+function l3Ifaces(cfg: DeviceConfig): PortConfig[] {
+  return cfg.type === 'l3switch' ? cfg.ports.filter(isL3Port) : cfg.ports;
+}
 
 interface FieldOpts {
   validate?: (v: string) => boolean;
@@ -126,12 +136,22 @@ function parseRoutes(text: string): RouteConfig[] {
     });
 }
 
+/** DNS-Einträge: „Name Adresse“ (A/AAAA) oder „Name CNAME Zielname“ (Alias) */
 function parseRecords(text: string): DnsRecord[] {
   return text
     .split('\n')
     .map((l) => l.trim().split(/\s+/))
     .filter((t) => t.length >= 2 && t[0])
-    .map(([name, ip]) => ({ name, ip }));
+    .map(([name, a, b]): DnsRecord => {
+      if (a.toUpperCase() === 'CNAME' && b) return { name, ip: '', cname: b };
+      if ((a.toUpperCase() === 'A' || a.toUpperCase() === 'AAAA') && b) return { name, ip: b };
+      return { name, ip: a };
+    });
+}
+
+/** Ein DNS-Eintrag als Textzeile (Gegenstück zu parseRecords) */
+function recordLine(r: DnsRecord): string {
+  return r.cname ? `${r.name} CNAME ${r.cname}` : `${r.name} ${r.ip}`;
 }
 
 function renderTable(tbl: StatusTable): HTMLElement {
@@ -364,6 +384,8 @@ export class DeviceDialog {
     switch (cfg.type) {
       case 'router':
         return this.routerConfig(cfg);
+      case 'l3switch':
+        return this.l3SwitchConfig(cfg);
       case 'switch':
         return [
           this.nameField(cfg),
@@ -594,7 +616,7 @@ export class DeviceDialog {
   /** IPv6 am Router: Adresse, Präfix und Router Advertisements je Schnittstelle, statische IPv6-Routen */
   private ipv6RouterFields(cfg: DeviceConfig): HTMLElement | null {
     if (!this.app.topo.ipv6) return null;
-    const rows = cfg.ports.map((p) => {
+    const rows = l3Ifaces(cfg).map((p) => {
       const ra = select(
         [
           ['off', t('dialog.raOff')],
@@ -827,6 +849,125 @@ export class DeviceDialog {
     ];
   }
 
+  /** Layer-3-Switch: Switch-Ports (VLANs, Trunks, geroutete Ports), VLAN-Schnittstellen, Routing, DHCP */
+  private l3SwitchConfig(cfg: DeviceConfig): (HTMLElement | null)[] {
+    cfg.routes ??= [];
+    cfg.dhcpPool ??= { enabled: false, start: '', count: 50, mask: '255.255.255.0', gateway: '', dns: '' };
+    const off = t('sim.common.off');
+    const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+    const svis = cfg.ports.filter((p) => p.svi);
+    const vlans = new Set(cfg.ports.filter((p) => isPhysical(p) && p.mode !== 'trunk' && p.mode !== 'routed').map((p) => p.vlan ?? 1));
+    const trunks = cfg.ports.filter((p) => p.mode === 'trunk').length;
+    const routed = cfg.ports.filter((p) => p.mode === 'routed').length;
+    const staticN = (cfg.routes ?? []).length;
+    return [
+      this.nameField(cfg),
+      h('p', { class: 'muted' }, t('dialog.l3switchInfo')),
+      this.section(
+        'l3switch.ports',
+        t('dialog.switchPorts'),
+        join(t('dialog.secVlans', { list: [...vlans].sort((a, b) => a - b).join(', ') }), trunks > 0 && t('dialog.secTrunks', { n: trunks }), routed > 0 && t('dialog.secRouted', { n: routed }), cfg.stp === false && t('dialog.secStpOff')),
+        checkField(t('dialog.stp'), cfg.stp !== false, (v) => {
+          cfg.stp = v;
+          this.commit();
+        }),
+        this.vlanFields(cfg),
+      ),
+      this.section(
+        'l3switch.svis',
+        t('dialog.svis'),
+        svis.length ? svis.map((p) => `${p.name}${p.ip ? ` ${p.ip}` : ''}`).join(' · ') : t('dialog.secNoSvi'),
+        this.sviFields(cfg),
+      ),
+      this.app.topo.ipv6
+        ? this.section('l3switch.ipv6', 'IPv6', join(cfg.ports.some((p) => p.ip6) && t('dialog.secV6Addr'), cfg.dhcp6Pool?.enabled && 'DHCPv6'), this.ipv6RouterFields(cfg))
+        : null,
+      this.section(
+        'l3switch.routing',
+        t('dialog.routing'),
+        join(staticN ? t('dialog.secStatic', { n: staticN }) : t('dialog.secNoStatic'), cfg.rip?.enabled && 'RIP'),
+        textArea(
+          t('dialog.routes'),
+          (cfg.routes ?? []).map((r) => `${r.network} ${r.mask} ${r.nextHop}`).join('\n'),
+          3,
+          (v) => {
+            cfg.routes = parseRoutes(v);
+            this.commit();
+          },
+          '0.0.0.0 0.0.0.0 10.0.0.1',
+        ),
+        h('p', { class: 'muted' }, t('dialog.routesDefaultHint')),
+        this.ripFields(cfg),
+      ),
+      this.section(
+        'l3switch.dhcp',
+        'DHCP',
+        join(cfg.dhcpPool.enabled && t('dialog.secDhcpServer'), cfg.ports.some((p) => p.relay) && t('dialog.secRelay')) || off,
+        this.poolFields(cfg.dhcpPool, t('dialog.routerPoolNote')),
+        this.relayFields(cfg),
+      ),
+    ];
+  }
+
+  /** Layer-3-Switch: VLAN-Schnittstellen (SVIs) – je VLAN ein Gateway */
+  private sviFields(cfg: DeviceConfig): HTMLElement {
+    const redraw = () => {
+      this.commit();
+      this.renderTab();
+    };
+    const rows = cfg.ports
+      .map((p, i) => ({ p, i }))
+      .filter(({ p }) => p.svi)
+      .map(({ p, i }) => {
+        const vlanIn = inlineInput(
+          String(p.vlan ?? ''),
+          (v) => {
+            const n = parseInt(v, 10);
+            if (!isValidVlan(n) || cfg.ports.some((x) => x !== p && x.svi && x.vlan === n)) return this.renderTab();
+            p.vlan = n;
+            p.name = sviName(n);
+            redraw();
+          },
+          (v) => isValidVlan(Number(v)),
+        );
+        vlanIn.classList.add('narrow');
+        return h(
+          'tr',
+          {},
+          h('td', {}, vlanIn),
+          h('td', {}, h('b', {}, p.name)),
+          h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'))),
+          h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0')),
+          h('td', { class: 'mono muted small' }, p.mac),
+          h('td', {}, h('button', { class: 'icon-btn', title: t('dialog.deleteSvi'), onClick: () => (cfg.ports.splice(i, 1), redraw()) }, '🗑')),
+        );
+      });
+    const add = () => {
+      // Vorschlag: erstes VLAN an den Ports, das noch keine Schnittstelle hat, sonst 10, 20, …
+      const used = new Set(cfg.ports.filter((p) => p.svi).map((p) => p.vlan));
+      const atPorts = cfg.ports.filter((p) => isPhysical(p) && (p.mode ?? 'access') === 'access').map((p) => p.vlan ?? 1);
+      let vlan = atPorts.find((v) => v !== 1 && !used.has(v)) ?? 10;
+      while (used.has(vlan)) vlan += 10;
+      cfg.ports.push({ name: sviName(vlan), mac: randomMac(), ip: '', mask: '255.255.255.0', svi: true, vlan });
+      redraw();
+    };
+    return h(
+      'fieldset',
+      {},
+      h('legend', {}, t('dialog.svis')),
+      h('p', { class: 'muted' }, t('dialog.sviInfo')),
+      rows.length
+        ? h(
+            'table',
+            { class: 'tbl form' },
+            h('thead', {}, h('tr', {}, h('th', {}, 'VLAN'), h('th', {}, t('dialog.colName')), h('th', {}, t('dialog.ip')), h('th', {}, t('dialog.colMask')), h('th', {}, t('dialog.colMac')), h('th', {}, ''))),
+            h('tbody', {}, ...rows),
+          )
+        : null,
+      h('div', { class: 'task-actions' }, h('button', { onClick: add }, t('dialog.addSvi'))),
+    );
+  }
+
   /** VPN Site-to-Site: Gegenstelle, Netze, Pre-Shared Key */
   private vpnFields(cfg: DeviceConfig): HTMLElement {
     const v = (cfg.vpn ??= defaultVpn());
@@ -1038,8 +1179,11 @@ export class DeviceDialog {
   /** Switch: VLAN pro Port (Access) bzw. Trunk mit erlaubten VLANs und Native VLAN */
   private vlanFields(cfg: DeviceConfig): HTMLElement {
     const linked = (i: number) => this.app.topo.links.some((l) => (l.a.device === cfg.id && l.a.port === i) || (l.b.device === cfg.id && l.b.port === i));
+    const l3 = cfg.type === 'l3switch';
     const rows = cfg.ports.map((p, i) => {
+      if (!isPhysical(p)) return null;
       const trunk = p.mode === 'trunk';
+      const routed = p.mode === 'routed';
       const vlanIn = inlineInput(String(p.vlan ?? 1), (v) => ((p.vlan = Math.max(1, Math.min(4094, parseInt(v, 10) || 1))), this.commit()), (v) => isValidVlan(Number(v)));
       const allowedIn = inlineInput(p.allowed ?? '', (v) => ((p.allowed = v), this.commit()), (v) => !!parseVlanList(v) || /^(all|alle)?$/i.test(v.trim()), t('dialog.all'));
       const nativeIn = inlineInput(String(p.native ?? 1), (v) => ((p.native = Math.max(1, Math.min(4094, parseInt(v, 10) || 1))), this.commit()), (v) => isValidVlan(Number(v)));
@@ -1049,14 +1193,28 @@ export class DeviceDialog {
         [
           ['access', 'Access'],
           ['trunk', t('devices.trunk')],
+          ...(l3 ? ([['routed', t('dialog.routedPort')]] as [string, string][]) : []),
         ],
-        trunk ? 'trunk' : 'access',
+        p.mode ?? 'access',
         (v) => {
-          p.mode = v === 'trunk' ? 'trunk' : 'access';
+          p.mode = v === 'trunk' ? 'trunk' : v === 'routed' ? 'routed' : 'access';
+          // Switch-Ports haben keine IP; eine geroutete Schnittstelle bekommt eine
+          if (p.mode === 'routed') p.mask ||= '255.255.255.0';
+          else {
+            p.ip = '';
+            p.mask = '';
+            delete p.relay;
+            delete p.helper;
+          }
           this.commit();
           this.renderTab();
         },
       );
+      if (routed) {
+        const ip = inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'));
+        const mask = inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0');
+        return h('tr', { class: linked(i) ? '' : 'unlinked' }, h('td', {}, h('b', {}, p.name)), h('td', {}, mode), h('td', { colspan: 3 }, h('div', { class: 'routed-ip' }, ip, mask)));
+      }
       return h(
         'tr',
         { class: linked(i) ? '' : 'unlinked' },
@@ -1074,7 +1232,7 @@ export class DeviceDialog {
       h(
         'p',
         { class: 'muted' },
-        t('dialog.vlanInfo'),
+        l3 ? t('dialog.l3VlanInfo') : t('dialog.vlanInfo'),
       ),
       h(
         'table',
@@ -1177,7 +1335,7 @@ export class DeviceDialog {
 
   /** DHCP-Relay (ip helper-address) pro Schnittstelle – standardmäßig aus. */
   private relayFields(cfg: DeviceConfig): HTMLElement {
-    const rows = cfg.ports.map((p) => {
+    const rows = l3Ifaces(cfg).map((p) => {
       const ip = inlineInput(p.helper ?? '', (v) => ((p.helper = v), this.commit()), isValidIp, t('dialog.dhcpServerIp'));
       ip.disabled = !p.relay;
       const on = h('input', { type: 'checkbox', checked: !!p.relay });
@@ -1221,7 +1379,7 @@ export class DeviceDialog {
       h('p', { class: 'muted' }, t('dialog.publicDns', { dns: PUBLIC_DNS, gw: p.ip || t('dialog.gatewayIp') })),
       textArea(
         t('dialog.publicServers'),
-        services.dns.records.map((r) => `${r.name} ${r.ip}`).join('\n'),
+        services.dns.records.map(recordLine).join('\n'),
         5,
         (v) => {
           services.dns.records = parseRecords(v);
@@ -1300,7 +1458,7 @@ export class DeviceDialog {
         }),
         textArea(
           this.app.topo.ipv6 ? t('dialog.dnsRecords6') : t('dialog.dnsRecords'),
-          s.dns.records.map((r) => `${r.name} ${r.ip}`).join('\n'),
+          s.dns.records.map(recordLine).join('\n'),
           4,
           (v) => {
             s.dns.records = parseRecords(v);

@@ -59,7 +59,9 @@ export function dnsNameLength(name: string): number {
 export function dnsLength(m: DnsMessage): number {
   const question = dnsNameLength(m.name) + 4;
   const answer = m.response && m.answer ? 2 + 2 + 2 + 4 + 2 + ((m.qtype ?? 'A') === 'AAAA' ? 16 : 4) : 0;
-  return 12 + question + answer;
+  // je CNAME-Eintrag: Namenszeiger, Typ, Klasse, TTL, Länge + Zielname
+  const cnames = m.response ? (m.cname ?? []).reduce((n, c) => n + 2 + 2 + 2 + 4 + 2 + dnsNameLength(c), 0) : 0;
+  return 12 + question + answer + cnames;
 }
 
 /** Länge des Schicht-4-Teils (ICMP/UDP/TCP inkl. Header und Daten) */

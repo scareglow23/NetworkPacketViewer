@@ -9,6 +9,7 @@ import { SwitchDevice } from './devices/switch';
 import { HostDevice } from './devices/host';
 import { ServerDevice } from './devices/server';
 import { RouterDevice } from './devices/router';
+import { L3SwitchDevice } from './devices/l3switch';
 import { InternetDevice } from './devices/internet';
 import { AccessPointDevice } from './devices/ap';
 import { t } from '../i18n';
@@ -64,6 +65,8 @@ function createSimDevice(cfg: DeviceConfig, engine: Engine): SimDevice {
       return new SwitchDevice(cfg, engine);
     case 'router':
       return new RouterDevice(cfg, engine);
+    case 'l3switch':
+      return new L3SwitchDevice(cfg, engine);
     case 'internet':
       return new InternetDevice(cfg, engine);
     case 'server':
@@ -147,7 +150,10 @@ export class Engine {
 
   /** Startet Spanning Tree auf allen Switches neu (z. B. nach Änderung von Priorität oder STP an/aus). */
   restartStp(): void {
-    for (const d of this.devices.values()) if (d instanceof SwitchDevice) d.stpRestart();
+    for (const d of this.devices.values()) {
+      if (d instanceof SwitchDevice) d.stpRestart();
+      else if (d instanceof L3SwitchDevice) d.fabric.stpRestart();
+    }
   }
 
   setTopology(topo: Topology): void {

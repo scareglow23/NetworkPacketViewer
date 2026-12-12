@@ -87,6 +87,12 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
     (VLAN = Zahl nach dem Punkt; Switch-Port zum Router muss Trunk sein)
 - switch VLANs: "ports": { "Fa0/1": {"vlan": 10}, "Fa0/2": {"vlan": 20}, "Fa0/8": {"mode": "trunk", "allowed": "10,20", "native": 1} }
     (Access-Port = ein VLAN ungetaggt; Trunk = 802.1Q-getaggt, "allowed" leer/"all" = alle VLANs)
+- l3switch (Layer-3-Switch, Ports Gi0/1 … Gi0/8): Switch mit eingebautem Router – routet selbst zwischen VLANs (ohne Router-on-a-Stick).
+    "ports" wie beim switch (Access/Trunk, "stp", "stpPriority"), dazu VLAN-Schnittstellen (SVIs) als Gateways der VLANs:
+    "interfaces": { "Vlan10": {"ip":"192.168.10.1"}, "Vlan20": {"ip":"192.168.20.1","relay":"192.168.30.10"},
+                    "Gi0/8": {"ip":"10.0.0.2","mask":"255.255.255.252"} }   // physischer Port mit IP = geroutet (no switchport)
+    "defaultRoute", "routes", "rip", "ripDefault", "dhcpPool" wie beim Router (kein NAT, kein VPN, keine Firewall – dafür ein Router dahinter).
+    Eine SVI ist „up“, wenn mindestens ein verbundener Port ihr VLAN transportiert. Der Router dahinter braucht eine Route zu den VLAN-Netzen.
 - hub (Ports Port1 … Port8): Schicht 1, gibt jeden Frame an alle anderen Ports weiter, keine Einstellungen
 - ap (Access Point, Kabel-Port Fa0): "wlan": {"ssid": "Schule", "key": "geheim123"} (key leer = offenes Netz). Mit dem Switch/Router per Kabel verbinden.
 - WLAN an pc/laptop/phone: "wlan": {"ssid": "...", "key": "..."} statt Kabel (kein Eintrag in "links"). Verbunden wird mit dem nächsten
@@ -94,6 +100,8 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
 - switch (Ports Fa0/1 … Fa0/8): "stp": true|false (Spanning Tree, Standard an), "stpPriority": 0…61440 (Vielfache von 4096, Standard 32768;
     kleinste Bridge-ID wird Root). Schleifen zwischen Switches sind mit STP erlaubt (redundanter Port wird blockiert), ohne STP → Broadcast-Sturm.
 - internet (Port Eth0, Standard-IP 203.0.113.1/24): "records": [{"name":"www.example.com","ip":"93.184.216.34"}]
+  DNS-Einträge (Server und Internet) können auch Aliase sein: {"name":"ftp.firma.example","cname":"ftp1.firma.example"} (CNAME;
+  der Server folgt der Kette, ein unbekanntes Ziel fragt er beim eigenen DNS-Server nach; nslookup zeigt Name + Aliases)
   Öffentlicher DNS 8.8.8.8 ist immer da. Private Adressen werden im Internet nicht geroutet → Router braucht NAT.
 
 IPv6 (Dual-Stack, Link-Local, SLAAC, DHCPv6, NDP, ICMPv6, DNS AAAA, HTTP, statische Routen) – nur mit "ipv6": true auf oberster Ebene:

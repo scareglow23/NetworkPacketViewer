@@ -16,7 +16,7 @@
     "pause": "Pause",
     "play": "Abspielen",
     "step": "Schritt (Leertaste)",
-    "resetTitle": "Zurücksetzen (ARP-, MAC-, NAT-, DHCP-Tabellen leeren)",
+    "resetTitle": "Zurücksetzen wie ein Neustart: Tabellen leeren, DHCP-Clients holen sich neue Adressen",
     "hideSidebar": "Seitenleiste ausblenden (S)",
     "showSidebar": "Seitenleiste einblenden (S)",
     "sidebarOpen": "Simulation ⟩",
@@ -71,7 +71,7 @@
     "pingOk": "✔ Erfolgreich: {from} → {to} ({ip})",
     "pingFail": "✘ Fehlgeschlagen: {from} → {to} ({ip})",
     "aborted": "Abgebrochen.",
-    "resetDone": "Zurückgesetzt: ARP-, MAC-, NAT- und DHCP-Tabellen sowie Ereignisliste sind leer.",
+    "resetDone": "Zurückgesetzt: ARP-, MAC-, NAT- und DHCP-Tabellen sowie Ereignisliste sind leer, die DHCP-Clients holen sich ihre Adressen neu.",
     "inTransit": "Unterwegs: {title}",
     "droppedTitle": "{device} – verworfen: {reason}",
     "arpPendingDst": "(noch unbekannt – ARP läuft)",
@@ -208,7 +208,8 @@
       "hub": "Hub",
       "router": "Router",
       "internet": "Internet",
-      "ap": "Access Point"
+      "ap": "Access Point",
+      "l3switch": "Layer-3-Switch"
     },
     "nameBase": {
       "pc": "PC",
@@ -219,7 +220,8 @@
       "hub": "Hub",
       "router": "Router",
       "internet": "Internet",
-      "ap": "AP"
+      "ap": "AP",
+      "l3switch": "L3Switch"
     },
     "trunk": "Trunk",
     "errSelf": "Ein Gerät kann nicht mit sich selbst verbunden werden.",
@@ -324,7 +326,7 @@
     "providerIp": "IP-Adresse (Provider-Gateway)",
     "publicDns": "Öffentlicher DNS-Server: {dns} (und {gw}). Jede Adresse unten beantwortet Ping und liefert eine Webseite.",
     "gatewayIp": "Gateway-IP",
-    "publicServers": "Öffentliche Server – eine pro Zeile: Name IP-Adresse",
+    "publicServers": "Öffentliche Server – eine pro Zeile: Name IP-Adresse oder Name CNAME Zielname",
     "dhcpServer": "DHCP-Server",
     "removeRange": "Bereich entfernen",
     "remove": "✕ entfernen",
@@ -339,8 +341,8 @@
     "rangeOtherNote": "Für ein anderes Netz: Gateway = Router-Adresse in diesem Netz; am Router dort das DHCP-Relay auf diesen Server einschalten.",
     "addRange": "+ Weiterer DHCP-Bereich",
     "dhcp6ServerNote": "Clients fragen per DHCPv6, wenn das Router Advertisement das M-Flag (Adresse) oder O-Flag (nur DNS) setzt.",
-    "dnsRecords6": "Einträge – eine pro Zeile: Name Adresse (IPv4 = A-Record, IPv6 = AAAA-Record)",
-    "dnsRecords": "Einträge (A-Records) – eine pro Zeile: Name IP-Adresse",
+    "dnsRecords6": "Einträge – eine pro Zeile: Name Adresse (IPv4 = A-Record, IPv6 = AAAA-Record) oder Name CNAME Zielname (Alias)",
+    "dnsRecords": "Einträge – eine pro Zeile: Name IP-Adresse (A-Record) oder Name CNAME Zielname (Alias)",
     "dnsForward": "Unbekannte Namen leitet der Server an den DNS-Server weiter, der in seiner eigenen IP-Konfiguration eingetragen ist (z. B. 8.8.8.8).",
     "webServer": "Webserver (HTTP, Port 80)",
     "homePage": "Inhalt der Startseite (HTML)",
@@ -399,7 +401,20 @@
     "vpnConnect": "Verbinden",
     "vpnConnecting": "Wird verbunden …",
     "vpnDisconnect": "Trennen",
-    "vpnUp": "🔒 verbunden – VPN-Adresse {ip}"
+    "vpnUp": "🔒 verbunden – VPN-Adresse {ip}",
+    "l3switchInfo": "Ein Layer-3-Switch ist ein Switch mit eingebautem Router: Die Ports arbeiten wie bei einem normalen Switch (VLANs, Trunks, Spanning Tree). Zusätzlich bekommt jedes VLAN eine VLAN-Schnittstelle mit IP-Adresse – das Gateway für die Geräte in diesem VLAN. Zwischen diesen Schnittstellen routet der Switch selbst, ganz ohne Router und ohne Trunk zum Router.",
+    "switchPorts": "Switch-Ports und VLANs",
+    "secVlans": "VLAN {list}",
+    "secTrunks": "{n} Trunk(s)",
+    "secRouted": "{n} geroutet",
+    "secStpOff": "STP aus",
+    "svis": "VLAN-Schnittstellen (SVI)",
+    "secNoSvi": "keine – es wird nicht geroutet",
+    "sviInfo": "Pro VLAN eine Schnittstelle mit IP-Adresse (Cisco: interface Vlan10). Die Geräte im VLAN tragen sie als Standard-Gateway ein. Sie ist „up“, sobald mindestens ein verbundener Port das VLAN transportiert.",
+    "addSvi": "+ VLAN-Schnittstelle",
+    "deleteSvi": "VLAN-Schnittstelle löschen",
+    "routedPort": "Geroutet",
+    "l3VlanInfo": "Access-Port: gehört zu genau einem VLAN (für Endgeräte). Trunk: transportiert mehrere VLANs mit 802.1Q-Tag (zu weiteren Switches). Geroutet (Cisco: no switchport): Der Port ist kein Switch-Port mehr, sondern eine Router-Schnittstelle mit eigener IP – z. B. als Verbindung zum Router ins Internet."
   },
   "examples": {
     "dnsServerName": "Schul-DNS",
@@ -492,7 +507,17 @@
     "vpnBranch": "Filiale",
     "vpnServer": "Intranet",
     "vpnPage": "Intranet der Zentrale (192.168.1.20). Von der Filiale aus nur über den VPN-Tunnel erreichbar.",
-    "raHome": "Heimrouter"
+    "raHome": "Heimrouter",
+    "l3DhcpServer": "DHCP-Server",
+    "l3PoolAdmin": "Verwaltung (VLAN 10)",
+    "l3PoolStudents": "Schüler (VLAN 20)",
+    "firma": {
+      "v10": "Verwaltung",
+      "v20": "Forschung",
+      "v30": "Labor",
+      "v40": "Marketing",
+      "v99": "IT"
+    }
   },
   "file": {
     "invalidJson": "Die Datei ist kein gültiges JSON.",
@@ -702,7 +727,9 @@
       "espDecryptHost": "VPN-Client: SPI 0x{spi} gehört zur eigenen Verbindung, Prüfwert (ICV) stimmt → entschlüsseln",
       "espHost": "Inneres Paket {src} → {dst} an die eigene VPN-Adresse → weiter wie ein normal empfangenes Paket",
       "ikeRa": "IKEv2 {exchange}: Einwahl eines VPN-Clients",
-      "vpnOutRa": "VPN: Ziel ist die VPN-Adresse von {user} → verschlüsseln und als ESP an {ip} (kein NAT)"
+      "vpnOutRa": "VPN: Ziel ist die VPN-Adresse von {user} → verschlüsseln und als ESP an {ip} (kein NAT)",
+      "toSvi": "Die Ziel-MAC {mac} gehört der eigenen VLAN-Schnittstelle {svi} → der Frame wird nicht weitergeswitcht, sondern an den Router-Teil des Switches übergeben.",
+      "sviCopy": "Zusätzlich bekommt die eigene VLAN-Schnittstelle {svi} eine Kopie – und sie ist gemeint: Der Router-Teil packt die Kopie weiter aus."
     },
     "field": {
       "srcMac": "Quell-MAC",
@@ -914,7 +941,8 @@
     "cfgReply": "  CP (CFG_REPLY): Adresse {ip}, Maske {mask}",
     "eapAnnounce": "  (kein AUTH: Anmeldung per EAP)",
     "ikeDelete": "  DELETE: IKE-SA beenden (Verbindung trennen)",
-    "ikeDeleteAck": "  (leer – Trennen bestätigt)"
+    "ikeDeleteAck": "  (leer – Trennen bestätigt)",
+    "answerCname": "Antwort: {name}  CNAME  {target}  (TTL 86400)"
   },
   "pkt": {
     "icmp": {
@@ -1280,6 +1308,11 @@
         "up": "🔒 verbunden",
         "failed": "fehlgeschlagen"
       }
+    },
+    "l3switch": {
+      "svis": "VLAN-Schnittstellen und geroutete Ports",
+      "colState": "Zustand",
+      "down": "down (kein verbundener Port in diesem VLAN)"
     }
   },
   "simPanel": {
@@ -1291,7 +1324,7 @@
     "step": "⏭ Schritt",
     "speedTitle": "Abspielgeschwindigkeit",
     "speed": "Tempo ",
-    "resetTitle": "Laufende Pakete abbrechen, ARP-, MAC-, NAT- und DHCP-Tabellen sowie Ereignisliste leeren",
+    "resetTitle": "Wie ein Neustart aller Geräte: laufende Pakete abbrechen, ARP-, MAC-, NAT- und DHCP-Tabellen sowie Ereignisliste leeren – DHCP-Clients holen sich ihre Adressen neu",
     "reset": "↺ Alles zurücksetzen",
     "filtersTitle": "Nur eingeschaltete Protokolle werden animiert und in der Ereignisliste gezeigt",
     "allTitle": "Alle Protokolle ein- bzw. ausschalten",
@@ -1567,6 +1600,10 @@
     "showMacs": "MAC-Adressen anzeigen",
     "showMacsTitle": "MAC-Adressen unter den IP-Adressen und beim Überfahren mit der Maus",
     "exVpnRa": "VPN (End-to-Site)",
-    "exVpnRaTitle": "Anna im Homeoffice (hinter NAT) wählt sich in die Zentrale ein: Anna öffnen → VPN „Verbinden“ (oder im Terminal vpn connect), dann PC0 anpingen"
+    "exVpnRaTitle": "Anna im Homeoffice (hinter NAT) wählt sich in die Zentrale ein: Anna öffnen → VPN „Verbinden“ (oder im Terminal vpn connect), dann PC0 anpingen",
+    "exL3Switch": "Layer-3-Switch (VLANs routen)",
+    "exL3SwitchTitle": "Der Layer-3-Switch routet selbst zwischen VLAN 10 (Verwaltung), VLAN 20 (Schüler) und VLAN 30 (Server) – jedes VLAN hat eine VLAN-Schnittstelle als Gateway. Die Clients holen ihre Adresse per DHCP-Relay vom Server in VLAN 30. Ins Internet geht es über einen gerouteten Port zum Router (NAT). Ping von PC0 zu PC1 im Simulationsmodus verfolgen: Im selben VLAN wird nur geswitcht, ins andere VLAN geroutet (TTL sinkt, MAC-Adressen wechseln).",
+    "exFirmennetz": "Firmennetz mit Layer-3-Core",
+    "exFirmennetzTitle": "Firmennetz über drei Etagen und ein Rechenzentrum, fertig konfiguriert: VLAN 10/20/30/40 aus 172.16.0.0/12 (vier /14-Netze, Gateway = letzte Adresse), VLAN 99 = 10.0.0.0/8. Der Core-Switch (Layer 3) routet zwischen den VLANs; Port 1–3 sind Trunks zu den Etagen, Port 7 geht ins Rechenzentrum, Port 8 ist geroutet (192.168.250.1/30) zum Router mit NAT. Server1 verteilt per DHCP-Relay Adressen für alle VLANs. Im Internet: die DNS-Einträge der Firma mit CNAME ftp.firma.example → ftp1.firma.example."
   }
 }

@@ -160,7 +160,7 @@ export class RouterDevice extends L3Device {
 
   /** Schnittstellen, an denen RIP spricht: mit IP-Adresse und Kabel */
   private ripPorts(): number[] {
-    return this.cfg.ports.map((_, i) => i).filter((i) => this.portConfigured(i) && this.engine.peerOf(this.cfg.id, this.cfg.ports[i].parent ?? i));
+    return this.cfg.ports.map((_, i) => i).filter((i) => this.portConfigured(i) && this.portUp(i));
   }
 
   private ripUpdateAll(): void {
@@ -307,7 +307,7 @@ export class RouterDevice extends L3Device {
   announceRA(): void {
     if (!this.v6) return;
     this.cfg.ports.forEach((p, i) => {
-      if (p.ra && this.global6(i) && this.engine.peerOf(this.cfg.id, p.parent ?? i)) this.sendRA(i);
+      if (p.ra && this.global6(i) && this.portUp(i)) this.sendRA(i);
     });
   }
 

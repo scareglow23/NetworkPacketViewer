@@ -336,6 +336,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-bott
 .tbl.form input.narrow { width: 70px; }
 .vlan-table tr.unlinked td { opacity: .55; }
 .vlan-table select { width: auto; }
+.vlan-table .routed-ip { display: flex; gap: 6px; }
+.vlan-table .routed-ip input { flex: 1; min-width: 0; }
 
 /* Eingabeaufforderung im Stil einer echten Konsole */
 .terminal {

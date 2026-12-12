@@ -119,13 +119,42 @@ export function lookupRecord(records: DnsRecord[], name: string, qtype: 'A' | 'A
   return rec ? (qtype === 'AAAA' ? norm6(rec.ip) : rec.ip) : null;
 }
 
+/** Höchstens so vielen CNAMEs wird gefolgt (Schutz vor Schleifen) */
+const MAX_CNAME = 8;
+
+export interface DnsLookup {
+  answer: string | null;
+  /** Gefolgte CNAMEs (kanonische Namen in Reihenfolge) */
+  chain: string[];
+  /** CNAME zeigt auf einen Namen, den dieser Server nicht kennt → dort weiterfragen */
+  pending?: string;
+}
+
+/** Name auflösen und dabei CNAMEs folgen (ftp.firma.example → CNAME ftp1.firma.example → A 203.0.113.21) */
+export function lookupDns(records: DnsRecord[], name: string, qtype: 'A' | 'AAAA' = 'A'): DnsLookup {
+  const chain: string[] = [];
+  let n = name.trim();
+  for (let i = 0; i <= MAX_CNAME; i++) {
+    const ip = lookupRecord(records, n, qtype);
+    if (ip) return { answer: ip, chain };
+    const key = n.toLowerCase();
+    const alias = records.find((r) => r.cname && r.name.trim().toLowerCase() === key);
+    if (!alias?.cname) break;
+    n = alias.cname.trim().replace(/\.$/, '');
+    if (chain.some((c) => c.toLowerCase() === n.toLowerCase())) break; // Schleife
+    chain.push(n);
+    if (!records.some((r) => r.name.trim().toLowerCase() === n.toLowerCase())) return { answer: null, chain, pending: n };
+  }
+  return { answer: null, chain };
+}
+
 /** DNS-Antwort – über IPv4 oder IPv6, je nachdem, wie die Anfrage kam */
-export function replyDns(dev: L3Device, pkt: IpPacket, udp: UdpDatagram, msg: DnsMessage, answer: string | null): void {
+export function replyDns(dev: L3Device, pkt: IpPacket, udp: UdpDatagram, msg: DnsMessage, answer: string | null, cname: string[] = []): void {
   dev.reply(pkt, {
     kind: 'UDP',
     srcPort: 53,
     dstPort: udp.srcPort,
-    payload: { kind: 'DNS', id: msg.id, name: msg.name, qtype: msg.qtype ?? 'A', response: true, answer },
+    payload: { kind: 'DNS', id: msg.id, name: msg.name, qtype: msg.qtype ?? 'A', response: true, answer, ...(cname.length ? { cname } : {}) },
   });
 }
 

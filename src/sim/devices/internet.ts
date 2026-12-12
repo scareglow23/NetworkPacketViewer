@@ -5,7 +5,7 @@ import type { Frame, IpPacket, Ipv4Packet, Ipv6Packet, TcpSegment, UdpDatagram }
 import type { DnsRecord } from '../../model/topology';
 import { BROADCAST_IP, isValidIp, isValidMask, sameSubnet } from '../../net/addr';
 import { eq6, isLinkLocal, isMulticast6, isValidIp6, norm6 } from '../../net/ipv6';
-import { escapeHtml, lookupRecord, replyDns, serveHttp } from '../services';
+import { escapeHtml, lookupDns, replyDns, serveHttp } from '../services';
 import type { RouteResult } from '../l3';
 import { t } from '../../i18n';
 
@@ -91,7 +91,10 @@ export class InternetDevice extends L3Device {
 
   protected onUdp(pkt: IpPacket, udp: UdpDatagram): void {
     const m = udp.payload;
-    if (udp.dstPort === 53 && m.kind === 'DNS' && !m.response) replyDns(this, pkt, udp, m, lookupRecord(this.records(), m.name, m.qtype ?? 'A'));
+    if (udp.dstPort === 53 && m.kind === 'DNS' && !m.response) {
+      const r = lookupDns(this.records(), m.name, m.qtype ?? 'A');
+      replyDns(this, pkt, udp, m, r.answer, r.chain);
+    }
     else this.drop(t('l3.noUdpService', { port: udp.dstPort }));
   }
 
@@ -128,7 +131,7 @@ export class InternetDevice extends L3Device {
           ...(this.v6 ? [[t('sim.common.dnsServerLabel'), 'AAAA', PUBLIC_DNS6]] : []),
           ...this.records()
             .filter((r) => this.v6 || !isValidIp6(r.ip))
-            .map((r) => [r.name, isValidIp6(r.ip) ? 'AAAA' : 'A', r.ip]),
+            .map((r) => (r.cname ? [r.name, 'CNAME', r.cname] : [r.name, isValidIp6(r.ip) ? 'AAAA' : 'A', r.ip])),
         ],
       },
       ...super.status(),

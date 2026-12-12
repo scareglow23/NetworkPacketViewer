@@ -1,5 +1,6 @@
 // Beispielnetz: PC, Notebook, Handy, Server → Switch → Router (NAT, DHCP) → Internet
-import { connect, createDevice, defaultFirewall, setDefaultRoute, setWlanMode, type DeviceConfig, type DeviceType, type Topology } from './topology';
+import { connect, createDevice, defaultFirewall, setDefaultRoute, setWlanMode, sviName, type DeviceConfig, type DeviceType, type Topology } from './topology';
+import { randomMac } from '../net/addr';
 import { t } from '../i18n';
 
 export const schoolPage = (): string => `<!doctype html>
@@ -565,5 +566,180 @@ export function createDnsDemo(): Topology {
   link(inet, 0, r, 2);
   link(r, 0, sw, 0);
   [pc0, nb, pc1, dns, web].forEach((d, i) => link(d, 0, sw, i + 1));
+  return topo;
+}
+
+/**
+ * Layer-3-Switch: Der Switch routet selbst zwischen den VLANs – ohne Router-on-a-Stick.
+ *
+ *   Internet ─ WAN [Router0 NAT] Gi0/0 ─ 10.0.0.0/30 ─ Gi0/8 (geroutet) [L3Switch0]
+ *     Vlan10 192.168.10.1 (Verwaltung) · Vlan20 192.168.20.1 (Schüler) · Vlan30 192.168.30.1 (Server)
+ *     Gi0/7 Trunk ─ Switch0 (Access-Ports VLAN 10/20) · DHCP-Server in VLAN 30, erreichbar per DHCP-Relay an den SVIs
+ */
+export function createL3SwitchDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const inet = add('internet', 460, 40);
+  const r = add('router', 460, 160, (d) => {
+    Object.assign(d.ports[0], { ip: '10.0.0.1', mask: '255.255.255.252' });
+    Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
+    d.routes = [{ network: '192.168.0.0', mask: '255.255.0.0', nextHop: '10.0.0.2' }];
+    setDefaultRoute(d, '203.0.113.1');
+    d.nat = true;
+  });
+  const mls = add('l3switch', 460, 360, (d) => {
+    // Gi0/1 = VLAN 10, Gi0/2 = VLAN 30 (Server), Gi0/7 = Trunk zum Access-Switch, Gi0/8 = geroutet zum Router
+    d.ports[0].vlan = 10;
+    d.ports[1].vlan = 30;
+    d.ports[6].mode = 'trunk';
+    Object.assign(d.ports[7], { mode: 'routed', ip: '10.0.0.2', mask: '255.255.255.252' });
+    for (const [vlan, relay] of [[10, true], [20, true], [30, false]] as const) {
+      d.ports.push({
+        name: sviName(vlan),
+        mac: randomMac(),
+        ip: `192.168.${vlan}.1`,
+        mask: '255.255.255.0',
+        svi: true,
+        vlan,
+        ...(relay ? { relay: true, helper: '192.168.30.10' } : {}),
+      });
+    }
+    setDefaultRoute(d, '10.0.0.1');
+  });
+  const sw = add('switch', 220, 500, (d) => {
+    d.ports[0].mode = 'trunk';
+    d.ports[1].vlan = 10;
+    d.ports[2].vlan = 20;
+    d.ports[3].vlan = 20;
+  });
+  const dhcp = (type: DeviceType, x: number, y: number) => add(type, x, y, (d) => (d.dhcpClient = true));
+  const pc0 = dhcp('pc', 90, 650);
+  const nb0 = dhcp('laptop', 230, 670);
+  const nb1 = dhcp('laptop', 370, 650);
+  const pc1 = dhcp('pc', 580, 570);
+  const srv = host('server', 780, 440, '192.168.30.10', '192.168.30.1');
+  srv.name = t('examples.l3DhcpServer');
+  if (srv.services) {
+    srv.services.http.enabled = false;
+    srv.services.dhcp = { name: t('examples.l3PoolAdmin'), enabled: true, start: '192.168.10.100', count: 50, mask: '255.255.255.0', gateway: '192.168.10.1', dns: '' };
+    srv.services.dhcpExtra = [{ name: t('examples.l3PoolStudents'), enabled: true, start: '192.168.20.100', count: 50, mask: '255.255.255.0', gateway: '192.168.20.1', dns: '' }];
+  }
+  link(inet, 0, r, 2);
+  link(r, 0, mls, 7);
+  link(mls, 6, sw, 0);
+  link(pc1, 0, mls, 0);
+  link(srv, 0, mls, 1);
+  link(pc0, 0, sw, 1);
+  link(nb0, 0, sw, 2);
+  link(nb1, 0, sw, 3);
+  return topo;
+}
+
+/**
+ * Firmennetz mit Layer-3-Core-Switch, fertig konfiguriert:
+ * - VLAN 10 Verwaltung, 20 Forschung, 30 Labor, 40 Marketing: 172.16.0.0/12 in vier /14-Netze, Gateway jeweils die letzte Adresse
+ * - VLAN 99 IT/Rechenzentrum: 10.0.0.0/8, Gateway 10.255.255.254
+ * - Core-Switch (L3): Port 1–3 Trunks zu den Etagen (getaggt), Port 7 Rechenzentrum (VLAN 99), Port 8 geroutet 192.168.250.1/30
+ * - Default-Route am Core-Switch zum Router 192.168.250.2; Router mit NAT (PAT) und Rückrouten zu den internen Netzen
+ * - Server1 verteilt per DHCP Adressen für alle VLANs, an den SVIs 10–40 ist das DHCP-Relay eingeschaltet
+ * - Öffentliche DNS-Einträge der Firma im Internet, ftp.firma.example ist ein CNAME auf ftp1.firma.example
+ */
+export function createFirmennetzDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const SERVER1 = '10.0.0.10';
+  const vlans: { vlan: number; name: string; net: number; gw: string }[] = [
+    { vlan: 10, name: t('examples.firma.v10'), net: 16, gw: '172.19.255.254' },
+    { vlan: 20, name: t('examples.firma.v20'), net: 20, gw: '172.23.255.254' },
+    { vlan: 30, name: t('examples.firma.v30'), net: 24, gw: '172.27.255.254' },
+    { vlan: 40, name: t('examples.firma.v40'), net: 28, gw: '172.31.255.254' },
+  ];
+  const inet = add('internet', 110, 1060, (d) => {
+    d.name = 'Internet';
+    Object.assign(d.ports[0], { ip: '198.51.100.1', mask: '255.255.255.252' });
+    d.services!.dns.records.push(
+      { name: 'firma.example', ip: '203.0.113.80' },
+      { name: 'firma.example', ip: '2001:db8:1234::80' },
+      { name: 'ftp1.firma.example', ip: '203.0.113.21' },
+      { name: 'ftp1.firma.example', ip: '2001:db8:1234::21' },
+      { name: 'ftp.firma.example', ip: '', cname: 'ftp1.firma.example' },
+      { name: 'ns.firma.example', ip: '203.0.113.53' },
+      { name: 'ns.firma.example', ip: '2001:db8:1234::53' },
+      { name: 'www.firma.example', ip: '', cname: 'firma.example' },
+    );
+  });
+  const router = add('router', 110, 900, (d) => {
+    Object.assign(d.ports[0], { ip: '192.168.250.2', mask: '255.255.255.252' });
+    Object.assign(d.ports[2], { ip: '198.51.100.2', mask: '255.255.255.252' });
+    d.routes = [
+      { network: '172.16.0.0', mask: '255.240.0.0', nextHop: '192.168.250.1' },
+      { network: '10.0.0.0', mask: '255.0.0.0', nextHop: '192.168.250.1' },
+    ];
+    setDefaultRoute(d, '198.51.100.1');
+    d.nat = true;
+  });
+  const core = add('l3switch', 110, 720, (d) => {
+    d.name = 'Core-Switch';
+    // Port 1–3: Trunks zu den Etagen; Port 7: Rechenzentrum (VLAN 99); Port 8: geroutet zum Router
+    [0, 1, 2].forEach((i) => (d.ports[i].mode = 'trunk'));
+    d.ports[6].vlan = 99;
+    Object.assign(d.ports[7], { mode: 'routed', ip: '192.168.250.1', mask: '255.255.255.252' });
+    for (const v of vlans) {
+      d.ports.push({ name: sviName(v.vlan), mac: randomMac(), ip: v.gw, mask: '255.252.0.0', svi: true, vlan: v.vlan, relay: true, helper: SERVER1 });
+    }
+    d.ports.push({ name: sviName(99), mac: randomMac(), ip: '10.255.255.254', mask: '255.0.0.0', svi: true, vlan: 99 });
+    setDefaultRoute(d, '192.168.250.2');
+  });
+  // Etagen: je ein Switch, die Abteilungen sind übers Gebäude verteilt
+  const floors: [string, number, number[]][] = [
+    ['2.OG', 60, [30, 40, 10]],
+    ['1.OG', 270, [40, 10, 20]],
+    ['EG', 480, [10, 20, 30]],
+  ];
+  floors.forEach(([floor, y, depts], fi) => {
+    const sw = add('switch', 330, y, (d) => {
+      d.name = `Switch-${floor}`;
+      d.ports[0].mode = 'trunk';
+      depts.forEach((v, i) => (d.ports[i + 1].vlan = v));
+    });
+    link(core, 2 - fi, sw, 0); // Port 1 = 2.OG, Port 2 = 1.OG, Port 3 = EG
+    depts.forEach((v, i) => {
+      const pc = add('pc', 400 + i * 160, y + 110, (d) => {
+        d.name = `${vlans.find((x) => x.vlan === v)!.name}-${floor}`;
+        d.dhcpClient = true;
+      });
+      link(pc, 0, sw, i + 1);
+    });
+  });
+  // Rechenzentrum (VLAN 99): Server1 mit DHCP für alle VLANs, weitere Server, IT-Arbeitsplätze
+  const rz = add('switch', 440, 790, (d) => (d.name = 'Switch-RZ'));
+  link(core, 6, rz, 0);
+  const server1 = host('server', 720, 700, SERVER1, '10.255.255.254');
+  server1.name = 'Server1';
+  server1.ports[0].mask = '255.0.0.0';
+  server1.dns = '8.8.8.8';
+  if (server1.services) {
+    server1.services.http.enabled = false;
+    const pool = (name: string, start: string, mask: string, gateway: string) => ({ name, enabled: true, start, count: 100, mask, gateway, dns: '8.8.8.8' });
+    server1.services.dhcp = pool(`VLAN 99 ${t('examples.firma.v99')}`, '10.0.1.1', '255.0.0.0', '10.255.255.254');
+    server1.services.dhcpExtra = vlans.map((v) => pool(`VLAN ${v.vlan} ${v.name}`, `172.${v.net}.0.1`, '255.252.0.0', v.gw));
+  }
+  const server2 = host('server', 860, 800, '10.0.0.11', '10.255.255.254');
+  server2.name = 'Server2';
+  server2.ports[0].mask = '255.0.0.0';
+  const storage = host('server', 720, 910, '10.0.0.20', '10.255.255.254');
+  storage.name = 'Storage';
+  storage.ports[0].mask = '255.0.0.0';
+  if (storage.services) storage.services.http.enabled = false;
+  link(server1, 0, rz, 1);
+  link(server2, 0, rz, 2);
+  link(storage, 0, rz, 3);
+  [370, 520].forEach((x, i) => {
+    const pc = add('pc', x, 960, (d) => {
+      d.name = `IT-PC${i + 1}`;
+      d.dhcpClient = true;
+    });
+    link(pc, 0, rz, 4 + i);
+  });
+  link(core, 7, router, 0);
+  link(router, 2, inet, 0);
   return topo;
 }

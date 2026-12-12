@@ -2,9 +2,9 @@
 import { randomMac } from '../net/addr';
 import { t, tDyn } from '../i18n';
 
-export type DeviceType = 'pc' | 'laptop' | 'phone' | 'server' | 'switch' | 'hub' | 'ap' | 'router' | 'internet';
+export type DeviceType = 'pc' | 'laptop' | 'phone' | 'server' | 'switch' | 'l3switch' | 'hub' | 'ap' | 'router' | 'internet';
 
-export const DEVICE_TYPES: DeviceType[] = ['router', 'switch', 'hub', 'ap', 'pc', 'laptop', 'phone', 'server', 'internet'];
+export const DEVICE_TYPES: DeviceType[] = ['router', 'switch', 'l3switch', 'hub', 'ap', 'pc', 'laptop', 'phone', 'server', 'internet'];
 
 /** Anzeigenamen der Gerätetypen in der aktuellen Sprache */
 export const DEVICE_LABELS: Readonly<Record<DeviceType, string>> = new Proxy({} as Record<DeviceType, string>, {
@@ -24,8 +24,11 @@ export interface PortConfig {
   /** Router: IP-Adresse des DHCP-Servers, an den weitergeleitet wird */
   helper?: string;
   // ---- VLANs (802.1Q) ----
-  /** Switch-Port: Access (ein VLAN, ungetaggt) oder Trunk (mehrere VLANs, getaggt) */
-  mode?: 'access' | 'trunk';
+  /**
+   * Switch-Port: Access (ein VLAN, ungetaggt) oder Trunk (mehrere VLANs, getaggt).
+   * Layer-3-Switch zusätzlich: "routed" = geroutete Schnittstelle mit eigener IP (Cisco: no switchport)
+   */
+  mode?: 'access' | 'trunk' | 'routed';
   /** Switch-Access-Port: VLAN-ID (Standard 1) */
   vlan?: number;
   /** Switch-Trunk: erlaubte VLANs, z. B. "all", "10,20", "10-20" (leer = alle) */
@@ -34,6 +37,11 @@ export interface PortConfig {
   native?: number;
   /** Router-Subinterface: Index des physischen Ports (z. B. Gi0/0 für Gi0/0.10); VLAN steht in "vlan" */
   parent?: number;
+  /**
+   * Layer-3-Switch: virtuelle VLAN-Schnittstelle (SVI, Cisco: interface Vlan10) – das Gateway des VLANs in "vlan".
+   * Sie hat kein Kabel; ihre Frames laufen über die Switch-Ports, die dieses VLAN transportieren.
+   */
+  svi?: boolean;
   // ---- IPv6 ----
   /** Globale IPv6-Adresse (statisch oder per SLAAC gebildet) */
   ip6?: string;
@@ -82,7 +90,10 @@ export interface DhcpPoolConfig {
 
 export interface DnsRecord {
   name: string;
+  /** IPv4 (A) oder IPv6 (AAAA); bei einem CNAME leer */
   ip: string;
+  /** CNAME (Alias): der Name zeigt auf diesen anderen Namen, z. B. ftp.firma.example → ftp1.firma.example */
+  cname?: string;
 }
 
 export interface ServicesConfig {
@@ -421,6 +432,12 @@ export function createDevice(type: DeviceType, x: number, y: number, topo: Topol
     case 'switch':
       d.ports = Array.from({ length: 8 }, (_, i) => port(`Fa0/${i + 1}`, '', ''));
       break;
+    case 'l3switch':
+      // Switch-Ports ohne IP; die Gateways der VLANs (SVIs, z. B. Vlan10) kommen im Gerätedialog dazu
+      d.ports = Array.from({ length: 8 }, (_, i) => port(`Gi0/${i + 1}`, '', ''));
+      d.routes = [];
+      d.dhcpPool = defaultPool();
+      break;
     case 'hub':
       d.ports = Array.from({ length: 8 }, (_, i) => port(`Port${i + 1}`, '', ''));
       break;
@@ -458,9 +475,29 @@ export function linkAt(topo: Topology, end: LinkEnd): LinkConfig | undefined {
   );
 }
 
-/** Physische Ports (ohne Router-Subinterfaces) */
+/** Physische Ports (ohne Router-Subinterfaces und ohne VLAN-Schnittstellen eines Layer-3-Switches) */
 export function isPhysical(p: PortConfig): boolean {
-  return p.parent === undefined;
+  return p.parent === undefined && !p.svi;
+}
+
+/** Name einer VLAN-Schnittstelle (SVI) */
+export function sviName(vlan: number): string {
+  return `Vlan${vlan}`;
+}
+
+/** Layer-3-Switch: Schnittstellen mit IP-Adresse (VLAN-Schnittstellen und geroutete Ports) */
+export function isL3Port(p: PortConfig): boolean {
+  return !!p.svi || p.mode === 'routed';
+}
+
+/** Geräte mit Routing-Funktion (Router und Layer-3-Switch) */
+export function isRouting(t: DeviceType): boolean {
+  return t === 'router' || t === 'l3switch';
+}
+
+/** Geräte, die Frames anhand von MAC-Adressen und VLANs weiterleiten */
+export function isSwitching(t: DeviceType): boolean {
+  return t === 'switch' || t === 'l3switch';
 }
 
 export function freePorts(topo: Topology, d: DeviceConfig): number[] {

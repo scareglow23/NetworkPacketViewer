@@ -2,7 +2,8 @@
 import { Engine } from '../sim/engine';
 import { HostDevice, isApipa } from '../sim/devices/host';
 import { SwitchDevice } from '../sim/devices/switch';
-import { defaultRouteOf, isEndDevice, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
+import { L3SwitchDevice } from '../sim/devices/l3switch';
+import { defaultRouteOf, isEndDevice, isRouting, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { findRef, newId, describeCheck, type Check, type ConfigCheck } from '../model/task';
 import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask } from '../net/addr';
 import { eq6, isValidIp6 } from '../net/ipv6';
@@ -75,7 +76,7 @@ function configValue(d: DeviceConfig, c: ConfigCheck): string {
       return d.dns;
     case 'defaultRoute':
       // Feld „Default-Route“ oder – gleichwertig – eine statische Route 0.0.0.0 0.0.0.0 <Next Hop>
-      return d.type === 'router' ? defaultRouteOf(d) || d.gateway : '';
+      return isRouting(d.type) ? defaultRouteOf(d) || d.gateway : '';
     case 'dhcpClient':
       return String(d.dhcpClient);
     case 'nat':
@@ -83,7 +84,7 @@ function configValue(d: DeviceConfig, c: ConfigCheck): string {
     case 'rip':
       return String(!!d.rip?.enabled);
     case 'dhcpServer':
-      return String(d.type === 'router' ? !!d.dhcpPool?.enabled : serverPools(d.services).some((p) => p.enabled));
+      return String(isRouting(d.type) ? !!d.dhcpPool?.enabled : serverPools(d.services).some((p) => p.enabled));
     case 'dnsServer':
       return String(!!d.services?.dns.enabled);
     case 'httpServer':
@@ -127,16 +128,20 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
       const d = findRef(topo, c.device);
       if (!d) return { ok: false, detail: t('checker.missing') };
       if (c.field === 'stp') {
-        if (d.type !== 'switch') return { ok: false, detail: t('checker.notSwitch', { name: d.name }) };
+        if (d.type !== 'switch' && d.type !== 'l3switch') return { ok: false, detail: t('checker.notSwitch', { name: d.name }) };
         const on = d.stp !== false;
         return { ok: String(on) === c.value.trim().toLowerCase(), detail: on ? t('checker.stpOn') : t('checker.stpOff') };
       }
       if (c.field === 'stpRoot') {
         const s = box();
-        const sim = s.engine.device(d.id);
-        if (!(sim instanceof SwitchDevice)) return { ok: false, detail: t('checker.notSwitch', { name: d.name }) };
+        const bridge = (id: string): SwitchDevice | null => {
+          const x = s.engine.device(id);
+          return x instanceof SwitchDevice ? x : x instanceof L3SwitchDevice ? x.fabric : null;
+        };
+        const sim = bridge(d.id);
+        if (!sim) return { ok: false, detail: t('checker.notSwitch', { name: d.name }) };
         const isRoot = sim.isRoot();
-        return { ok: String(isRoot) === c.value, detail: isRoot ? t('checker.isRoot') : t('checker.rootIs', { name: s.topo.devices.find((x) => x.type === 'switch' && (s.engine.device(x.id) as SwitchDevice).isRoot())?.name ?? '–' }) };
+        return { ok: String(isRoot) === c.value, detail: isRoot ? t('checker.isRoot') : t('checker.rootIs', { name: s.topo.devices.find((x) => bridge(x.id)?.isRoot())?.name ?? '–' }) };
       }
       if (c.field === 'ip6') {
         const p = d.ports[c.port];
@@ -145,9 +150,11 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
         return { ok, detail: t('checker.current', { value: p?.ip6 ? `${p.ip6}/${p.prefix6 ?? 64}` : t('checker.empty') }) };
       }
       if (c.field === 'dnsRecord') {
-        const [name, ip] = c.value.trim().split(/\s+/);
+        const [name, a, b] = c.value.trim().split(/\s+/);
         const recs = d.services?.dns.records ?? [];
-        const ok = recs.some((r) => norm(r.name) === norm(name) && (!ip || r.ip.trim() === ip));
+        // „Name IP“ oder „Name CNAME Ziel“
+        const isCname = a?.toUpperCase() === 'CNAME';
+        const ok = recs.some((r) => norm(r.name) === norm(name) && (isCname ? norm(r.cname ?? '') === norm(b ?? '') : !a || r.ip.trim() === a));
         return { ok, detail: ok ? t('checker.recOk') : t('checker.recBad') };
       }
       const actual = configValue(d, c);
@@ -259,7 +266,7 @@ export function suggestChecks(topo: Topology): Check[] {
   const hosts = topo.devices.filter((d) => isEndDevice(d.type));
   const clients = hosts.filter((d) => d.type !== 'server');
   const servers = topo.devices.filter((d) => d.type === 'server');
-  const routers = topo.devices.filter((d) => d.type === 'router');
+  const routers = topo.devices.filter((d) => isRouting(d.type));
   const internet = topo.devices.find((d) => d.type === 'internet');
   const firstClient = clients[0] ?? hosts[0];
 
@@ -291,7 +298,7 @@ export function suggestChecks(topo: Topology): Check[] {
     if (!svc) continue;
     if (svc.dns.enabled) {
       for (const r of svc.dns.records) {
-        add({ type: 'config', device: s.id, field: 'dnsRecord', port: 0, value: `${r.name} ${r.ip}` });
+        add({ type: 'config', device: s.id, field: 'dnsRecord', port: 0, value: r.cname ? `${r.name} CNAME ${r.cname}` : `${r.name} ${r.ip}` });
         if (firstClient) add({ type: 'dns', from: firstClient.id, name: r.name, expectIp: r.ip, points: 2 });
         if (svc.http.enabled && r.ip === s.ports[0].ip && firstClient) {
           const h1 = /<h1[^>]*>([^<]{2,60})<\/h1>/i.exec(svc.http.page)?.[1]?.trim() ?? '';

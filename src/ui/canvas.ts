@@ -2,7 +2,7 @@
 import type { App, WaitingPacket } from './app';
 import { deviceIcon } from './icons';
 import { esc, h, storageGet, storageSet } from './dom';
-import { WLAN_RANGE, freePorts, type DeviceConfig, type Topology } from '../model/topology';
+import { WLAN_RANGE, freePorts, isPhysical, isSwitching, type DeviceConfig, type Topology } from '../model/topology';
 import { computeWlan } from '../model/wireless';
 import { QUICK_PREFIX } from '../model/quick-ip';
 import { frameColor, frameEsp, summarize, type Frame } from '../net/packets';
@@ -10,6 +10,8 @@ import { isValidMask, prefixLength } from '../net/addr';
 import type { Delivery } from '../sim/engine';
 import { ROLE_LABELS, STATE_LABELS, SwitchDevice } from '../sim/devices/switch';
 import { RouterDevice } from '../sim/devices/router';
+import { L3SwitchDevice } from '../sim/devices/l3switch';
+import type { SimDevice } from '../sim/device';
 import { HostDevice } from '../sim/devices/host';
 import { t, tDyn } from '../i18n';
 
@@ -260,9 +262,10 @@ export class Canvas {
         const p = d.ports[port];
         // Switch-Ports: VLAN bzw. Trunk mit anzeigen (VLAN 1 nur, wenn es weitere VLANs gibt)
         let suffix = '';
-        if (d.type === 'switch' && p) {
-          const usesVlans = d.ports.some((x) => x.mode === 'trunk' || (x.vlan ?? 1) !== 1);
-          if (p.mode === 'trunk') suffix = ` · ${t('devices.trunk')}`;
+        if (isSwitching(d.type) && p) {
+          const usesVlans = d.type === 'l3switch' || d.ports.some((x) => x.mode === 'trunk' || (x.vlan ?? 1) !== 1);
+          if (p.mode === 'routed') suffix = '';
+          else if (p.mode === 'trunk') suffix = ` · ${t('devices.trunk')}`;
           else if (usesVlans) suffix = ` · V${p.vlan ?? 1}`;
         }
         return `<text class="port" x="${(a.x + dx * tt).toFixed(1)}" y="${(a.y + dy * tt).toFixed(1)}">${esc((p?.name ?? '') + suffix)}</text>`;
@@ -375,16 +378,16 @@ export class Canvas {
 
   /** LED-Farbe am Kabelende: Switch-Ports zeigen den STP-Zustand (wie in Packet Tracer). */
   private ledClass(deviceId: string, port: number): string {
-    const sim = this.app.engine.device(deviceId);
-    if (!(sim instanceof SwitchDevice)) return 'fwd';
+    const sim = switchPart(this.app.engine.device(deviceId));
+    if (!sim) return 'fwd';
     const st = sim.portState(port);
     return st === 'forwarding' ? 'fwd' : st === 'learning' ? 'learn' : 'block';
   }
 
   private ledTitle(deviceId: string, port: number): string {
-    const sim = this.app.engine.device(deviceId);
-    const name = sim?.cfg.ports[port]?.name ?? '';
-    if (!(sim instanceof SwitchDevice)) return t('canvas.portActive', { port: name });
+    const name = this.app.engine.device(deviceId)?.cfg.ports[port]?.name ?? '';
+    const sim = switchPart(this.app.engine.device(deviceId));
+    if (!sim || !sim.isL2(port)) return t('canvas.portActive', { port: name });
     return `${name}: ${ROLE_LABELS[sim.portRole(port)]} – ${STATE_LABELS[sim.portState(port)]}`;
   }
 
@@ -802,7 +805,7 @@ export class Canvas {
     };
     const tool = this.app.tool;
     const firstDev = tool.kind === 'cable' && tool.first ? this.device(tool.first.device) : undefined;
-    if (manual && dev.ports.filter((p) => p.parent === undefined).length > 1) {
+    if (manual && dev.ports.filter(isPhysical).length > 1) {
       this.showPortMenu(dev, free, clientX, clientY, choose);
       return;
     }
@@ -826,7 +829,7 @@ export class Canvas {
       { class: 'port-menu' },
       h('div', { class: 'menu-title' }, t('canvas.choosePort', { name: dev.name })),
       ...dev.ports.map((p, i) => {
-        if (p.parent !== undefined) return null; // Subinterfaces sind keine Steckplätze
+        if (!isPhysical(p)) return null; // Subinterfaces und VLAN-Schnittstellen sind keine Steckplätze
         const used = !free.includes(i);
         return h(
           'button',
@@ -841,7 +844,7 @@ export class Canvas {
         );
       }),
     );
-    const height = 34 + dev.ports.filter((p) => p.parent === undefined).length * 31;
+    const height = 34 + dev.ports.filter(isPhysical).length * 31;
     menu.style.left = `${Math.max(4, Math.min(clientX - r.left + 10, r.width - 170))}px`;
     menu.style.top = `${Math.max(4, Math.min(clientY - r.top + 10, r.height - height - 4))}px`;
     this.wrap.append(menu);
@@ -986,7 +989,8 @@ function ipLines(dev: DeviceConfig, v6: boolean): string[] {
       return [];
     case 'ap':
       return dev.wlan?.ssid ? [`SSID ${dev.wlan.ssid}${dev.wlan.key ? ' 🔒' : ''}`] : [];
-    case 'router': {
+    case 'router':
+    case 'l3switch': {
       const lines = dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}`);
       if (v6) lines.push(...dev.ports.filter((p) => p.ip6).map((p) => `${p.name}: ${p.ip6}/${p.prefix6 ?? 64}`));
       return lines;
@@ -1010,6 +1014,7 @@ function macPorts(dev: DeviceConfig): DeviceConfig['ports'] {
     case 'ap':
       return [];
     case 'router':
+    case 'l3switch':
     case 'internet':
       return dev.ports.filter((p) => p.ip);
     default:
@@ -1020,10 +1025,17 @@ function macPorts(dev: DeviceConfig): DeviceConfig['ports'] {
 /** Zeilen unter den IP-Adressen: Router mit Schnittstellennamen, Endgeräte nur die MAC */
 function macLines(dev: DeviceConfig): string[] {
   const ports = macPorts(dev);
-  if (dev.type === 'router' || dev.type === 'internet') return ports.map((p) => `${p.name}: ${p.mac}`);
+  if (dev.type === 'router' || dev.type === 'l3switch' || dev.type === 'internet') return ports.map((p) => `${p.name}: ${p.mac}`);
   return ports.map((p) => p.mac);
 }
 
 function maskBits(mask: string): string {
   return isValidMask(mask) ? String(prefixLength(mask)) : '?';
+}
+
+/** Switch-Teil eines Geräts (Switch oder Layer-3-Switch) – für STP-LEDs an den Kabeln */
+function switchPart(sim: SimDevice | undefined): SwitchDevice | null {
+  if (sim instanceof SwitchDevice) return sim;
+  if (sim instanceof L3SwitchDevice) return sim.fabric;
+  return null;
 }

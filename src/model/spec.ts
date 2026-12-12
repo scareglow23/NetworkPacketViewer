@@ -21,8 +21,9 @@ import {
   type Topology,
   defaultRouteOf,
   setDefaultRoute,
+  sviName,
 } from './topology';
-import { isValidIp, isValidMask } from '../net/addr';
+import { isValidIp, isValidMask, randomMac } from '../net/addr';
 import { isValidIp6 } from '../net/ipv6';
 import { computeWlan } from './wireless';
 
@@ -136,8 +137,16 @@ export interface DeviceSpec {
   // Switch
   stp?: boolean;
   stpPriority?: number;
-  /** Switch-Ports: {"Fa0/1": {"vlan": 10}, "Fa0/8": {"mode": "trunk", "allowed": "10,20", "native": 1}} */
-  ports?: Record<string, { mode?: 'access' | 'trunk'; vlan?: number; allowed?: string; native?: number }>;
+  /**
+   * Switch-Ports: {"Fa0/1": {"vlan": 10}, "Fa0/8": {"mode": "trunk", "allowed": "10,20", "native": 1}}.
+   * Layer-3-Switch zusätzlich {"mode": "routed"} (geroutete Schnittstelle; IP dann unter "interfaces")
+   */
+  ports?: Record<string, { mode?: 'access' | 'trunk' | 'routed'; vlan?: number; allowed?: string; native?: number }>;
+}
+
+/** DNS-Eintrag: {"name","ip"} (A/AAAA) oder {"name","cname"} (Alias) */
+function recordFromSpec(r: DnsRecord): DnsRecord {
+  return r.cname ? { name: r.name, ip: '', cname: r.cname } : { name: r.name, ip: r.ip ?? '' };
 }
 
 /** Verbindung: ["PC1", "Switch1"] oder ["PC1:Fa0", "Router1:Gi0/1"] */
@@ -155,7 +164,7 @@ export interface BuildResult {
   warnings: string[];
 }
 
-const LAYER_Y: Record<DeviceType, number> = { internet: 80, router: 230, switch: 380, hub: 380, ap: 460, pc: 540, laptop: 540, phone: 540, server: 540 };
+const LAYER_Y: Record<DeviceType, number> = { internet: 80, router: 230, l3switch: 300, switch: 380, hub: 380, ap: 460, pc: 540, laptop: 540, phone: 540, server: 540 };
 
 function findPort(d: DeviceConfig, name: string): number {
   const n = name.trim().toLowerCase().replace(/\s+/g, '');
@@ -231,8 +240,35 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
         d.dns6 = s.dns6;
       }
     }
-    if (s.type === 'router') {
+    if (s.type === 'l3switch' && (s.nat || s.vpn || s.remoteAccess || s.portForwards || s.firewall)) {
+      w('NAT, VPN, Portweiterleitung und Firewall gibt es nur am Router – beim Layer-3-Switch ignoriert.');
+    }
+    if (s.type === 'router' || s.type === 'l3switch') {
       for (const [portName, cfg] of Object.entries(s.interfaces ?? {})) {
+        // Layer-3-Switch: VLAN-Schnittstelle (SVI), z. B. "Vlan10" = Gateway für VLAN 10
+        const svi = /^vlan\s*(\d+)$/i.exec(portName.trim());
+        if (svi && s.type === 'l3switch') {
+          const vlan = Number(svi[1]);
+          if (!isValidVlan(vlan)) {
+            w(`${portName}: VLAN ${vlan} ist ungültig (1–4094).`);
+            continue;
+          }
+          const v6 = cfg.ip6 ? splitPrefix6(cfg.ip6, cfg.prefix6) : null;
+          d.ports.push({
+            name: sviName(vlan),
+            mac: randomMac(),
+            ip: cfg.ip ?? '',
+            mask: cfg.mask ?? '255.255.255.0',
+            svi: true,
+            vlan,
+            ...(cfg.relay ? { relay: true, helper: cfg.relay } : {}),
+            ...(v6 ? { ip6: v6.ip, prefix6: v6.len } : {}),
+            ...(cfg.ra ? raFromSpec(cfg.ra) : {}),
+          });
+          ipCheck(`${s.name} ${portName}`, cfg.ip);
+          maskCheck(`${s.name} ${portName} Maske`, cfg.mask);
+          continue;
+        }
         // Subinterface (Router-on-a-Stick), z. B. "Gi0/0.10" → VLAN 10 auf Gi0/0
         const sub = /^(.+)\.(\d+)$/.exec(portName.trim());
         if (sub) {
@@ -263,6 +299,11 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
           continue;
         }
         const p = d.ports[i];
+        if (s.type === 'l3switch') {
+          // Physischer Port mit IP am Layer-3-Switch = geroutete Schnittstelle (no switchport)
+          p.mode = 'routed';
+          if (!p.mask) p.mask = '255.255.255.0';
+        }
         if (cfg.ip !== undefined) p.ip = cfg.ip;
         if (cfg.mask !== undefined) p.mask = cfg.mask;
         if (cfg.relay) {
@@ -347,13 +388,13 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
         d.services.dhcpExtra = pools.slice(1);
       } else if (sv.dhcp) d.services.dhcp = { ...defaultPool(), enabled: true, ...sv.dhcp };
       if (sv.dns === false) d.services.dns.enabled = false;
-      else if (sv.dns) d.services.dns = { enabled: true, records: sv.dns.map((r) => ({ name: r.name, ip: r.ip })) };
+      else if (sv.dns) d.services.dns = { enabled: true, records: sv.dns.map(recordFromSpec) };
       if (sv.http === false) d.services.http.enabled = false;
       else if (typeof sv.http === 'string') d.services.http = { enabled: true, page: sv.http };
       if (sv.dhcp6) d.services.dhcp6 = pool6FromSpec(sv.dhcp6);
     }
     if (s.type === 'internet' && s.records && d.services) {
-      d.services.dns.records = s.records.map((r) => ({ name: r.name, ip: r.ip }));
+      d.services.dns.records = s.records.map(recordFromSpec);
     }
     if (s.wlan) {
       const wl = { ssid: String(s.wlan.ssid ?? ''), key: String(s.wlan.key ?? '') };
@@ -363,7 +404,7 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
         d.wlan = wl;
       } else w('"wlan" gibt es nur bei ap, pc, laptop und phone.');
     }
-    if (s.type === 'switch') {
+    if (s.type === 'switch' || s.type === 'l3switch') {
       for (const [portName, pc] of Object.entries(s.ports ?? {})) {
         const i = findPort(d, portName);
         if (i < 0) {
@@ -371,7 +412,9 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
           continue;
         }
         const p = d.ports[i];
-        if (pc.mode) p.mode = pc.mode;
+        if (pc.mode === 'routed' && s.type !== 'l3switch') w(`${p.name}: "routed" gibt es nur am Layer-3-Switch.`);
+        else if (pc.mode) p.mode = pc.mode;
+        if (p.mode === 'routed' && !p.mask) p.mask = '255.255.255.0';
         if (pc.vlan !== undefined) p.vlan = Number(pc.vlan);
         if (pc.allowed !== undefined) p.allowed = String(pc.allowed);
         if (pc.native !== undefined) p.native = Number(pc.native);
@@ -459,10 +502,11 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
       s.mask = d.ports[0].mask;
       s.records = d.services?.dns.records ?? [];
     }
-    if (d.type === 'router') {
+    if (d.type === 'router' || d.type === 'l3switch') {
       s.interfaces = {};
       for (const p of d.ports) {
-        if (!p.ip && !p.relay && !p.ip6 && p.parent === undefined) continue;
+        if (d.type === 'l3switch' && !p.svi && p.mode !== 'routed') continue;
+        if (!p.ip && !p.relay && !p.ip6 && p.parent === undefined && !p.svi) continue;
         s.interfaces[p.name] = {
           ...(p.ip ? { ip: p.ip, mask: p.mask } : {}),
           ...(p.relay && p.helper ? { relay: p.helper } : {}),
@@ -498,10 +542,12 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
         };
       }
     }
-    if (d.type === 'switch') {
+    if (d.type === 'switch' || d.type === 'l3switch') {
       const ports: NonNullable<DeviceSpec['ports']> = {};
       for (const p of d.ports) {
-        if (p.mode === 'trunk') ports[p.name] = { mode: 'trunk', ...(p.allowed ? { allowed: p.allowed } : {}), ...(p.native && p.native !== 1 ? { native: p.native } : {}) };
+        if (p.svi) continue;
+        if (p.mode === 'routed') ports[p.name] = { mode: 'routed' };
+        else if (p.mode === 'trunk') ports[p.name] = { mode: 'trunk', ...(p.allowed ? { allowed: p.allowed } : {}), ...(p.native && p.native !== 1 ? { native: p.native } : {}) };
         else if (p.vlan && p.vlan !== 1) ports[p.name] = { vlan: p.vlan };
       }
       if (Object.keys(ports).length) s.ports = ports;

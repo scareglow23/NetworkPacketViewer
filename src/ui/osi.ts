@@ -8,8 +8,9 @@ import { eq6, isMulticast6 } from '../net/ipv6';
 import { L3Device } from '../sim/l3';
 import { SwitchDevice } from '../sim/devices/switch';
 import { RouterDevice } from '../sim/devices/router';
+import { L3SwitchDevice } from '../sim/devices/l3switch';
 import { HostDevice } from '../sim/devices/host';
-import type { Topology } from '../model/topology';
+import { isRouting, type Topology } from '../model/topology';
 import { t, tDyn } from '../i18n';
 
 /** OSI-Modell: Schicht → Name (in der aktuellen Sprache) */
@@ -253,17 +254,22 @@ export interface InStep {
   verdict?: Verdict;
 }
 
-/** Was macht der Empfänger mit dem Frame? Schicht für Schicht von unten nach oben. */
-export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint): InStep[] {
+/**
+ * Was macht der Empfänger mit dem Frame? Schicht für Schicht von unten nach oben.
+ * sviCopy: nur die Sicht des Router-Teils eines Layer-3-Switches auf die Broadcast-Kopie an diese VLAN-Schnittstelle.
+ */
+export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint, sviCopy?: number): InStep[] {
   const cfg = topo.devices.find((d) => d.id === to.device);
   const dev = engine.device(to.device);
   if (!cfg) return [{ layer: 1, text: t('osi.in.gone') }];
-  const port = cfg.ports[to.port];
-  const steps: InStep[] = [{ layer: 1, text: t('osi.in.signal', { port: port?.name ?? '?' }), verdict: 'up' }];
+  let port = cfg.ports[sviCopy ?? to.port];
+  const steps: InStep[] = sviCopy !== undefined ? [] : [{ layer: 1, text: t('osi.in.signal', { port: port?.name ?? '?' }), verdict: 'up' }];
   const s = (layer: number, text: string, verdict?: Verdict) => steps.push({ layer, text, verdict });
+  // Layer-3-Switch: Switch-Ports arbeiten wie beim Switch, geroutete Ports wie beim Router
+  const sw = sviCopy !== undefined ? null : dev instanceof SwitchDevice ? dev : dev instanceof L3SwitchDevice && dev.fabric.isL2(to.port) ? dev.fabric : null;
 
   if (f.payload.kind === 'BPDU') {
-    if (cfg.type !== 'switch') {
+    if (!sw) {
       s(2, t('osi.in.bpduNotSwitch'), 'drop');
       return steps;
     }
@@ -285,9 +291,9 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
     s(2, t('osi.in.apBridge'), 'forward');
     return steps;
   }
-  if (cfg.type === 'switch') {
-    const sw = dev instanceof SwitchDevice ? dev : null;
-    if (sw && port) {
+  if (sw) {
+    let svi = -1;
+    if (port) {
       const v = sw.isTrunk(to.port) ? (f.vlan ?? sw.nativeVlan(to.port)) : sw.accessVlan(to.port);
       s(
         2,
@@ -295,12 +301,29 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
           ? t('osi.in.vlanTrunk', { port: port.name, vlan: v, how: f.vlan === undefined ? t('osi.in.untaggedNative') : t('osi.in.tagged') })
           : t('osi.in.vlanAccess', { port: port.name, vlan: v }),
       );
+      if (dev instanceof L3SwitchDevice) svi = dev.sviIndex(v);
     }
     s(2, t('osi.in.learn', { mac: f.src, port: port?.name ?? '?' }));
-    if (f.dst === BROADCAST_MAC) s(2, t('osi.in.flood'), 'forward');
-    else s(2, t('osi.in.lookup', { mac: f.dst }), 'forward');
-    s(2, t('osi.in.switchSealed'), 'forward');
-    return steps;
+    const sviCfg = svi >= 0 ? cfg.ports[svi] : undefined;
+    if (sviCfg && f.dst === sviCfg.mac) {
+      // An die eigene VLAN-Schnittstelle: ab hier arbeitet der Router-Teil (wie eine Router-Schnittstelle)
+      s(2, t('osi.in.toSvi', { svi: sviCfg.name, mac: sviCfg.mac }), 'up');
+      port = sviCfg;
+    } else {
+      const group = (parseInt(f.dst.slice(0, 2), 16) & 1) === 1;
+      if (f.dst === BROADCAST_MAC) s(2, t('osi.in.flood'), 'forward');
+      else s(2, t('osi.in.lookup', { mac: f.dst }), 'forward');
+      // Broadcast/Multicast: Der Router-Teil bekommt eine Kopie. Ist er gemeint (z. B. ARP nach dem Gateway,
+      // DHCP für das Relay), packt er sie weiter aus – sonst bleibt es beim Weiterleiten auf Schicht 2.
+      const copy = sviCfg && group ? inbound(topo, engine, f, to, svi) : [];
+      const used = copy.length > 0 && copy[copy.length - 1].verdict !== 'drop';
+      if (!used) s(2, t('osi.in.switchSealed'), 'forward');
+      else {
+        s(2, t('osi.in.sviCopy', { svi: sviCfg!.name }), 'up');
+        steps.push(...copy);
+      }
+      return steps;
+    }
   }
   if (!port) return steps;
   const multicastMac = f.dst.toUpperCase().startsWith('33:33:');
@@ -339,7 +362,7 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
     const m = p.payload;
     const mine = dev instanceof L3Device && dev.isLocalIp6(p.dst);
     if (!mine) {
-      if (cfg.type === 'router' && !isMulticast6(p.dst)) {
+      if (isRouting(cfg.type) && !isMulticast6(p.dst)) {
         s(3, t('osi.in.v6Forward', { dst: p.dst }), 'forward');
       } else {
         s(3, t('osi.in.v6NotMine', { dst: p.dst }), 'drop');
@@ -360,7 +383,7 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
         s(3, t('osi.in.na', { target: m.target, mac: m.mac }), 'deliver');
         break;
       case 'rs':
-        if (cfg.type === 'router') s(3, t('osi.in.rsRouter'), 'deliver');
+        if (isRouting(cfg.type)) s(3, t('osi.in.rsRouter'), 'deliver');
         else s(3, t('osi.in.rsOther'), 'drop');
         break;
       case 'ra':
@@ -408,7 +431,7 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint):
   }
   const local = p.dst === BROADCAST_IP || (dev instanceof L3Device && dev.isLocalIp(p.dst));
   if (!local) {
-    if (cfg.type === 'router') {
+    if (isRouting(cfg.type)) {
       s(3, t('osi.in.v4Forward', { dst: p.dst }), 'forward');
       const client = dev instanceof RouterDevice ? dev.ra.sessionFor(p.dst) : null;
       if (client) s(3, t('osi.in.vpnOutRa', { user: client.user, ip: client.peerIp }), 'forward');

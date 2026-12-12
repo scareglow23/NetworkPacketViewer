@@ -5,6 +5,7 @@ import { L3Device } from '../sim/l3';
 import { HostDevice } from '../sim/devices/host';
 import { SwitchDevice } from '../sim/devices/switch';
 import { RouterDevice } from '../sim/devices/router';
+import { L3SwitchDevice } from '../sim/devices/l3switch';
 import {
   cloneDevices,
   connect,
@@ -18,7 +19,7 @@ import {
   type LinkEnd,
   type Topology,
 } from '../model/topology';
-import { createDhcpDemo, createDmzDemo, createDmzNatDemo, createVpnDemo, createVpnRaDemo, createDnsDemo, createExample, createHubVsSwitch, createStarter, createRipDemo, createStaticRouting, createStormDemo, createSubnetDemo, createWlanDemo } from '../model/example';
+import { createDhcpDemo, createDmzDemo, createDmzNatDemo, createVpnDemo, createVpnRaDemo, createDnsDemo, createExample, createHubVsSwitch, createStarter, createRipDemo, createStaticRouting, createStormDemo, createSubnetDemo, createWlanDemo, createL3SwitchDemo, createFirmennetzDemo } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
 import { FILTER_PROTOS, frameEsp, shownBy, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
@@ -906,6 +907,7 @@ export class App {
     const dev = this.engine.device(id);
     if (dev instanceof L3Device) dev.configUpdated();
     else if (dev instanceof SwitchDevice) this.engine.restartStp();
+    if (dev instanceof L3SwitchDevice && dev.l2Changed()) this.engine.restartStp();
     if (dev instanceof RouterDevice) this.engine.restartRip();
     this.engine.updateWlan();
     this.save();
@@ -1011,8 +1013,13 @@ export class App {
     this.renderAll();
   }
 
+  /** „Alles zurücksetzen“ wirkt wie ein Neustart aller Geräte: DHCP-Clients holen sich ihre Adresse neu */
   resetSim(): void {
     this.engine.reset();
+    for (const d of this.topo.devices) {
+      const dev = this.engine.device(d.id);
+      if (dev instanceof HostDevice) dev.forgetLease();
+    }
     this.canvas.clearDrops();
     this.canvas.clearArrivals();
     this.anim = null;
@@ -1029,7 +1036,9 @@ export class App {
         b.error = t('app.aborted');
       }
     }
+    this.save();
     this.renderAll();
+    this.startDhcpClients();
     this.toast(t('app.resetDone'));
   }
 
@@ -1348,7 +1357,7 @@ export class App {
   }
 
   /** Beispielnetz laden: "klein" = Switch + 3 Endgeräte, "schule" = Schulnetz mit Router, Server und Internet, "routing" = statisches Routing über 3 Router */
-  loadExample(kind: 'klein' | 'schule' | 'routing' | 'rip' | 'hub' | 'sturm' | 'wlan' | 'dmz' | 'dmzNat' | 'vpn' | 'vpnRa' | 'dns' | 'dhcp' | 'subnetze' = 'schule'): void {
+  loadExample(kind: 'klein' | 'schule' | 'routing' | 'rip' | 'hub' | 'sturm' | 'wlan' | 'dmz' | 'dmzNat' | 'vpn' | 'vpnRa' | 'dns' | 'dhcp' | 'subnetze' | 'l3switch' | 'firmennetz' = 'schule'): void {
     if (this.task && this.taskMode === 'student') {
       if (!confirm(t('app.confirmExampleCloseTask'))) return;
       this.task = null;
@@ -1358,7 +1367,7 @@ export class App {
     } else if (this.topo.devices.length && !confirm(t('app.confirmReplaceExample'))) {
       return;
     }
-    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, rip: createRipDemo, hub: createHubVsSwitch, sturm: createStormDemo, wlan: createWlanDemo, dmz: createDmzDemo, dmzNat: createDmzNatDemo, vpn: createVpnDemo, vpnRa: createVpnRaDemo, dns: createDnsDemo, dhcp: createDhcpDemo, subnetze: createSubnetDemo }[kind];
+    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, rip: createRipDemo, hub: createHubVsSwitch, sturm: createStormDemo, wlan: createWlanDemo, dmz: createDmzDemo, dmzNat: createDmzNatDemo, vpn: createVpnDemo, vpnRa: createVpnRaDemo, dns: createDnsDemo, dhcp: createDhcpDemo, subnetze: createSubnetDemo, l3switch: createL3SwitchDemo, firmennetz: createFirmennetzDemo }[kind];
     this.replaceTopology(build());
     // Beispiel mittig zeigen (nie größer als 100 %)
     requestAnimationFrame(() => this.canvas.fit(1));

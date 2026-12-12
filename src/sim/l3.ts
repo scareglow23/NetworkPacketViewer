@@ -162,7 +162,7 @@ export abstract class L3Device extends SimDevice {
   /** Gratuitous ARP: "Ich bin <IP> mit <MAC>" an alle im Netz. */
   announce(): void {
     this.cfg.ports.forEach((p, i) => {
-      if (!this.portConfigured(i) || !this.engine.peerOf(this.cfg.id, p.parent ?? i)) return;
+      if (!this.portConfigured(i) || !this.portUp(i)) return;
       this.send(i, {
         src: p.mac,
         dst: BROADCAST_MAC,
@@ -183,6 +183,12 @@ export abstract class L3Device extends SimDevice {
     const p = this.ephemeral;
     this.ephemeral = p >= 65000 ? 49152 : p + 1;
     return p;
+  }
+
+  /** Ist die Schnittstelle „up“ (steckt ein Kabel – bei Subinterfaces am physischen Port)? */
+  portUp(i: number): boolean {
+    const p = this.cfg.ports[i];
+    return !!p && !!this.engine.peerOf(this.cfg.id, p.parent ?? i);
   }
 
   protected portConfigured(i: number): boolean {
@@ -371,7 +377,7 @@ export abstract class L3Device extends SimDevice {
   }
 
   private firstLinkedPort(): number {
-    const i = this.cfg.ports.findIndex((p, k) => this.engine.peerOf(this.cfg.id, p.parent ?? k));
+    const i = this.cfg.ports.findIndex((_, k) => this.portUp(k));
     return i < 0 ? 0 : i;
   }
 

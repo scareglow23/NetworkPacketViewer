@@ -2,7 +2,7 @@
 import { HostDevice } from './host';
 import type { StatusTable } from '../device';
 import type { IpPacket, TcpSegment, UdpDatagram } from '../../net/packets';
-import { DhcpServer, Dhcp6Server, lookupRecord, replyDns, serveDhcp, serveDhcp6, serveHttp } from '../services';
+import { DhcpServer, Dhcp6Server, lookupDns, replyDns, serveDhcp, serveDhcp6, serveHttp } from '../services';
 import { serverPools } from '../../model/topology';
 import { eq6 } from '../../net/ipv6';
 import { t } from '../../i18n';
@@ -41,14 +41,14 @@ export class ServerDevice extends HostDevice {
         return;
       }
       const qtype = m.qtype ?? 'A';
-      const local = lookupRecord(s.dns.records, m.name, qtype);
+      const local = lookupDns(s.dns.records, m.name, qtype);
       const upstream = this.dnsServer();
       const isSelf = !upstream || this.isLocalIp(upstream) || (this.v6 && this.isLocalIp6(upstream)) || eq6(upstream, this.global6(0) ?? undefined);
-      if (local || isSelf) {
-        replyDns(this, pkt, udp, m, local);
+      if (local.answer || isSelf || (local.chain.length && !local.pending)) {
+        replyDns(this, pkt, udp, m, local.answer, local.chain);
       } else {
-        // Unbekannter Name: an den eigenen DNS-Server weiterleiten (z. B. 8.8.8.8 im Internet)
-        this.resolve(m.name, (ip) => replyDns(this, pkt, udp, m, ip), qtype);
+        // Unbekannter Name (oder CNAME auf einen fremden Namen): beim eigenen DNS-Server nachfragen (z. B. 8.8.8.8 im Internet)
+        this.resolve(local.pending ?? m.name, (ip, chain = []) => replyDns(this, pkt, udp, m, ip, [...local.chain, ...chain]), qtype);
       }
       return;
     }
@@ -87,7 +87,7 @@ export class ServerDevice extends HostDevice {
       tables.push({
         title: t('sim.server.dnsRecords'),
         head: [t('sim.common.name'), t('sim.common.type'), t('sim.common.address')],
-        rows: s.dns.records.map((r) => [r.name, r.ip.includes(':') ? 'AAAA' : 'A', r.ip]),
+        rows: s.dns.records.map((r) => (r.cname ? [r.name, 'CNAME', r.cname] : [r.name, r.ip.includes(':') ? 'AAAA' : 'A', r.ip])),
       });
     }
     return tables;

@@ -83,8 +83,30 @@ export class SwitchDevice extends SimDevice {
     return this.engine.topo.devices.find((d) => d.id === peer.device)?.type ?? null;
   }
 
-  private isSwitchLink(i: number): boolean {
-    return this.peerType(i) === 'switch' || this.peerType(i) === 'hub';
+  /** Hängt an Port i ein Switch (oder Hub)? Nur dort laufen BPDUs. */
+  protected isSwitchLink(i: number): boolean {
+    const peer = this.peerType(i);
+    return peer === 'switch' || peer === 'l3switch' || peer === 'hub';
+  }
+
+  /** Ist Port i ein Switch-Port (Layer 2)? Der Layer-3-Switch hat auch geroutete Ports und VLAN-Schnittstellen. */
+  isL2(_i: number): boolean {
+    return true;
+  }
+
+  /**
+   * Gehört der Frame (im VLAN v) dem Gerät selbst? Der Layer-3-Switch übernimmt hier Frames an seine
+   * VLAN-Schnittstellen. true = nicht weiterleiten.
+   */
+  protected local(_frame: Frame, _vlan: number): boolean {
+    return false;
+  }
+
+  /** STP-Zustand für alle Ports bereithalten (neu angelegte Ports eines Layer-3-Switches: ohne Neustart) */
+  protected ensureStp(): void {
+    if (!this.stp.length) this.stpRestart();
+    while (this.stp.length < this.cfg.ports.length) this.stp.push({ role: 'disabled', state: 'blocking', received: null, timer: null });
+    if (this.stp.length > this.cfg.ports.length) this.stp.length = this.cfg.ports.length;
   }
 
   // ---------- STP ----------
@@ -184,7 +206,7 @@ export class SwitchDevice extends SimDevice {
   // ---------- Weiterleitung ----------
 
   receive(frame: Frame, port: number): void {
-    if (this.stp.length !== this.cfg.ports.length) this.stpRestart();
+    this.ensureStp();
     if (frame.payload.kind === 'BPDU') {
       // Ohne STP nimmt der Switch nicht teil und reicht BPDUs auch nicht weiter →
       // die anderen Switches erkennen die Schleife nicht mehr (ein Switch reicht, um STP auszuhebeln)
@@ -207,6 +229,7 @@ export class SwitchDevice extends SimDevice {
       this.drop(t('sim.switch.learning', { port: this.cfg.ports[port]?.name ?? '?' }));
       return;
     }
+    if (this.local(frame, v)) return;
     // Nur innerhalb desselben VLANs weiterleiten bzw. fluten
     const out = frame.dst === BROADCAST_MAC || frame.dst === STP_MAC ? undefined : this.macTable.get(macKey(v, frame.dst));
     if (out === undefined) {
@@ -258,7 +281,7 @@ export class SwitchDevice extends SimDevice {
   }
 
   /** Ausgehender Frame: Access → ohne Tag; Trunk → mit 802.1Q-Tag (außer Native VLAN) */
-  private egress(i: number, v: number, frame: Frame): Frame {
+  protected egress(i: number, v: number, frame: Frame): Frame {
     const { vlan: _old, ...rest } = frame;
     return this.isTrunk(i) && v !== this.nativeVlan(i) ? { ...rest, vlan: v } : rest;
   }
@@ -303,7 +326,7 @@ export class SwitchDevice extends SimDevice {
         title: t('sim.switch.stpPorts'),
         head: [t('sim.common.port'), t('sim.switch.colRole'), t('sim.switch.colState')],
         rows: this.cfg.ports
-          .map((p, i): string[] | null => (this.portRole(i) === 'disabled' ? null : [p.name, ROLE_LABELS[this.portRole(i)], STATE_LABELS[this.portState(i)]]))
+          .map((p, i): string[] | null => (this.portRole(i) === 'disabled' || !this.isL2(i) ? null : [p.name, ROLE_LABELS[this.portRole(i)], STATE_LABELS[this.portState(i)]]))
           .filter((r): r is string[] => r !== null),
       });
     } else {
@@ -313,6 +336,7 @@ export class SwitchDevice extends SimDevice {
     const vlans = new Map<number, string[]>();
     const trunks: string[] = [];
     this.cfg.ports.forEach((p, i) => {
+      if (!this.isL2(i)) return;
       if (this.isTrunk(i)) trunks.push(t('sim.switch.trunkInfo', { port: p.name, allowed: p.allowed?.trim() || t('sim.common.all'), native: this.nativeVlan(i) }));
       else vlans.set(this.accessVlan(i), [...(vlans.get(this.accessVlan(i)) ?? []), p.name]);
     });

@@ -16,7 +16,7 @@
     "pause": "Pause",
     "play": "Play",
     "step": "Step (Space)",
-    "resetTitle": "Reset (clear ARP, MAC, NAT, DHCP tables)",
+    "resetTitle": "Reset like a restart: clear tables, DHCP clients request new addresses",
     "hideSidebar": "Hide sidebar (S)",
     "showSidebar": "Show sidebar (S)",
     "sidebarOpen": "Simulation ⟩",
@@ -71,7 +71,7 @@
     "pingOk": "✔ Successful: {from} → {to} ({ip})",
     "pingFail": "✘ Failed: {from} → {to} ({ip})",
     "aborted": "Aborted.",
-    "resetDone": "Reset: ARP, MAC, NAT and DHCP tables as well as the event list are empty.",
+    "resetDone": "Reset: ARP, MAC, NAT and DHCP tables as well as the event list are empty, the DHCP clients request their addresses again.",
     "inTransit": "In transit: {title}",
     "droppedTitle": "{device} – dropped: {reason}",
     "arpPendingDst": "(still unknown – ARP in progress)",
@@ -208,7 +208,8 @@
       "hub": "Hub",
       "router": "Router",
       "internet": "Internet",
-      "ap": "Access point"
+      "ap": "Access point",
+      "l3switch": "Layer 3 switch"
     },
     "nameBase": {
       "pc": "PC",
@@ -219,7 +220,8 @@
       "hub": "Hub",
       "router": "Router",
       "internet": "Internet",
-      "ap": "AP"
+      "ap": "AP",
+      "l3switch": "L3Switch"
     },
     "trunk": "Trunk",
     "errSelf": "A device cannot be connected to itself.",
@@ -324,7 +326,7 @@
     "providerIp": "IP address (provider gateway)",
     "publicDns": "Public DNS server: {dns} (and {gw}). Every address below answers ping and serves a web page.",
     "gatewayIp": "gateway IP",
-    "publicServers": "Public servers – one per line: name IP address",
+    "publicServers": "Public servers – one per line: name IP address or name CNAME target name",
     "dhcpServer": "DHCP server",
     "removeRange": "Remove range",
     "remove": "✕ remove",
@@ -339,8 +341,8 @@
     "rangeOtherNote": "For another network: gateway = router address in that network; turn on the DHCP relay to this server at the router there.",
     "addRange": "+ Additional DHCP range",
     "dhcp6ServerNote": "Clients ask via DHCPv6 when the Router Advertisement sets the M flag (address) or O flag (DNS only).",
-    "dnsRecords6": "Records – one per line: name address (IPv4 = A record, IPv6 = AAAA record)",
-    "dnsRecords": "Records (A records) – one per line: name IP address",
+    "dnsRecords6": "Records – one per line: name address (IPv4 = A record, IPv6 = AAAA record) or name CNAME target name (alias)",
+    "dnsRecords": "Records – one per line: name IP address (A record) or name CNAME target name (alias)",
     "dnsForward": "The server forwards unknown names to the DNS server entered in its own IP configuration (e.g. 8.8.8.8).",
     "webServer": "Web server (HTTP, port 80)",
     "homePage": "Content of the home page (HTML)",
@@ -399,7 +401,20 @@
     "vpnConnect": "Connect",
     "vpnConnecting": "Connecting …",
     "vpnDisconnect": "Disconnect",
-    "vpnUp": "🔒 connected – VPN address {ip}"
+    "vpnUp": "🔒 connected – VPN address {ip}",
+    "l3switchInfo": "A layer 3 switch is a switch with a built-in router: its ports work like those of a normal switch (VLANs, trunks, spanning tree). In addition, each VLAN gets a VLAN interface with an IP address – the gateway for the devices in that VLAN. The switch routes between these interfaces itself, without a router and without a trunk to a router.",
+    "switchPorts": "Switch ports and VLANs",
+    "secVlans": "VLAN {list}",
+    "secTrunks": "{n} trunk(s)",
+    "secRouted": "{n} routed",
+    "secStpOff": "STP off",
+    "svis": "VLAN interfaces (SVI)",
+    "secNoSvi": "none – no routing",
+    "sviInfo": "One interface with an IP address per VLAN (Cisco: interface Vlan10). The devices in the VLAN use it as their default gateway. It is “up” as soon as at least one connected port carries the VLAN.",
+    "addSvi": "+ VLAN interface",
+    "deleteSvi": "Delete VLAN interface",
+    "routedPort": "Routed",
+    "l3VlanInfo": "Access port: belongs to exactly one VLAN (for end devices). Trunk: carries several VLANs with an 802.1Q tag (to other switches). Routed (Cisco: no switchport): the port is no longer a switch port but a router interface with its own IP – e.g. as the link to the router towards the Internet."
   },
   "examples": {
     "dnsServerName": "School DNS",
@@ -492,7 +507,17 @@
     "vpnBranch": "Branch",
     "vpnServer": "Intranet",
     "vpnPage": "Intranet of the HQ (192.168.1.20). Reachable from the branch only through the VPN tunnel.",
-    "raHome": "Home router"
+    "raHome": "Home router",
+    "l3DhcpServer": "DHCP server",
+    "l3PoolAdmin": "Admin (VLAN 10)",
+    "l3PoolStudents": "Students (VLAN 20)",
+    "firma": {
+      "v10": "Admin",
+      "v20": "Research",
+      "v30": "Lab",
+      "v40": "Marketing",
+      "v99": "IT"
+    }
   },
   "file": {
     "invalidJson": "The file is not valid JSON.",
@@ -702,7 +727,9 @@
       "espDecryptHost": "VPN client: SPI 0x{spi} belongs to its own connection, ICV correct → decrypt",
       "espHost": "Inner packet {src} → {dst} to the own VPN address → processed like a normally received packet",
       "ikeRa": "IKEv2 {exchange}: VPN client dial-in",
-      "vpnOutRa": "VPN: destination is {user}'s VPN address → encrypt and send as ESP to {ip} (no NAT)"
+      "vpnOutRa": "VPN: destination is {user}'s VPN address → encrypt and send as ESP to {ip} (no NAT)",
+      "toSvi": "The destination MAC {mac} belongs to the switch's own VLAN interface {svi} → the frame is not switched on but handed to the switch's router part.",
+      "sviCopy": "In addition, the switch's own VLAN interface {svi} gets a copy – and it is meant: the router part unpacks the copy further."
     },
     "field": {
       "srcMac": "Source MAC",
@@ -914,7 +941,8 @@
     "cfgReply": "  CP (CFG_REPLY): address {ip}, mask {mask}",
     "eapAnnounce": "  (no AUTH: login via EAP)",
     "ikeDelete": "  DELETE: end the IKE SA (disconnect)",
-    "ikeDeleteAck": "  (empty – disconnect confirmed)"
+    "ikeDeleteAck": "  (empty – disconnect confirmed)",
+    "answerCname": "Answer: {name}  CNAME  {target}  (TTL 86400)"
   },
   "pkt": {
     "icmp": {
@@ -1280,6 +1308,11 @@
         "up": "🔒 connected",
         "failed": "failed"
       }
+    },
+    "l3switch": {
+      "svis": "VLAN interfaces and routed ports",
+      "colState": "State",
+      "down": "down (no connected port in this VLAN)"
     }
   },
   "simPanel": {
@@ -1291,7 +1324,7 @@
     "step": "⏭ Step",
     "speedTitle": "Playback speed",
     "speed": "Speed ",
-    "resetTitle": "Cancel running packets, clear ARP, MAC, NAT and DHCP tables and the event list",
+    "resetTitle": "Like restarting all devices: cancel running packets, clear ARP, MAC, NAT and DHCP tables and the event list – DHCP clients request their addresses again",
     "reset": "↺ Reset all",
     "filtersTitle": "Only enabled protocols are animated and shown in the event list",
     "allTitle": "Turn all protocols on or off",
@@ -1567,6 +1600,10 @@
     "showMacs": "Show MAC addresses",
     "showMacsTitle": "MAC addresses below the IP addresses and on mouse hover",
     "exVpnRa": "VPN (end-to-site)",
-    "exVpnRaTitle": "Anna (home office, behind NAT) dials in to HQ: open Anna → VPN \"Connect\" (or vpn connect in the terminal), then ping PC0"
+    "exVpnRaTitle": "Anna (home office, behind NAT) dials in to HQ: open Anna → VPN \"Connect\" (or vpn connect in the terminal), then ping PC0",
+    "exL3Switch": "Layer 3 switch (routing VLANs)",
+    "exL3SwitchTitle": "The layer 3 switch itself routes between VLAN 10 (admin), VLAN 20 (students) and VLAN 30 (servers) – each VLAN has a VLAN interface as its gateway. The clients get their addresses from the server in VLAN 30 via DHCP relay. The Internet is reached through a routed port to the router (NAT). Follow a ping from PC0 to PC1 in simulation mode: within a VLAN the frame is only switched, into another VLAN it is routed (TTL decreases, MAC addresses change).",
+    "exFirmennetz": "Company network with layer 3 core",
+    "exFirmennetzTitle": "Company network across three floors and a data center, fully configured: VLAN 10/20/30/40 from 172.16.0.0/12 (four /14 networks, gateway = last address), VLAN 99 = 10.0.0.0/8. The core switch (layer 3) routes between the VLANs; ports 1–3 are trunks to the floors, port 7 goes to the data center, port 8 is routed (192.168.250.1/30) to the router with NAT. Server1 hands out addresses for all VLANs via DHCP relay. On the Internet: the company's DNS records with CNAME ftp.firma.example → ftp1.firma.example."
   }
 }

@@ -50,6 +50,8 @@ export interface DnsMessage {
   qtype?: 'A' | 'AAAA';
   response: boolean;
   answer?: string | null;
+  /** Antwort über CNAME: die Kette der kanonischen Namen (Alias → … → Name mit Adresse) */
+  cname?: string[];
 }
 
 export type Dhcp6Op = 'SOLICIT' | 'ADVERTISE' | 'REQUEST' | 'REPLY' | 'INFORMATION-REQUEST';
@@ -433,7 +435,8 @@ function summarizePayload(f: Frame): string {
     if (m.kind === 'DHCPv6') return `DHCPv6 ${m.op}${m.address ? ' ' + m.address : ''}${m.dns && !m.address && m.op === 'REPLY' ? ` (DNS ${m.dns})` : ''}`;
     if (m.kind === 'RIP') return t('pkt.rip', { n: m.routes.length, routes: m.routes.map((r) => `${r.network}/${maskBits(r.mask)} (${r.metric})`).join(', ') });
     const qt = m.qtype ?? 'A';
-    return m.response ? t('pkt.dnsReply', { type: qt, name: m.name, answer: m.answer ?? t('pkt.notFound') }) : t('pkt.dnsQuery', { type: qt, name: m.name });
+    const via = m.cname?.length ? `CNAME ${m.cname.join(' → ')} → ` : '';
+    return m.response ? t('pkt.dnsReply', { type: qt, name: m.name, answer: via + (m.answer ?? t('pkt.notFound')) }) : t('pkt.dnsQuery', { type: qt, name: m.name });
   }
   if (l4.http?.method) return `HTTP GET http://${l4.http.host ?? ''}${l4.http.path ?? '/'}`;
   if (l4.http?.status !== undefined) return t('pkt.httpReply', { status: l4.http.status });
@@ -581,6 +584,7 @@ export function layers(f: Frame): Layer[] {
         [t('pkt.name'), m.name],
         [t('pkt.type'), m.qtype === 'AAAA' ? t('pkt.typeAAAA') : t('pkt.typeA')],
       ];
+      if (m.response && m.cname?.length) fields.push(['CNAME', m.cname.join(' → ')]);
       if (m.response) fields.push([t('pkt.reply'), m.answer ?? t('pkt.notFound')]);
       out.push({ title: t('pkt.l7dns'), fields });
     }

@@ -8,6 +8,7 @@ import { isValidIp } from '../net/addr';
 import type { LogEntry } from '../sim/engine';
 import { encapsulation, hopChanges, inbound, isResponse, layerLabel, relabel, type LayerModel, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
 import { L3Device } from '../sim/l3';
+import { L3SwitchDevice } from '../sim/devices/l3switch';
 import { DEVICE_LABELS } from '../model/topology';
 import { t } from '../i18n';
 import { appText, dhcpLength, espLength, ethernetData, ikeLength, l4Length } from './pdu-length';
@@ -224,12 +225,13 @@ function headers(f: Frame): Header[] {
         width: 32,
         rows: [
           [c('ID', hex(m.id, 4), 16), c('Flags', m.response ? t('pdu.dnsFlagsReply') : t('pdu.dnsFlagsQuery'), 16)],
-          [c(t('pdu.questions'), 1, 16), c(t('pdu.answers'), m.response && m.answer ? 1 : 0, 16)],
+          [c(t('pdu.questions'), 1, 16), c(t('pdu.answers'), m.response && m.answer ? 1 + (m.cname?.length ?? 0) : 0, 16)],
           [c(t('pdu.authority'), 0, 16), c(t('pdu.additional'), 0, 16)],
         ],
         content: [
           t('pdu.question', { name: m.name, type: qt }),
-          m.response ? (m.answer ? t('pdu.answer', { name: m.name, type: qt, ip: m.answer }) : t('pdu.noAnswer')) : '',
+          ...(m.response ? (m.cname ?? []).map((target, i, all) => t('pdu.answerCname', { name: i === 0 ? m.name : all[i - 1], target })) : []),
+          m.response ? (m.answer ? t('pdu.answer', { name: m.cname?.length ? m.cname[m.cname.length - 1] : m.name, type: qt, ip: m.answer }) : t('pdu.noAnswer')) : '',
         ]
           .filter(Boolean)
           .join('\n'),
@@ -597,7 +599,8 @@ export class PduWindow {
     const cfg = this.app.topo.devices.find((d) => d.id === device);
     // Ein VPN-Router packt das Paket in ESP: er erzeugt ein neues (äußeres) Paket
     const tunneled = isEsp(now[0].frame) && !isEsp(inFrame);
-    const role: SenderRole = reply || tunneled ? 'origin' : cfg?.type === 'switch' || cfg?.type === 'ap' ? 'switch' : cfg?.type === 'hub' ? 'hub' : 'router';
+    const kind = this.actsAs(device, now[0].frame) ?? cfg?.type;
+    const role: SenderRole = reply || tunneled ? 'origin' : kind === 'switch' || kind === 'ap' ? 'switch' : kind === 'hub' ? 'hub' : 'router';
     return {
       reply,
       frame: now[0].frame,
@@ -646,10 +649,21 @@ export class PduWindow {
     return { kind: 'encap', device, out };
   }
 
+  /**
+   * Ein Layer-3-Switch arbeitet je nach Frame als Switch (nur weitergereicht) oder als Router
+   * (Absender ist seine VLAN-Schnittstelle bzw. ein gerouteter Port). Sonst undefined = Gerätetyp.
+   */
+  private actsAs(device: string, frame: Frame): 'switch' | 'router' | undefined {
+    const dev = this.app.engine.device(device);
+    if (!(dev instanceof L3SwitchDevice)) return undefined;
+    return dev.ownsMac(frame.src) ? 'router' : 'switch';
+  }
+
   private senderRole(info: PduInfo, prev: LogEntry | null): SenderRole {
     const id = info.link?.from.device ?? info.sender;
     const cfg = this.app.topo.devices.find((d) => d.id === id);
-    if (cfg?.type === 'switch' || cfg?.type === 'ap') return 'switch';
+    const kind = (id && this.actsAs(id, info.frame)) || cfg?.type;
+    if (kind === 'switch' || kind === 'ap') return 'switch';
     if (cfg?.type === 'hub') return 'hub';
     // Neues äußeres Paket (Tunnelende) – außer ein Router dazwischen übersetzt es nur per NAT (kam schon als ESP an)
     if (isEsp(info.frame) && cfg?.type === 'router' && !(prev?.frame && isEsp(prev.frame))) return 'origin';
@@ -657,7 +671,7 @@ export class PduWindow {
     // Paket wartet am Router (ARP) oder Vorgänger nicht mehr im Protokoll: fremde Quell-IP = weitergeleitet
     const p = info.frame.payload;
     const dev = id ? this.app.engine.device(id) : undefined;
-    if ((cfg?.type === 'router' || cfg?.type === 'internet') && dev instanceof L3Device && (p.kind === 'IPv4' || p.kind === 'IPv6')) {
+    if ((kind === 'router' || kind === 'internet') && dev instanceof L3Device && (p.kind === 'IPv4' || p.kind === 'IPv6')) {
       const own = p.kind === 'IPv4' ? dev.isLocalIp(p.src) : dev.isLocalIp6(p.src);
       if (!own) return 'router';
     }
@@ -1018,15 +1032,16 @@ export class PduWindow {
   private renderHop(info: PduInfo, prev: LogEntry | null): (HTMLElement | null)[] {
     if (!prev?.frame || !prev.link || !info.link) return [];
     const sender = this.app.topo.devices.find((d) => d.id === info.link?.from.device);
+    const senderKind = this.actsAs(info.link.from.device, info.frame) ?? sender?.type ?? '';
     // Verglichen wird, was wirklich auf dem Kabel ist – am Tunnelende also äußerer gegen inneren IP-Header
-    const changes = hopChanges(prev.frame, info.frame, sender?.type ?? '');
+    const changes = hopChanges(prev.frame, info.frame, senderKind);
     const any = changes.some((c) => c.changed);
     const before = `${this.deviceName(prev.link.from.device)} → ${this.deviceName(prev.link.to.device)}`;
     const now = `${this.deviceName(info.link.from.device)} → ${this.deviceName(info.link.to.device)}`;
     const summary =
-      sender?.type === 'hub'
+      senderKind === 'hub'
         ? t('pdu.hubSummary')
-        : sender?.type === 'switch' || sender?.type === 'ap'
+        : senderKind === 'switch' || senderKind === 'ap'
         ? any
           ? t('pdu.switchVlan')
           : t('pdu.switchSame')

@@ -34,6 +34,16 @@ const ROUTER_HELP = [
   '  clear                         Clear the screen',
 ];
 
+/** Layer-3-Switch: wie der Router, dazu die Switch-Befehle (ohne NAT und VPN) */
+const L3SWITCH_HELP = [
+  ...ROUTER_HELP.filter((l) => !/nat|crypto|clear/.test(l)),
+  '  show ip interface brief       Interfaces (VLAN interfaces, routed ports) and status',
+  '  show vlan brief               VLANs and their access ports',
+  '  show interfaces trunk         Trunk ports',
+  '  show mac address-table        MAC address table',
+  '  clear                         Clear the screen',
+];
+
 /** Eingabeaufforderung: Windows bei Endgeräten, Cisco-Stil („Router0#“) beim Router */
 export function promptFor(app: App, id: string): string {
   const dev = app.engine.device(id);
@@ -233,7 +243,7 @@ function routerCommand(
       break;
     case '?':
     case 'help':
-      ROUTER_HELP.forEach(print);
+      (dev.cfg.type === 'l3switch' ? L3SWITCH_HELP : ROUTER_HELP).forEach(print);
       break;
     case 'cls':
     case 'clear':
@@ -268,6 +278,7 @@ function routerCommand(
     case 'sh': {
       const out = dev.show(args.join(' '));
       if (out) out.forEach(print);
+      else if (dev.cfg.type === 'l3switch') print('% Incomplete or unknown command. Try: show ip route | show ip interface brief | show vlan brief | show mac address-table');
       else print('% Incomplete or unknown command. Try: show ip route | show arp | show ip nat translations | show crypto ipsec sa');
       break;
     }
