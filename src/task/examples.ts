@@ -35,7 +35,7 @@ const c = (x: CheckDraft): Check => ({ ...x, id: newId() }) as Check;
 
 // Leeres Startnetz: Die Schüler platzieren die Geräte selbst. Die Regeln sprechen die Geräte deshalb über
 // ihre automatischen Namen an (PC0, PC1, Switch0 – in beiden Sprachen gleich).
-function firstNetwork(): ExampleTask {
+export function firstNetwork(): ExampleTask {
   const task = emptyTask({ devices: [], links: [] });
   task.title = t('examples.t1.title');
   task.text = t('examples.t1.text');
@@ -63,7 +63,7 @@ function firstNetwork(): ExampleTask {
 
 // ---------- 2: DHCP ----------
 
-function dhcp(): ExampleTask {
+export function dhcp(): ExampleTask {
   const { topo, add, link } = builder();
   const r = add('router', 420, 90, (d) => {
     d.ports[0].ip = '192.168.1.1';
@@ -107,7 +107,7 @@ function dhcp(): ExampleTask {
 
 // ---------- 3: DNS ----------
 
-function dns(): ExampleTask {
+export function dns(): ExampleTask {
   const { topo, add, link } = builder();
   const r = add('router', 420, 90, (d) => {
     d.ports[0].ip = '192.168.1.1';
@@ -158,7 +158,7 @@ function dns(): ExampleTask {
 
 // ---------- 4: Ab ins Internet ----------
 
-function internet(): ExampleTask {
+export function internet(): ExampleTask {
   const topo = createExample();
   const r = byType(topo, 'router', 0);
   r.ports[2].ip = '';
@@ -245,7 +245,7 @@ export function relayTopology(): Topology {
   return topo;
 }
 
-function dhcpRelay(): ExampleTask {
+export function dhcpRelay(): ExampleTask {
   const topo = relayTopology();
   const r = byType(topo, 'router', 0);
   const srv = byType(topo, 'server', 0);
@@ -278,7 +278,7 @@ function dhcpRelay(): ExampleTask {
 
 // ---------- 6: Redundanz mit Spanning Tree ----------
 
-function stpRedundancy(): ExampleTask {
+export function stpRedundancy(): ExampleTask {
   const { topo, add, link } = builder();
   const off = (d: DeviceConfig) => {
     d.stp = false; // im Startnetz ist Spanning Tree aus
@@ -323,7 +323,7 @@ function stpRedundancy(): ExampleTask {
 
 // ---------- 7: VLANs trennen ----------
 
-function vlanSeparation(): ExampleTask {
+export function vlanSeparation(): ExampleTask {
   const { topo, add, link } = builder();
   const sw = add('switch', 430, 140);
   const pcs = [0, 1, 2, 3].map((i) =>
@@ -360,7 +360,7 @@ function vlanSeparation(): ExampleTask {
 
 // ---------- 8: Router-on-a-Stick ----------
 
-function routerOnAStick(): ExampleTask {
+export function routerOnAStick(): ExampleTask {
   const { topo, add, link } = builder();
   const r = add('router', 430, 80);
   const sw = add('switch', 430, 230, (d) => {
@@ -404,7 +404,7 @@ function routerOnAStick(): ExampleTask {
 
 // ---------- 9: IPv6 mit SLAAC ----------
 
-function ipv6Slaac(): ExampleTask {
+export function ipv6Slaac(): ExampleTask {
   const { topo, add, link } = builder();
   topo.ipv6 = true;
   const r = add('router', 430, 80);
@@ -445,7 +445,7 @@ function ipv6Slaac(): ExampleTask {
 
 // ---------- 10: IPv6 mit DHCPv6 und DNS ----------
 
-function ipv6Dhcp(): ExampleTask {
+export function ipv6Dhcp(): ExampleTask {
   const { topo, add, link } = builder();
   topo.ipv6 = true;
   const r = add('router', 430, 80, (d) => {
@@ -491,7 +491,7 @@ function ipv6Dhcp(): ExampleTask {
 
 // ---------- 11: Firewall ----------
 
-function firewall(): ExampleTask {
+export function firewall(): ExampleTask {
   const { topo, add, link } = builder();
   const inet = add('internet', 430, 70);
   const r = add('router', 430, 220, (d) => {
@@ -549,16 +549,18 @@ function firewall(): ExampleTask {
   };
 }
 
+// Alle mitgelieferten Einzelaufgaben. /* @__PURE__ */: In Schülerversionen mit Auswahl fallen
+// die nicht gewählten Aufgaben beim Build ganz heraus.
 export const EXAMPLE_TASKS: ExampleTask[] = [
-  firstNetwork(),
-  dhcp(),
-  dns(),
-  internet(),
-  dhcpRelay(),
-  stpRedundancy(),
-  vlanSeparation(),
-  routerOnAStick(),
-  ipv6Slaac(),
-  ipv6Dhcp(),
-  firewall(),
+  /* @__PURE__ */ firstNetwork(),
+  /* @__PURE__ */ dhcp(),
+  /* @__PURE__ */ dns(),
+  /* @__PURE__ */ internet(),
+  /* @__PURE__ */ dhcpRelay(),
+  /* @__PURE__ */ stpRedundancy(),
+  /* @__PURE__ */ vlanSeparation(),
+  /* @__PURE__ */ routerOnAStick(),
+  /* @__PURE__ */ ipv6Slaac(),
+  /* @__PURE__ */ ipv6Dhcp(),
+  /* @__PURE__ */ firewall(),
 ];

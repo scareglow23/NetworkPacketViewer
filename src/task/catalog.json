@@ -1,0 +1,37 @@
+{
+  "tasks": [
+    { "id": "erstes-netz", "fn": "firstNetwork", "i18n": "examples.t1" },
+    { "id": "dhcp", "fn": "dhcp", "i18n": "examples.t2" },
+    { "id": "dns", "fn": "dns", "i18n": "examples.t3" },
+    { "id": "internet", "fn": "internet", "i18n": "examples.t4" },
+    { "id": "dhcp-relay", "fn": "dhcpRelay", "i18n": "examples.t5" },
+    { "id": "stp", "fn": "stpRedundancy", "i18n": "examples.t6" },
+    { "id": "vlan", "fn": "vlanSeparation", "i18n": "examples.t7" },
+    { "id": "router-on-a-stick", "fn": "routerOnAStick", "i18n": "examples.t8" },
+    { "id": "ipv6-slaac", "fn": "ipv6Slaac", "i18n": "examples.t9" },
+    { "id": "ipv6-dhcp", "fn": "ipv6Dhcp", "i18n": "examples.t10" },
+    { "id": "firewall", "fn": "firewall", "i18n": "examples.t11" }
+  ],
+  "folders": [
+    { "id": "firmennetz", "fn": "firmennetzFolder", "i18n": "examples.ft" },
+    { "id": "fehlersuche-1", "fn": "beginnerFolder", "i18n": "examples.fe" }
+  ],
+  "networks": [
+    { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },
+    { "id": "dhcp", "fn": "createDhcpDemo", "label": "toolbar.exDhcp" },
+    { "id": "dns", "fn": "createDnsDemo", "label": "toolbar.exDns" },
+    { "id": "schule", "fn": "createExample", "label": "toolbar.exSchool" },
+    { "id": "subnetze", "fn": "createSubnetDemo", "label": "toolbar.exSubnets" },
+    { "id": "routing", "fn": "createStaticRouting", "label": "toolbar.exRouting" },
+    { "id": "rip", "fn": "createRipDemo", "label": "toolbar.exRip" },
+    { "id": "l3switch", "fn": "createL3SwitchDemo", "label": "toolbar.exL3Switch" },
+    { "id": "hub", "fn": "createHubVsSwitch", "label": "toolbar.exHub" },
+    { "id": "sturm", "fn": "createStormDemo", "label": "toolbar.exStorm" },
+    { "id": "wlan", "fn": "createWlanDemo", "label": "toolbar.exWlan" },
+    { "id": "dmz", "fn": "createDmzDemo", "label": "toolbar.exDmz" },
+    { "id": "dmzNat", "fn": "createDmzNatDemo", "label": "toolbar.exDmzNat" },
+    { "id": "vpn", "fn": "createVpnDemo", "label": "toolbar.exVpn" },
+    { "id": "vpnRa", "fn": "createVpnRaDemo", "label": "toolbar.exVpnRa" },
+    { "id": "firmennetz", "fn": "createFirmennetzDemo", "label": "toolbar.exFirmennetz" }
+  ]
+}

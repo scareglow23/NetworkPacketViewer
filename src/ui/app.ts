@@ -19,7 +19,7 @@ import {
   type LinkEnd,
   type Topology,
 } from '../model/topology';
-import { createDhcpDemo, createDmzDemo, createDmzNatDemo, createVpnDemo, createVpnRaDemo, createDnsDemo, createExample, createHubVsSwitch, createStarter, createRipDemo, createStaticRouting, createStormDemo, createSubnetDemo, createWlanDemo, createL3SwitchDemo, createFirmennetzDemo } from '../model/example';
+import { createStarter, type ExampleNetwork } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
 import { FILTER_PROTOS, frameEsp, shownBy, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
@@ -45,14 +45,15 @@ import {
   type Task,
 } from '../model/task';
 import { evaluate, score, summarizeResults } from '../task/checker';
-import { EXAMPLE_TASKS } from '../task/examples';
-import { TASK_FOLDERS } from '../task/folders';
+import { CATALOG_FOLDERS, CATALOG_NETWORKS, CATALOG_TASKS, UNIT } from '../task/catalog';
 import { assignQuickIps, canQuickIp } from '../model/quick-ip';
 import { getLang, setLang, t, tn, type Lang } from '../i18n';
 
-const STORAGE_TOPO = 'packetviewer.topology.v1';
-const STORAGE_VIEW = 'packetviewer.view.v1';
-const STORAGE_TASK = 'packetviewer.task.v1';
+// Schülerversionen speichern getrennt (sonst sähe eine Einheit den Stand einer anderen Datei im selben Browser)
+const UNIT_SUFFIX = UNIT ? `.${UNIT.id}` : '';
+const STORAGE_TOPO = 'packetviewer.topology.v1' + UNIT_SUFFIX;
+const STORAGE_VIEW = 'packetviewer.view.v1' + UNIT_SUFFIX;
+const STORAGE_TASK = 'packetviewer.task.v1' + UNIT_SUFFIX;
 
 export type TaskMode = 'student' | 'author';
 
@@ -156,7 +157,9 @@ export class App {
     this.loadTaskState();
     const localized = !!saved && localizeDefaults(saved);
     const firstVisit = !saved;
-    this.topo = saved ?? createStarter();
+    // Schülerversion mit Start „leer“: leere Arbeitsfläche statt Startnetz
+    const firstNetwork = UNIT?.start === 'example' && CATALOG_NETWORKS ? Object.values(CATALOG_NETWORKS)[0] : undefined;
+    this.topo = saved ?? (UNIT?.start === 'empty' ? { devices: [], links: [] } : firstNetwork ? firstNetwork() : createStarter());
     if (localized) this.save();
     this.loadView();
     this.engine = new Engine(this.topo);
@@ -209,9 +212,14 @@ export class App {
     this.renderAll();
     // Direktlink auf eine Beispielaufgabe, z. B. index.html#beispiel=2
     const m = /beispiel=(\d+)/.exec(location.hash);
-    const ex = m ? EXAMPLE_TASKS[Number(m[1]) - 1] : undefined;
+    const ex = m ? CATALOG_TASKS[Number(m[1]) - 1] : undefined;
+    if (UNIT) document.title = UNIT.title === 'PacketViewer' ? UNIT.title : `${UNIT.title} – PacketViewer`;
     if (ex) this.loadTask(structuredClone(ex.task), 'student');
-    else this.startDhcpClients();
+    else if (UNIT?.start === 'task' && firstVisit && !this.task && (CATALOG_FOLDERS[0] || CATALOG_TASKS[0])) {
+      // Schülerversion: beim ersten Öffnen gleich mit der ersten Aufgabe beginnen
+      if (CATALOG_FOLDERS[0]) this.loadTask(structuredClone(CATALOG_FOLDERS[0].tasks[0].task), 'student', undefined, { folder: 0, index: 0 });
+      else this.loadTask(structuredClone(CATALOG_TASKS[0].task), 'student');
+    } else this.startDhcpClients();
     // Beim ersten Besuch das Startnetz mittig zeigen
     if (firstVisit && !ex) requestAnimationFrame(() => this.canvas.fit(1));
     requestAnimationFrame(this.loop);
@@ -649,7 +657,7 @@ export class App {
       if (s.task && (s.mode === 'student' || s.mode === 'author')) {
         this.task = normalizeTask(s.task);
         this.taskMode = s.mode;
-        this.folder = s.folder && TASK_FOLDERS[s.folder.folder]?.tasks[s.folder.index] ? s.folder : null;
+        this.folder = s.folder && CATALOG_FOLDERS[s.folder.folder]?.tasks[s.folder.index] ? s.folder : null;
         this.userTests = Array.isArray(s.tests) ? s.tests : [];
       }
     } catch {
@@ -733,7 +741,7 @@ export class App {
   }
 
   loadExampleTask(i: number): void {
-    const ex = EXAMPLE_TASKS[i];
+    const ex = CATALOG_TASKS[i];
     if (!ex) return;
     if (this.topo.devices.length && !confirm(t('app.confirmExampleTask', { title: ex.task.title }))) return;
     this.loadTask(structuredClone(ex.task), 'student');
@@ -741,7 +749,7 @@ export class App {
 
   /** Aufgabe aus einem Aufgabenordner laden (startet mit dem gelösten Stand der vorigen Aufgabe) */
   loadFolderTask(folder: number, index: number): void {
-    const ex = TASK_FOLDERS[folder]?.tasks[index];
+    const ex = CATALOG_FOLDERS[folder]?.tasks[index];
     if (!ex) return;
     const inFolder = this.folder?.folder === folder && this.task !== null;
     if (this.topo.devices.length && !inFolder && !confirm(t('app.confirmExampleTask', { title: ex.task.title }))) return;
@@ -1383,7 +1391,9 @@ export class App {
   }
 
   /** Beispielnetz laden: "klein" = Switch + 3 Endgeräte, "schule" = Schulnetz mit Router, Server und Internet, "routing" = statisches Routing über 3 Router */
-  loadExample(kind: 'klein' | 'schule' | 'routing' | 'rip' | 'hub' | 'sturm' | 'wlan' | 'dmz' | 'dmzNat' | 'vpn' | 'vpnRa' | 'dns' | 'dhcp' | 'subnetze' | 'l3switch' | 'firmennetz' = 'schule'): void {
+  loadExample(kind: ExampleNetwork = 'schule'): void {
+    const build = CATALOG_NETWORKS?.[kind];
+    if (!build) return;
     if (this.task && this.taskMode === 'student') {
       if (!confirm(t('app.confirmExampleCloseTask'))) return;
       this.task = null;
@@ -1393,7 +1403,6 @@ export class App {
     } else if (this.topo.devices.length && !confirm(t('app.confirmReplaceExample'))) {
       return;
     }
-    const build = { klein: createStarter, schule: createExample, routing: createStaticRouting, rip: createRipDemo, hub: createHubVsSwitch, sturm: createStormDemo, wlan: createWlanDemo, dmz: createDmzDemo, dmzNat: createDmzNatDemo, vpn: createVpnDemo, vpnRa: createVpnRaDemo, dns: createDnsDemo, dhcp: createDhcpDemo, subnetze: createSubnetDemo, l3switch: createL3SwitchDemo, firmennetz: createFirmennetzDemo }[kind];
     this.replaceTopology(build());
     // Beispiel mittig zeigen (nie größer als 100 %)
     requestAnimationFrame(() => this.canvas.fit(1));

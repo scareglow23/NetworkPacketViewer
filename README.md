@@ -8,6 +8,8 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 
 **Offline:** `npm install && npm run build`, danach `dist/index.html` per Doppelklick öffnen (Details unter „Entwicklung“).
 
+**Alle Befehle auf einen Blick** (Start, Build, Schülerversionen, Tests, MCP): [ANLEITUNG.md](ANLEITUNG.md) – oder `ANLEITUNG.html` per Doppelklick im Browser öffnen
+
 ## Funktionen
 
 - **Geräte:** Router, Switch, Layer-3-Switch, Hub, Access Point, PC, Notebook, Handy, Server, Internet-Wolke. Es gibt einen Kabeltyp. Der Hub arbeitet nur auf Schicht 1 und gibt jeden Frame an alle Ports weiter – gut für den Vergleich mit dem Switch.
@@ -36,6 +38,22 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 
 - **Schüler:** öffnen eine Aufgabe (`.pva`) oder eine Beispielaufgabe (Knopf „Aufgabe“ oder Direktlink `index.html#beispiel=1`). Links stehen der Aufgabentext und eine Checkliste, die live prüft (Fortschritt in %, Hinweise bei Fehlern). „Ergebnis abgeben“ erzeugt eine `.pvr`-Datei, „Speichern“ sichert den Arbeitsstand.
 - **Aufgabenordner:** Zusammenhängende Aufgaben, die aufeinander aufbauen (Menü „Aufgabe → Aufgabenordner“). Jede Aufgabe beginnt mit dem Netz, in dem die vorige gelöst ist; alles andere ist schon vorbereitet. Oben im Aufgabenbereich stehen alle Aufgaben des Ordners zum Springen, nach dem Lösen führt „Weiter“ zur nächsten. Mitgeliefert: **Firmennetz einrichten** (1 VLANs und Trunks, 2 IP-Netze und Gateways, 3 Fehlersuche DHCP, 4 Default-Route und NAT, 5 Fehlersuche DNS-Weiterleitung) und **Fehlersuche Teil 1** (fünf kleine Netze mit je einem Fehler, von leicht bis etwas kniffliger: fehlende IP-Adresse, PC im falschen Netz, fehlendes Gateway, falscher DNS-Server, Switch-Port im falschen VLAN – die Texte beschreiben nur das Problem; Verbindungen müssen die Schüler selbst testen).
+
+**Schülerversion mit ausgewählten Aufgaben:** Eine einzige HTML-Datei, die nur die gewählten Aufgaben enthält – alle anderen (samt Musterlösungen) sind nicht in der Datei. Einstellungen pro Unterrichtseinheit in `schueler/<name>.json` (Vorlage: `schueler/beispiel.json`):
+
+```json
+{
+  "titel": "Fehlersuche Klasse 10a",
+  "aufgaben": ["dhcp", "dns"],
+  "ordner": ["fehlersuche-1"],
+  "dateien": ["meine-aufgabe.pva"],
+  "beispielnetze": false,
+  "lehrkraft": false,
+  "start": "aufgabe"
+}
+```
+
+Am einfachsten legt `npm run packagebuild` die Datei per Assistent an: Titel eingeben, Aufgaben und Ordner per Nummer wählen, eigene `.pva`-Dateien angeben (auch per Drag & Drop ins Terminal), Optionen beantworten – danach baut er auf Wunsch gleich die Schülerdatei. `npm run packagebuild -- --liste` zeigt alle Kürzel, `npm run packagebuild -- <name>` baut `schueler/dist/<titel>.html`. Eigene Aufgaben (`dateien`, Pfad relativ zur Einstellungsdatei) erscheinen direkt im Menü. `"beispielnetze"` ist `false` (Menü „Beispiel“ ausgeblendet), `true` (alle) oder eine Liste wie `["dhcp", "dns"]` – auch das fragt der Assistent ab. Ohne `beispielnetze` fehlt das Menü „Beispiel“, ohne `lehrkraft` der Bereich „Für Lehrkräfte“. Mit `"start": "aufgabe"` (Standard) öffnet die Datei beim ersten Mal gleich die erste Aufgabe, mit `"leer"` startet sie mit einer leeren Arbeitsfläche und die Schüler wählen die Aufgabe im Menü „Aufgabe“. Mit `"beispiel"` startet sie mit dem ersten der gewählten Beispielnetze. Die Datei speichert ihren Stand getrennt von anderen Versionen im selben Browser. Die Regeln der enthaltenen Aufgaben stecken zwangsläufig in der Datei (die Checkliste braucht sie).
 
 **Selbst testen:** Im Aufgaben-Editor lässt sich einstellen, dass Verbindungsregeln (Ping, Webseite, DNS) erst zählen, wenn die Schüler sie selbst getestet haben – mit ping, dem Werkzeug „Paket“, im Browser oder mit nslookup. Gezählt wird der letzte eigene Test zu einer Regel; vorher steht dort nur „noch nicht selbst getestet“, das tatsächliche Ergebnis wird nicht verraten. Ohne die Einstellung prüft die Checkliste wie bisher automatisch.
 - **Lehrkräfte:**
@@ -132,6 +150,7 @@ npm run dev        # Entwicklungsserver, http://localhost:5173
 npm test           # Simulations-Tests (Vitest)
 npm run typecheck  # TypeScript prüfen
 npm run build      # erzeugt dist/index.html (eine einzige Datei, läuft offline per Doppelklick)
+npm run packagebuild   # Schülerversion mit ausgewählten Aufgaben (Assistent, siehe ANLEITUNG.md)
 ```
 
 ## Aufbau

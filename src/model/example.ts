@@ -745,3 +745,24 @@ export function createFirmennetzDemo(): Topology {
   link(router, 2, inet, 0);
   return topo;
 }
+
+/** Beispielnetze im Menü „Beispiel“ (Schlüssel = Menüeintrag) */
+export const EXAMPLE_NETWORKS = {
+  klein: createStarter,
+  schule: createExample,
+  routing: createStaticRouting,
+  rip: createRipDemo,
+  hub: createHubVsSwitch,
+  sturm: createStormDemo,
+  wlan: createWlanDemo,
+  dmz: createDmzDemo,
+  dmzNat: createDmzNatDemo,
+  vpn: createVpnDemo,
+  vpnRa: createVpnRaDemo,
+  dns: createDnsDemo,
+  dhcp: createDhcpDemo,
+  subnetze: createSubnetDemo,
+  l3switch: createL3SwitchDemo,
+  firmennetz: createFirmennetzDemo,
+};
+export type ExampleNetwork = keyof typeof EXAMPLE_NETWORKS;

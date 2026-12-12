@@ -1699,6 +1699,7 @@
     "exL3SwitchTitle": "The layer 3 switch itself routes between VLAN 10 (admin), VLAN 20 (students) and VLAN 30 (servers) – each VLAN has a VLAN interface as its gateway. The clients get their addresses from the server in VLAN 30 via DHCP relay. The Internet is reached through a routed port to the router (NAT). Follow a ping from PC0 to PC1 in simulation mode: within a VLAN the frame is only switched, into another VLAN it is routed (TTL decreases, MAC addresses change).",
     "exFirmennetz": "Company network with layer 3 core",
     "exFirmennetzTitle": "Company network across three floors and a data center, fully configured: VLAN 10/20/30/40 from 172.16.0.0/12 (four /14 networks, gateway = last address), VLAN 99 = 10.0.0.0/8. The core switch (layer 3) routes between the VLANs; ports 1–3 are trunks to the floors, port 7 goes to the data center, port 8 is routed (192.168.250.1/30) to the router with NAT. Server1 hands out addresses for all VLANs via DHCP relay. On the Internet: the company's DNS records with CNAME ftp.firma.example → ftp1.firma.example.",
-    "taskFolders": "Task folders"
+    "taskFolders": "Task folders",
+    "unitTasks": "Tasks"
   }
 }

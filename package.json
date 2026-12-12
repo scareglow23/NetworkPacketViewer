@@ -13,6 +13,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "packagebuild": "node scripts/schueler.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build:mcp": "esbuild mcp/server.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist-mcp/packetviewer-mcp.cjs",

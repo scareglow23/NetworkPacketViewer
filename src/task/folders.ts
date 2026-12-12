@@ -28,7 +28,7 @@ const VLAN_NETS = [
 ] as const;
 const SERVER1 = '10.0.0.10';
 
-function firmennetzFolder(): TaskFolder {
+export function firmennetzFolder(): TaskFolder {
   const solved = createFirmennetzDemo();
   const byType = (topo: Topology, type: DeviceConfig['type']) => topo.devices.find((d) => d.type === type)!;
   const byName = (topo: Topology, name: string) => topo.devices.find((d) => d.name === name)!;
@@ -159,7 +159,7 @@ function builder() {
   return { topo, add, link, pc };
 }
 
-function beginnerFolder(): TaskFolder {
+export function beginnerFolder(): TaskFolder {
   const k = (n: number, key: string) => tDyn(`examples.fe.t${n}.${key}`);
   const make = (n: number, topo: Topology, checks: CheckDraft[], fix: (t: Topology) => void): ExampleTask => {
     const task = emptyTask(topo);
@@ -288,4 +288,4 @@ function beginnerFolder(): TaskFolder {
 
 const byType = (topo: Topology, type: DeviceType) => topo.devices.find((d) => d.type === type)!;
 
-export const TASK_FOLDERS: TaskFolder[] = [firmennetzFolder(), beginnerFolder()];
+export const TASK_FOLDERS: TaskFolder[] = [/* @__PURE__ */ firmennetzFolder(), /* @__PURE__ */ beginnerFolder()];

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PacketViewer – Kurzanleitung</title>
+<style>
+  :root { --accent: #1f6feb; --soft: #eef4ff; --line: #d8dee8; --text: #1f2933; --muted: #5b6776; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.55 system-ui, "Segoe UI", sans-serif; color: var(--text); background: #f7f9fc; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { margin: 0 0 4px; font-size: 28px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  h2 { margin: 36px 0 12px; font-size: 20px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 12px 0; }
+  .cmd { display: grid; grid-template-columns: minmax(230px, auto) 1fr; gap: 10px 18px; align-items: baseline; }
+  code, kbd { font: 14px/1.4 Consolas, "Cascadia Mono", monospace; }
+  .cmd > code { background: #1f2933; color: #e6edf3; padding: 4px 8px; border-radius: 6px; white-space: nowrap; justify-self: start; }
+  p code, li code, .cmd span code, .note code, td code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  .note { background: #fff8e6; border-left: 4px solid #f0b429; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  ol.steps { padding-left: 22px; } ol.steps li { margin: 6px 0; }
+  pre { background: #1f2933; color: #e6edf3; padding: 14px 16px; border-radius: 8px; overflow-x: auto; font: 14px/1.5 Consolas, monospace; }
+  table { border-collapse: collapse; width: 100%; } td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: Consolas, monospace; font-size: 14px; color: var(--accent); }
+  @media (max-width: 640px) { .cmd { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>PacketViewer – Kurzanleitung</h1>
+  <p class="lead">Alle Befehle werden im Projektordner in einem Terminal eingegeben (PowerShell, Eingabeaufforderung oder das Terminal in VS Code).</p>
+
+  <h2>1 · Einmalig: Vorbereitung</h2>
+  <div class="card cmd">
+    <code>npm install</code>
+    <span>Lädt alles, was das Projekt braucht. Voraussetzung: <a href="https://nodejs.org">Node.js</a> ist installiert. Nach einem Update des Projekts erneut ausführen.</span>
+  </div>
+
+  <h2>2 · PacketViewer starten und bauen</h2>
+  <div class="card cmd">
+    <code>npm run dev</code>
+    <span>Startet PacketViewer zum Ausprobieren im Browser unter <b>http://localhost:5173</b>. Beenden mit <kbd>Strg</kbd> + <kbd>C</kbd>.</span>
+    <code>npm run build</code>
+    <span>Baut die Vollversion als <b>eine einzige Datei</b>: <code>dist/index.html</code> – läuft per Doppelklick ohne Internet.</span>
+    <code>npm run preview</code>
+    <span>Zeigt die gebaute Version im Browser (zum Kontrollieren nach <code>npm run build</code>).</span>
+  </div>
+  <div class="note">„App herunterladen (offline)“ im Menü „Einstellungen“ funktioniert nur in der gebauten Version (GitHub Pages oder <code>dist/index.html</code>), nicht mit <code>npm run dev</code>.</div>
+
+  <h2>3 · Schülerversion mit ausgewählten Aufgaben</h2>
+  <p>Erzeugt <b>eine HTML-Datei</b>, die nur die Aufgaben, Ordner und Beispielnetze enthält, die du auswählst. Alle anderen sind nicht in der Datei.</p>
+  <div class="card cmd">
+    <code>npm run packagebuild</code>
+    <span><b>Assistent:</b> fragt alles Schritt für Schritt ab, speichert die Einstellungen und baut auf Wunsch gleich die Datei.</span>
+    <code>npm run packagebuild -- klasse10a</code>
+    <span>Baut eine schon angelegte Einheit neu (Einstellungen in <code>schueler/klasse10a.json</code>).</span>
+    <code>npm run packagebuild -- --liste</code>
+    <span>Zeigt alle Kürzel von Aufgaben, Ordnern und Beispielnetzen.</span>
+  </div>
+  <div class="note">Das <code>--</code> vor dem Namen gehört dazu – sonst gibt npm den Namen nicht weiter.</div>
+
+  <div class="card">
+    <b>So läuft der Assistent ab</b>
+    <ol class="steps">
+      <li><b>Titel</b> eingeben, z. B. „Fehlersuche Klasse 10a“ (Enter = „PacketViewer“).</li>
+      <li><b>Kurzname</b> der Einstellungsdatei bestätigen (Vorschlag mit Enter übernehmen).</li>
+      <li><b>Aufgaben und Ordner</b> per Nummer wählen, z. B. <code>2,3,13</code> oder <code>1-4</code>.</li>
+      <li><b>Eigene Aufgaben (.pva)</b> angeben – Datei einfach ins Terminal ziehen. Leere Zeile = fertig.</li>
+      <li><b>Beispielnetze</b> anzeigen? Bei „j“ einzelne Netze per Nummer wählen (leer = alle).</li>
+      <li><b>Bereich „Für Lehrkräfte“</b> anzeigen? (Standard: nein)</li>
+      <li><b>Start:</b> 1 = erste Aufgabe, 2 = leere Arbeitsfläche, 3 = erstes gewähltes Beispielnetz.</li>
+      <li>„Jetzt bauen?“ mit Enter bestätigen.</li>
+    </ol>
+    Die fertige Datei liegt in <code>schueler/dist/&lt;Titel&gt;.html</code> – diese eine Datei bekommen die Schüler (Moodle, Mail, USB-Stick).
+  </div>
+
+  <div class="card">
+    <b>Einstellungsdatei von Hand bearbeiten</b> (<code>schueler/&lt;name&gt;.json</code>)
+<pre>{
+  "titel": "Fehlersuche Klasse 10a",
+  "aufgaben": ["dhcp", "dns"],
+  "ordner": ["fehlersuche-1"],
+  "dateien": ["meine-aufgabe.pva"],
+  "beispielnetze": ["dhcp", "hub"],
+  "lehrkraft": false,
+  "start": "aufgabe"
+}</pre>
+    <table>
+      <tr><td>titel</td><td>Dateiname und Titel im Browser (ohne Angabe: PacketViewer)</td></tr>
+      <tr><td>aufgaben, ordner</td><td>Kürzel aus <code>npm run packagebuild -- --liste</code></td></tr>
+      <tr><td>dateien</td><td>eigene Aufgaben (Aufgabe → Aufgabe bearbeiten → Exportieren), Pfad relativ zur JSON-Datei</td></tr>
+      <tr><td>beispielnetze</td><td><code>false</code> = Menü „Beispiel“ ausblenden, <code>true</code> = alle, oder eine Liste von Kürzeln</td></tr>
+      <tr><td>lehrkraft</td><td>Bereich „Für Lehrkräfte“ anzeigen? (<code>true</code> / <code>false</code>)</td></tr>
+      <tr><td>start</td><td><code>"aufgabe"</code>, <code>"leer"</code> oder <code>"beispiel"</code></td></tr>
+    </table>
+  </div>
+
+  <h2>4 · Prüfen (für Änderungen am Programm)</h2>
+  <div class="card cmd">
+    <code>npm test</code>
+    <span>Führt alle automatischen Tests aus.</span>
+    <code>npm run typecheck</code>
+    <span>Prüft den Programmcode auf Fehler.</span>
+  </div>
+
+  <h2>5 · KI-Schnittstelle (MCP)</h2>
+  <div class="card cmd">
+    <code>npm run build:mcp</code>
+    <span>Baut den MCP-Server: <code>dist-mcp/packetviewer-mcp.cjs</code>.</span>
+    <code>npm run mcp</code>
+    <span>Startet den MCP-Server (vorher <code>npm run build:mcp</code>). Einrichtung: README, Abschnitt „KI-Schnittstelle (MCP)“.</span>
+  </div>
+
+  <h2>Typische Abläufe</h2>
+  <div class="card">
+    <b>Neue Schülerversion für eine Klasse</b>
+    <ol class="steps"><li><code>npm run packagebuild</code></li><li>Fragen beantworten, „Jetzt bauen?“ mit Enter bestätigen</li><li>Datei aus <code>schueler/dist/</code> weitergeben</li></ol>
+  </div>
+  <div class="card">
+    <b>Einheit nach Änderungen neu bauen</b>
+    <ol class="steps"><li><code>npm run packagebuild -- &lt;name&gt;</code></li></ol>
+  </div>
+  <div class="card">
+    <b>Offline-Vollversion erzeugen</b>
+    <ol class="steps"><li><code>npm install</code> (nur beim ersten Mal)</li><li><code>npm run build</code></li><li><code>dist/index.html</code> weitergeben oder per Doppelklick öffnen</li></ol>
+  </div>
+</main>
+</body>
+</html>

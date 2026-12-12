@@ -18,7 +18,7 @@ import {
 } from '../model/task';
 import { DEVICE_LABELS, DEVICE_TYPES, isEndDevice, type DeviceType, type Topology } from '../model/topology';
 import { applySelfTests, evaluate, score, suggestChecks, type CheckResult } from '../task/checker';
-import { TASK_FOLDERS } from '../task/folders';
+import { CATALOG_FOLDERS } from '../task/catalog';
 import { t } from '../i18n';
 
 function defaultCheck(type: CheckType, topo: Topology): Check {
@@ -142,7 +142,7 @@ export class TaskPanel {
   /** Aufgabenordner: Titel und alle Aufgaben zum Springen; die aktuelle ist hervorgehoben */
   private folderNav(): HTMLElement | null {
     const pos = this.app.folder;
-    const folder = pos ? TASK_FOLDERS[pos.folder] : undefined;
+    const folder = pos ? CATALOG_FOLDERS[pos.folder] : undefined;
     if (!pos || !folder) return null;
     return h(
       'div',
@@ -164,7 +164,7 @@ export class TaskPanel {
 
   private nextInFolder(): { folder: number; index: number; title: string } | null {
     const pos = this.app.folder;
-    const next = pos ? TASK_FOLDERS[pos.folder]?.tasks[pos.index + 1] : undefined;
+    const next = pos ? CATALOG_FOLDERS[pos.folder]?.tasks[pos.index + 1] : undefined;
     return pos && next ? { folder: pos.folder, index: pos.index + 1, title: next.task.title } : null;
   }
 

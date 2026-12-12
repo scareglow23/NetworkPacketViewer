@@ -3,9 +3,16 @@ import type { App, Tool } from './app';
 import { h } from './dom';
 import { deviceIcon, TOOL_ICONS } from './icons';
 import { DEVICE_LABELS, DEVICE_TYPES } from '../model/topology';
-import { EXAMPLE_TASKS } from '../task/examples';
-import { TASK_FOLDERS } from '../task/folders';
-import { getLang, LANGUAGES, t, type Lang } from '../i18n';
+import { CATALOG_FOLDERS, CATALOG_NETWORKS, CATALOG_TASKS, UNIT } from '../task/catalog';
+import { getLang, LANGUAGES, t, tDyn, type Lang } from '../i18n';
+import catalog from '../task/catalog.json';
+import type { ExampleNetwork } from '../model/example';
+
+/** Übersetzung oder '' (für optionale Tooltips) */
+const tDynOpt = (key: string) => {
+  const s = tDyn(key);
+  return s === key ? '' : s;
+};
 
 function iconButton(svg: string, label: string, active: boolean, title: string, onClick: () => void): HTMLButtonElement {
   const b = h('button', { class: 'tool-btn' + (active ? ' active' : ''), title, 'aria-pressed': active ? 'true' : 'false', onClick });
@@ -120,6 +127,7 @@ export class Toolbar {
     ];
 
     exampleBtnRef.el = file[3];
+    if (!CATALOG_NETWORKS) file[3].hidden = true; // Schülerversion ohne Beispielnetze
     this.moreBtn = null;
     this.el.replaceChildren(
       h('div', { class: 'brand', title: 'PacketViewer' }, 'PV'),
@@ -220,35 +228,22 @@ export class Toolbar {
 
   private toggleExampleMenu(anchor: HTMLElement): void {
     const app = this.app;
-    this.openMenu(anchor, [
-      h('div', { class: 'menu-title' }, t('toolbar.examplesTitle')),
-      this.item(t('toolbar.exSmall'), () => app.loadExample('klein'), t('toolbar.exSmallTitle')),
-      this.item(t('toolbar.exDhcp'), () => app.loadExample('dhcp'), t('toolbar.exDhcpTitle')),
-      this.item(t('toolbar.exDns'), () => app.loadExample('dns'), t('toolbar.exDnsTitle')),
-      this.item(t('toolbar.exSchool'), () => app.loadExample('schule')),
-      this.item(t('toolbar.exSubnets'), () => app.loadExample('subnetze'), t('toolbar.exSubnetsTitle')),
-      this.item(t('toolbar.exRouting'), () => app.loadExample('routing'), t('toolbar.exRoutingTitle')),
-      this.item(t('toolbar.exRip'), () => app.loadExample('rip'), t('toolbar.exRipTitle')),
-      this.item(t('toolbar.exL3Switch'), () => app.loadExample('l3switch'), t('toolbar.exL3SwitchTitle')),
-      this.item(t('toolbar.exHub'), () => app.loadExample('hub'), t('toolbar.exHubTitle')),
-      this.item(t('toolbar.exStorm'), () => app.loadExample('sturm'), t('toolbar.exStormTitle')),
-      this.item(t('toolbar.exWlan'), () => app.loadExample('wlan'), t('toolbar.exWlanTitle')),
-      this.item(t('toolbar.exDmz'), () => app.loadExample('dmz'), t('toolbar.exDmzTitle')),
-      this.item(t('toolbar.exDmzNat'), () => app.loadExample('dmzNat'), t('toolbar.exDmzNatTitle')),
-      this.item(t('toolbar.exVpn'), () => app.loadExample('vpn'), t('toolbar.exVpnTitle')),
-      this.item(t('toolbar.exVpnRa'), () => app.loadExample('vpnRa'), t('toolbar.exVpnRaTitle')),
-      this.item(t('toolbar.exFirmennetz'), () => app.loadExample('firmennetz'), t('toolbar.exFirmennetzTitle')),
-    ]);
+    // Reihenfolge und Beschriftung aus catalog.json; Schülerversionen enthalten evtl. nur einen Teil der Netze
+    const entries = catalog.networks
+      .filter((n) => CATALOG_NETWORKS && n.id in CATALOG_NETWORKS)
+      .map((n) => this.item(tDyn(n.label), () => app.loadExample(n.id as ExampleNetwork), tDynOpt(`${n.label}Title`)));
+    this.openMenu(anchor, [h('div', { class: 'menu-title' }, t('toolbar.examplesTitle')), ...entries]);
   }
 
   private toggleTaskMenu(anchor: HTMLElement): void {
     const app = this.app;
     const item = (label: string, onClick: () => void, title = '') => this.item(label, onClick, title);
-    const entries: HTMLElement[] = [h('div', { class: 'menu-title' }, t('toolbar.exampleTasks'))];
-    EXAMPLE_TASKS.forEach((ex, i) => entries.push(item(ex.task.title, () => app.loadExampleTask(i))));
+    const entries: HTMLElement[] = [];
+    if (CATALOG_TASKS.length) entries.push(h('div', { class: 'menu-title' }, UNIT ? t('toolbar.unitTasks') : t('toolbar.exampleTasks')));
+    CATALOG_TASKS.forEach((ex, i) => entries.push(item(ex.task.title, () => app.loadExampleTask(i))));
     // Aufgabenordner: zusammenhängende Aufgaben, die aufeinander aufbauen
-    entries.push(h('div', { class: 'menu-title' }, t('toolbar.taskFolders')));
-    TASK_FOLDERS.forEach((f, fi) => {
+    if (CATALOG_FOLDERS.length) entries.push(h('div', { class: 'menu-title' }, t('toolbar.taskFolders')));
+    CATALOG_FOLDERS.forEach((f, fi) => {
       entries.push(item(`📁 ${f.title}`, () => app.loadFolderTask(fi, 0), f.text));
       f.tasks.forEach((ex, i) => {
         const it = item(ex.task.title, () => app.loadFolderTask(fi, i));
@@ -258,10 +253,12 @@ export class Toolbar {
     });
     entries.push(h('div', { class: 'menu-title' }, t('toolbar.openTaskTitle')));
     entries.push(item(t('toolbar.openTaskFile'), () => app.openFile()));
-    entries.push(h('div', { class: 'menu-title' }, t('toolbar.forTeachers')));
-    entries.push(item(t('toolbar.newTask'), () => app.startAuthoring()));
-    if (app.task && app.taskMode === 'student') entries.push(item(t('toolbar.editTask'), () => app.editTask()));
-    if (app.task && app.taskMode === 'author') entries.push(item(t('toolbar.testAsStudent'), () => app.testAsStudent()));
+    if (!UNIT || UNIT.teacher) {
+      entries.push(h('div', { class: 'menu-title' }, t('toolbar.forTeachers')));
+      entries.push(item(t('toolbar.newTask'), () => app.startAuthoring()));
+      if (app.task && app.taskMode === 'student') entries.push(item(t('toolbar.editTask'), () => app.editTask()));
+      if (app.task && app.taskMode === 'author') entries.push(item(t('toolbar.testAsStudent'), () => app.testAsStudent()));
+    }
     if (app.task) entries.push(item(t('toolbar.closeTask'), () => app.closeTask()));
     this.openMenu(anchor, entries);
   }
