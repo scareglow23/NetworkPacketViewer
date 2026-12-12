@@ -55,3 +55,15 @@ describe('Regel Port-VLAN mit erlaubten VLANs', () => {
     expect(ok()).toBe(false);
   });
 });
+
+describe('Longest Prefix Match', () => {
+  it('eine passendere statische Route (/26) schlägt das direkt verbundene Netz (/25)', async () => {
+    const { subnettingFolder } = await import('../src/task/folders');
+    const ex = subnettingFolder().tasks[4];
+    const r = evaluate(ex.task.checks, ex.task.start);
+    const byLabel = (s: string) => r.find((x) => x.label.startsWith(s))!;
+    expect(byLabel('PC A1').ok).toBe(true); // .10 liegt nur im /25
+    expect(byLabel('PC A2').ok).toBe(false); // .70 passt besser zur Route 192.168.50.64/26 → Router-2
+    expect(byLabel('PC B1').ok).toBe(true);
+  });
+});

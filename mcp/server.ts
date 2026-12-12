@@ -122,6 +122,7 @@ Standardmaske 255.255.255.0.
 
 # Prüfregeln (create_task.checks) – Geräte per Name
 - {"type":"ping","from":"PC1","to":"Server1"|"8.8.8.8"|"www.example.com","expect":true|false,"points":2,"hint":"..."}
+  (from: Endgerät, Router oder Layer-3-Switch)
 - {"type":"dhcp","device":"Laptop1","network":"192.168.2.0/24"}        // APIPA zählt nicht
 - {"type":"dns","from":"PC1","name":"www.schule.lan","expectIp":"192.168.1.10"}
 - {"type":"http","from":"PC1","url":"www.schule.lan","contains":"Willkommen","expect":true}

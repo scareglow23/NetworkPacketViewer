@@ -592,6 +592,7 @@ export class RouterDevice extends L3Device {
         const rtt = ok ? `, round-trip min/avg/max = ${Math.min(...times)}/${Math.round(times.reduce((a, b) => a + b, 0) / ok)}/${Math.max(...times)} ms` : '';
         print(`Success rate is ${Math.round((ok / count) * 100)} percent (${ok}/${count})${rtt}`);
         this.engine.result(this.cfg.id, t(ok ? 'host.pingOk' : 'host.pingTimeout', { target: ip }), ok ? 'ok' : 'fail', proto);
+        this.engine.userTest({ kind: 'ping', from: this.cfg.id, target, ip, ok: ok > 0 });
         done();
       }, src);
     };

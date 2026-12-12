@@ -602,6 +602,35 @@
         "admin": "PC Office",
         "teach": "PC Teaching"
       }
+    },
+    "fs": {
+      "title": "Troubleshooting IPv4 subnetting",
+      "text": "Five small networks with one fault each around subnet masks and address ranges – from easy to tricky. Find out what is wrong and fix it. Test the connections yourself with ping.",
+      "t1": {
+        "title": "1 · One PC is cut off",
+        "text": "All five PCs are connected to the same switch and should be in the network 192.168.1.0/24.\n\nPC4 cannot reach any of the other PCs, and the others cannot reach PC4.",
+        "hint": "Compare all of PC4's IP settings with those of the other PCs – not just the address."
+      },
+      "t2": {
+        "title": "2 · Almost the right address",
+        "text": "The PCs are in the network 10.10.10.64/26, the router is their gateway. The server is in a different network.\n\nPC2 reaches neither the other PCs nor the server. PC0 and PC1 have no problem.",
+        "hint": "Work out from which to which address the network 10.10.10.64/26 extends."
+      },
+      "t3": {
+        "title": "3 · Only some get through",
+        "text": "The four PCs are in the network 172.16.0.64/26, the router is their gateway. The server is in a different network.\n\nOnly some of the PCs reach the server. All PCs have the same mask and the same gateway.",
+        "hint": "Everything seems to be the same on the PCs. Which device has to send the replies back to the PCs?"
+      },
+      "t4": {
+        "title": "4 · Two sites",
+        "text": "Two sites with one router each are connected via a transfer network. Static routes to the other site are configured on both routers.\n\nThe sites cannot reach each other. Within each site everything works.",
+        "hint": "Can the two routers reach each other directly?"
+      },
+      "t5": {
+        "title": "5 · A new network",
+        "text": "Network B was newly connected via Router-2. According to the network plan:\n  Network A (on Router-1): 192.168.50.0/25\n  Network B (on Router-2): 192.168.50.128/26\n\nSince then, some PCs in network A no longer reach the server, others still do. Network B works.",
+        "hint": "Write down the address range of network A and network B – as they are actually configured."
+      }
     }
   },
   "file": {
@@ -1606,7 +1635,8 @@
     "labelPh": "empty = automatic description; your own text does not give away the solution",
     "selfTest": "Students must test connections themselves (ping, browser, nslookup)",
     "selfTestNote": "Test it yourself: a connection only counts once you have tested it yourself – with ping in the command prompt, the “Packet” tool, in the browser or with nslookup. Test again after a change.",
-    "selfTestAuthor": "For students, connections only count after their own test. Here you see the automatic result."
+    "selfTestAuthor": "For students, connections only count after their own test. Here you see the automatic result.",
+    "fromPinger": "From (end device or router)"
   },
   "toolbar": {
     "more": "More functions",

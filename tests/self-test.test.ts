@@ -89,3 +89,26 @@ describe('Selbst testen', () => {
     expect(score(r).points).toBe(score(r).max);
   });
 });
+
+describe('Router-Ping in der Checkliste', () => {
+  it('Subnetting Aufgabe 4: Router-A erreicht Router-B erst nach der Reparatur, eigener Router-Ping zählt', async () => {
+    const { subnettingFolder } = await import('../src/task/folders');
+    const { RouterDevice } = await import('../src/sim/devices/router');
+    const ex = subnettingFolder().tasks[3];
+    const rule = (topo: Topology) => evaluate(ex.task.checks, topo).find((r) => r.label.startsWith('Router-A'))!;
+    expect(rule(ex.task.start).ok).toBe(false);
+    const sol = ex.solution();
+    expect(rule(sol).ok).toBe(true);
+
+    // selbst in der Router-Konsole pingen
+    const engine = new Engine(structuredClone(sol));
+    const tests: UserTest[] = [];
+    engine.onUserTest = (x) => tests.push(x);
+    engine.runUntilIdle();
+    const ra = engine.device(engine.topo.devices.find((d) => d.name === 'Router-A')!.id) as InstanceType<typeof RouterDevice>;
+    ra.ping('10.0.0.2', () => {}, () => {});
+    engine.runUntilIdle();
+    const r = applySelfTests(evaluate(ex.task.checks, sol), tests, sol).find((x) => x.label.startsWith('Router-A'))!;
+    expect(r.ok).toBe(true);
+  });
+});

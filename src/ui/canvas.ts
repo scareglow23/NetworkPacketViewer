@@ -319,6 +319,7 @@ export class Canvas {
         <rect class="halo" x="-38" y="-32" width="76" height="${76 + (lines.length + macs.length) * 13}" rx="8"/>
         ${deviceIcon(dev.type)}
         <text class="name" y="36">${esc(dev.name)}</text>
+        ${ipPlate([...lines, ...macs])}
         ${lines.map((l, i) => `<text class="ip" y="${50 + i * 13}">${esc(l)}</text>`).join('')}
         ${macs.map((l, i) => `<text class="ip mac" y="${50 + (lines.length + i) * 13}">${esc(l)}</text>`).join('')}
       </g>`;
@@ -1015,6 +1016,18 @@ export function envelope(frame: Frame): string {
     <path d="M-12 -8 L0 1 L12 -8" fill="none" stroke="#fff" stroke-width="1.5"/>`;
 }
 
+/**
+ * Hinterlegtes Schild hinter den Adresszeilen, damit Kabel und Port-Beschriftungen nicht durch den Text
+ * scheinen. Breite in em der Schriftgröße (Monospace ≈ 0,6 em pro Zeichen), passt sich so auch der
+ * größeren Schrift im Präsentationsmodus an.
+ */
+function ipPlate(lines: string[]): string {
+  if (!lines.length) return '';
+  const chars = Math.max(...lines.map((l) => [...l].length));
+  const w = chars * 0.6 + 1;
+  return `<rect class="ip-plate" x="${(-w / 2).toFixed(2)}em" y="39" width="${w.toFixed(2)}em" height="${lines.length * 13 + 3}" rx="4"/>`;
+}
+
 /** Beschriftungszeilen unter einem Gerät (IP-Adressen). */
 function ipLines(dev: DeviceConfig, v6: boolean): string[] {
   switch (dev.type) {
@@ -1025,7 +1038,7 @@ function ipLines(dev: DeviceConfig, v6: boolean): string[] {
       return dev.wlan?.ssid ? [`SSID ${dev.wlan.ssid}${dev.wlan.key ? ' 🔒' : ''}`] : [];
     case 'router':
     case 'l3switch': {
-      const lines = dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}`);
+      const lines = dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}/${maskBits(p.mask)}`);
       if (v6) lines.push(...dev.ports.filter((p) => p.ip6).map((p) => `${p.name}: ${p.ip6}/${p.prefix6 ?? 64}`));
       return lines;
     }

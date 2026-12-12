@@ -14,7 +14,8 @@
   ],
   "folders": [
     { "id": "firmennetz", "fn": "firmennetzFolder", "i18n": "examples.ft" },
-    { "id": "fehlersuche-1", "fn": "beginnerFolder", "i18n": "examples.fe" }
+    { "id": "fehlersuche-1", "fn": "beginnerFolder", "i18n": "examples.fe" },
+    { "id": "fehlersuche-subnetting", "fn": "subnettingFolder", "i18n": "examples.fs" }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },

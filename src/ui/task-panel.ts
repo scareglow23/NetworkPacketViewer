@@ -375,7 +375,7 @@ export class TaskPanel {
         case 'ping': {
           const isDev = !!findRef(topo, d.to);
           fields.push(
-            row(t('taskPanel.fromHost'), select(hostOpts(), toId(d.from), (v) => set('from', v))),
+            row(t('taskPanel.fromPinger'), select(deviceOpts((ty) => isEndDevice(ty) || ty === 'router' || ty === 'l3switch'), toId(d.from), (v) => set('from', v))),
             row(t('taskPanel.toDevice'), select([['', t('taskPanel.ipBelow')], ...deviceOpts()], isDev ? toId(d.to) : '', (v) => { set('to', v); build(); })),
             isDev ? h('span') : row(t('taskPanel.orTarget'), input(d.to, (v) => set('to', v.trim()), t('taskPanel.egTarget'))),
             row(t('taskPanel.expectation'), expectSel(d.expect, t('taskPanel.reachable'), t('taskPanel.notReachable'))),

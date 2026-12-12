@@ -149,18 +149,22 @@ function builder() {
   };
   const link = (a: DeviceConfig, pa: number, b: DeviceConfig, pb: number) => connect(topo, { device: a.id, port: pa }, { device: b.id, port: pb });
   /** PC mit fester Adresse (Maske /24) */
-  const pc = (x: number, y: number, ip: string, gateway = '', dns = '') =>
+  const pc = (x: number, y: number, ip: string, gateway = '', dns = '', mask = '255.255.255.0') =>
     add('pc', x, y, (d) => {
       d.ports[0].ip = ip;
-      d.ports[0].mask = '255.255.255.0';
+      d.ports[0].mask = mask;
       d.gateway = gateway;
       d.dns = dns;
     });
   return { topo, add, link, pc };
 }
 
-export function beginnerFolder(): TaskFolder {
-  const k = (n: number, key: string) => tDyn(`examples.fe.t${n}.${key}`);
+/**
+ * Hilfen für Fehlersuche-Sammlungen: Jede Aufgabe ist ein eigenes kleines Netz mit einem Fehler,
+ * die Schüler müssen Verbindungen selbst testen. Texte unter <prefix>.t<n>.title/text/hint.
+ */
+function faultHelpers(prefix: string) {
+  const k = (n: number, key: string) => tDyn(`${prefix}.t${n}.${key}`);
   const make = (n: number, topo: Topology, checks: CheckDraft[], fix: (t: Topology) => void): ExampleTask => {
     const task = emptyTask(topo);
     task.title = k(n, 'title');
@@ -179,8 +183,16 @@ export function beginnerFolder(): TaskFolder {
     };
   };
   const byId = (topo: Topology, id: string) => topo.devices.find((d) => d.id === id)!;
+  /** Ping-Regeln mit dem Hinweis der Aufgabe, 2 Punkte */
   const pings = (pairs: [DeviceConfig, DeviceConfig][], n: number, expect = true): CheckDraft[] =>
     pairs.map(([a, b]) => ({ type: 'ping', from: a.id, to: b.id, expect, points: 2, hint: k(n, 'hint') }));
+  /** Ping-Regel ohne Hinweis, 1 Punkt (zeigt, was schon geht – darf beim Beheben nicht kaputtgehen) */
+  const ping1 = (a: DeviceConfig, b: DeviceConfig): CheckDraft => ({ type: 'ping', from: a.id, to: b.id, expect: true, points: 1 });
+  return { k, make, byId, pings, ping1 };
+}
+
+export function beginnerFolder(): TaskFolder {
+  const { k, make, byId, pings } = faultHelpers('examples.fe');
 
   // 1: Ein PC hat keine IP-Adresse
   const e1 = (() => {
@@ -288,4 +300,148 @@ export function beginnerFolder(): TaskFolder {
 
 const byType = (topo: Topology, type: DeviceType) => topo.devices.find((d) => d.type === type)!;
 
-export const TASK_FOLDERS: TaskFolder[] = [/* @__PURE__ */ firmennetzFolder(), /* @__PURE__ */ beginnerFolder()];
+// ---------- Fehlersuche IPv4-Subnetting ----------
+// Fünf Netze mit je einem Fehler rund um Masken und Adressbereiche; Verbindungen selbst testen.
+
+const M24 = '255.255.255.0';
+const M25 = '255.255.255.128';
+const M26 = '255.255.255.192';
+const M27 = '255.255.255.224';
+const M30 = '255.255.255.252';
+
+export function subnettingFolder(): TaskFolder {
+  const { make, byId, pings, ping1 } = faultHelpers('examples.fs');
+  const ifc = (d: DeviceConfig, i: number, ip: string, mask: string) => Object.assign(d.ports[i], { ip, mask });
+
+  // 1: Ein PC hat eine zu kleine Maske (/25) und liegt damit aus seiner Sicht in einem anderen Netz
+  const s1 = (() => {
+    const { topo, add, link, pc } = builder();
+    const sw = add('switch', 480, 120);
+    const ips = ['192.168.1.10', '192.168.1.11', '192.168.1.12', '192.168.1.13', '192.168.1.200'];
+    const pcs = ips.map((ip, i) => pc(100 + i * 190, 340, ip, '', '', i === 4 ? M25 : M24));
+    pcs.forEach((d, i) => link(d, 0, sw, i));
+    const [p0, p1, p2, , x] = pcs;
+    return make(1, topo, [...pings([[x, p0], [x, p2], [p1, x]], 1), ping1(p0, p1)], (s) => (byId(s, x.id).ports[0].mask = M24));
+  })();
+
+  // 2: Adresse sieht passend aus, liegt aber im nächsten /26 (10.10.10.130 statt .65–.126)
+  const s2 = (() => {
+    const { topo, add, link, pc } = builder();
+    const r = add('router', 470, 100, (d) => {
+      ifc(d, 0, '10.10.10.65', M26);
+      ifc(d, 1, '10.20.0.1', M24);
+    });
+    const sw = add('switch', 300, 240);
+    const p0 = pc(120, 420, '10.10.10.66', '10.10.10.65', '', M26);
+    const p1 = pc(300, 440, '10.10.10.67', '10.10.10.65', '', M26);
+    const x = pc(480, 420, '10.10.10.130', '10.10.10.65', '', M26);
+    const srv = add('server', 720, 300, (d) => {
+      ifc(d, 0, '10.20.0.10', M24);
+      d.gateway = '10.20.0.1';
+    });
+    link(r, 0, sw, 0);
+    [p0, p1, x].forEach((d, i) => link(d, 0, sw, i + 1));
+    link(r, 1, srv, 0);
+    return make(2, topo, [...pings([[x, p0], [x, srv], [p1, x]], 2), ping1(p0, srv)], (s) => (byId(s, x.id).ports[0].ip = '10.10.10.68'));
+  })();
+
+  // 3: Router-Schnittstelle mit /27 statt /26 – Antworten an PCs ab .96 findet der Router nicht
+  const s3 = (() => {
+    const { topo, add, link, pc } = builder();
+    const r = add('router', 470, 100, (d) => {
+      ifc(d, 0, '172.16.0.65', M27);
+      ifc(d, 1, '172.16.1.1', M24);
+    });
+    const sw = add('switch', 330, 240);
+    const pcs = ['172.16.0.70', '172.16.0.80', '172.16.0.100', '172.16.0.120'].map((ip, i) => pc(90 + i * 170, 420, ip, '172.16.0.65', '', M26));
+    const srv = add('server', 760, 300, (d) => {
+      ifc(d, 0, '172.16.1.10', M24);
+      d.gateway = '172.16.1.1';
+    });
+    link(r, 0, sw, 0);
+    pcs.forEach((d, i) => link(d, 0, sw, i + 1));
+    link(r, 1, srv, 0);
+    const [p0, p1, p2, p3] = pcs;
+    return make(3, topo, [...pings([[p2, srv], [p3, srv]], 3), ping1(p0, srv), ping1(p1, srv)], (s) => (byId(s, r.id).ports[0].mask = M26));
+  })();
+
+  // 4: Transfernetz /30 – Router B hat 10.0.0.6 (nächstes /30) statt 10.0.0.2
+  const s4 = (() => {
+    const { topo, add, link, pc } = builder();
+    const ra = add('router', 300, 110, (d) => {
+      d.name = 'Router-A';
+      ifc(d, 0, '192.168.10.1', M24);
+      ifc(d, 1, '10.0.0.1', M30);
+      d.routes = [{ network: '192.168.20.0', mask: M24, nextHop: '10.0.0.2' }];
+    });
+    const rb = add('router', 680, 110, (d) => {
+      d.name = 'Router-B';
+      ifc(d, 0, '192.168.20.1', M24);
+      ifc(d, 1, '10.0.0.6', M30);
+      d.routes = [{ network: '192.168.10.0', mask: M24, nextHop: '10.0.0.1' }];
+    });
+    const swa = add('switch', 300, 250);
+    const swb = add('switch', 680, 250);
+    const named = (d: DeviceConfig, name: string) => ((d.name = name), d);
+    const a1 = named(pc(180, 420, '192.168.10.10', '192.168.10.1'), 'PC A1');
+    const a2 = named(pc(380, 420, '192.168.10.11', '192.168.10.1'), 'PC A2');
+    const b1 = named(pc(580, 420, '192.168.20.10', '192.168.20.1'), 'PC B1');
+    const b2 = named(pc(780, 420, '192.168.20.11', '192.168.20.1'), 'PC B2');
+    link(ra, 1, rb, 1);
+    link(ra, 0, swa, 0);
+    link(rb, 0, swb, 0);
+    link(a1, 0, swa, 1);
+    link(a2, 0, swa, 2);
+    link(b1, 0, swb, 1);
+    link(b2, 0, swb, 2);
+    return make(4, topo, [...pings([[ra, rb], [a1, b1], [b2, a2]], 4), ping1(a1, a2), ping1(b1, b2)], (s) => (byId(s, rb.id).ports[1].ip = '10.0.0.2'));
+  })();
+
+  // 5: VLSM – Netz B an Router-2 ist als 192.168.50.64/26 statt .128/26 eingerichtet und überschneidet sich
+  // mit Netz A (/25). Router-1 schickt wegen der passenderen /26-Route Antworten an .64–.127 zu Router-2.
+  const s5 = (() => {
+    const { topo, add, link, pc } = builder();
+    const srv = add('server', 110, 110, (d) => {
+      ifc(d, 0, '10.1.1.10', M24);
+      d.gateway = '10.1.1.1';
+    });
+    const r1 = add('router', 400, 110, (d) => {
+      d.name = 'Router-1';
+      ifc(d, 0, '192.168.50.1', M25);
+      ifc(d, 1, '10.0.0.1', M30);
+      ifc(d, 2, '10.1.1.1', M24);
+      d.routes = [{ network: '192.168.50.64', mask: M26, nextHop: '10.0.0.2' }];
+    });
+    const r2 = add('router', 740, 110, (d) => {
+      d.name = 'Router-2';
+      ifc(d, 0, '192.168.50.65', M26);
+      ifc(d, 1, '10.0.0.2', M30);
+      d.routes = [{ network: '0.0.0.0', mask: '0.0.0.0', nextHop: '10.0.0.1' }];
+    });
+    const swa = add('switch', 400, 260);
+    const swb = add('switch', 740, 260);
+    const named = (d: DeviceConfig, name: string) => ((d.name = name), d);
+    const a1 = named(pc(240, 430, '192.168.50.10', '192.168.50.1', '', M25), 'PC A1');
+    const a2 = named(pc(400, 450, '192.168.50.70', '192.168.50.1', '', M25), 'PC A2');
+    const a3 = named(pc(560, 430, '192.168.50.100', '192.168.50.1', '', M25), 'PC A3');
+    const b1 = named(pc(680, 450, '192.168.50.66', '192.168.50.65', '', M26), 'PC B1');
+    const b2 = named(pc(840, 430, '192.168.50.67', '192.168.50.65', '', M26), 'PC B2');
+    link(r1, 2, srv, 0);
+    link(r1, 1, r2, 1);
+    link(r1, 0, swa, 0);
+    link(r2, 0, swb, 0);
+    [a1, a2, a3].forEach((d, i) => link(d, 0, swa, i + 1));
+    [b1, b2].forEach((d, i) => link(d, 0, swb, i + 1));
+    return make(5, topo, [...pings([[a2, srv], [a3, srv], [r1, a2]], 5), ping1(a1, srv), ping1(b1, srv), ping1(b2, srv)], (s) => {
+      byId(s, r1.id).routes = [{ network: '192.168.50.128', mask: M26, nextHop: '10.0.0.2' }];
+      byId(s, r2.id).ports[0].ip = '192.168.50.129';
+      byId(s, b1.id).ports[0].ip = '192.168.50.130';
+      byId(s, b2.id).ports[0].ip = '192.168.50.131';
+      byId(s, b1.id).gateway = byId(s, b2.id).gateway = '192.168.50.129';
+    });
+  })();
+
+  return { title: t('examples.fs.title'), text: t('examples.fs.text'), tasks: [s1, s2, s3, s4, s5] };
+}
+
+export const TASK_FOLDERS: TaskFolder[] = [/* @__PURE__ */ firmennetzFolder(), /* @__PURE__ */ beginnerFolder(), /* @__PURE__ */ subnettingFolder()];

@@ -212,20 +212,28 @@ export abstract class L3Device extends SimDevice {
     return null;
   }
 
-  /** Routing-Entscheidung: direkt verbunden → statische Route (längster Präfix) → Default-Gateway. */
+  /**
+   * Routing-Entscheidung wie bei echten Routern: die passendste Route gewinnt (Longest Prefix Match) –
+   * über direkt verbundene Netze und Routen hinweg. Bei gleicher Präfixlänge gewinnt das direkt
+   * verbundene Netz (Distanz 0), dann die Reihenfolge der Routen. Zuletzt das Default-Gateway.
+   */
   route(dst: string): RouteResult | null {
     if (!isValidIp(dst)) return null;
-    const direct = this.connectedPort(dst);
-    if (direct !== null) return { port: direct, nextHop: dst };
-    const routes = this.routes()
-      .filter((r) => isValidIp(r.network) && isValidMask(r.mask) && isValidIp(r.nextHop))
-      .sort((a, b) => prefixLength(b.mask) - prefixLength(a.mask));
-    for (const r of routes) {
-      if (sameSubnet(dst, r.network, r.mask)) {
-        const p = this.connectedPort(r.nextHop);
-        if (p !== null) return { port: p, nextHop: r.nextHop };
-      }
+    let best: (RouteResult & { len: number }) | null = null;
+    for (let i = 0; i < this.cfg.ports.length; i++) {
+      const p = this.cfg.ports[i];
+      if (!this.portConfigured(i) || !sameSubnet(dst, p.ip, p.mask)) continue;
+      const len = prefixLength(p.mask);
+      if (!best || len > best.len) best = { port: i, nextHop: dst, len };
     }
+    for (const r of this.routes()) {
+      if (!isValidIp(r.network) || !isValidMask(r.mask) || !isValidIp(r.nextHop) || !sameSubnet(dst, r.network, r.mask)) continue;
+      const len = prefixLength(r.mask);
+      if (best && len <= best.len) continue;
+      const p = this.connectedPort(r.nextHop);
+      if (p !== null) best = { port: p, nextHop: r.nextHop, len };
+    }
+    if (best) return { port: best.port, nextHop: best.nextHop };
     if (isValidIp(this.cfg.gateway)) {
       const p = this.connectedPort(this.cfg.gateway);
       if (p !== null) return { port: p, nextHop: this.cfg.gateway };

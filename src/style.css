@@ -871,6 +871,9 @@ tr.result.fail td:last-child { color: #8a1c1c; }
 #app.present .dev text.name { font-size: 15px; }
 #app.present .dev text.ip { font-size: 13px; }
 .dev text.ip.mac { fill: var(--muted); font-size: 10px; }
+/* Schild hinter den Adressen: Kabel und Port-Beschriftungen scheinen nicht mehr durch */
+.dev rect.ip-plate { font-size: 11px; fill: var(--canvas); fill-opacity: .92; stroke: var(--border); stroke-width: .75; pointer-events: none; }
+#app.present .dev rect.ip-plate { font-size: 13px; }
 #app.present .dev text.ip.mac { font-size: 12px; }
 #app.present .link text.port { font-size: 12px; }
 #app.present .link .wire { stroke-width: 3; }

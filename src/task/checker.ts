@@ -3,6 +3,7 @@ import { Engine, type UserTest } from '../sim/engine';
 import { HostDevice, isApipa } from '../sim/devices/host';
 import { SwitchDevice } from '../sim/devices/switch';
 import { L3SwitchDevice } from '../sim/devices/l3switch';
+import { RouterDevice } from '../sim/devices/router';
 import { defaultRouteOf, isEndDevice, isRouting, parseVlanList, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { findRef, newId, describeCheck, type Check, type ConfigCheck } from '../model/task';
 import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask } from '../net/addr';
@@ -42,16 +43,22 @@ class Sandbox {
     return dev;
   }
 
-  ping(h: HostDevice, target: string): boolean {
+  /** Gerät, von dem aus gepingt wird: Endgerät oder Router/Layer-3-Switch (Konsole) */
+  pinger(ref: string): HostDevice | RouterDevice | string {
+    const cfg = findRef(this.topo, ref);
+    if (!cfg) return t('checker.notFound', { ref });
+    const dev = this.engine.device(cfg.id);
+    if (dev instanceof HostDevice || dev instanceof RouterDevice) return dev;
+    return t('checker.notHost', { name: cfg.name });
+  }
+
+  ping(h: HostDevice | RouterDevice, target: string): boolean {
     let ok = false;
-    h.ping(
-      target,
-      (l) => {
-        if (l.startsWith('Antwort von') && l.includes('Bytes=')) ok = true;
-      },
-      () => {},
-      2,
-    );
+    // Endgerät: Windows-Ausgabe, Router: Cisco-Ausgabe
+    const print = (l: string) => {
+      if ((l.startsWith('Antwort von') && l.includes('Bytes=')) || /^Success rate is [1-9]/.test(l)) ok = true;
+    };
+    h.ping(target, print, () => {}, 2);
     this.engine.runUntilIdle();
     return ok;
   }
@@ -176,7 +183,7 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
     }
     case 'ping': {
       const s = box();
-      const h = s.host(c.from);
+      const h = s.pinger(c.from);
       if (typeof h === 'string') return { ok: false, detail: h };
       const target = findRef(s.topo, c.to);
       const ips = target

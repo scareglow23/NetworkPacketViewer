@@ -602,6 +602,35 @@
         "admin": "PC Verwaltung",
         "teach": "PC Unterricht"
       }
+    },
+    "fs": {
+      "title": "Fehlersuche IPv4-Subnetting",
+      "text": "Fünf kleine Netze mit je einem Fehler rund um Subnetzmasken und Adressbereiche – von leicht bis knifflig. Finde heraus, was nicht stimmt, und behebe es. Teste die Verbindungen selbst mit ping.",
+      "t1": {
+        "title": "1 · Ein PC ist abgeschnitten",
+        "text": "Alle fünf PCs hängen am selben Switch und sollen im Netz 192.168.1.0/24 sein.\n\nPC4 erreicht keinen der anderen PCs, und die anderen erreichen PC4 nicht.",
+        "hint": "Vergleiche alle IP-Einstellungen von PC4 mit denen der anderen PCs – nicht nur die Adresse."
+      },
+      "t2": {
+        "title": "2 · Fast die richtige Adresse",
+        "text": "Die PCs sind im Netz 10.10.10.64/26, der Router ist ihr Gateway. Der Server steht in einem anderen Netz.\n\nPC2 erreicht weder die anderen PCs noch den Server. PC0 und PC1 haben kein Problem.",
+        "hint": "Rechne aus, von welcher bis zu welcher Adresse das Netz 10.10.10.64/26 reicht."
+      },
+      "t3": {
+        "title": "3 · Nur ein Teil kommt durch",
+        "text": "Die vier PCs sind im Netz 172.16.0.64/26, der Router ist ihr Gateway. Der Server steht in einem anderen Netz.\n\nNur ein Teil der PCs erreicht den Server. Alle PCs haben dieselbe Maske und dasselbe Gateway.",
+        "hint": "An den PCs scheint alles gleich zu sein. Welches Gerät muss die Antworten an die PCs zurückschicken?"
+      },
+      "t4": {
+        "title": "4 · Zwei Standorte",
+        "text": "Zwei Standorte mit je einem Router sind über ein Transfernetz verbunden. Auf beiden Routern sind statische Routen zum anderen Standort eingetragen.\n\nDie Standorte erreichen sich nicht. Innerhalb jedes Standorts funktioniert alles.",
+        "hint": "Können sich die beiden Router direkt erreichen?"
+      },
+      "t5": {
+        "title": "5 · Ein neues Netz",
+        "text": "Über Router-2 wurde Netz B neu angeschlossen. Laut Netzplan gilt:\n  Netz A (an Router-1): 192.168.50.0/25\n  Netz B (an Router-2): 192.168.50.128/26\n\nSeitdem erreichen manche PCs in Netz A den Server nicht mehr, andere schon. Netz B funktioniert.",
+        "hint": "Schreibe für Netz A und Netz B den Adressbereich auf – so, wie sie tatsächlich eingerichtet sind."
+      }
     }
   },
   "file": {
@@ -1606,7 +1635,8 @@
     "labelPh": "leer = automatische Beschreibung; eigener Text verrät die Lösung nicht",
     "selfTest": "Verbindungen müssen die Schüler selbst testen (Ping, Browser, nslookup)",
     "selfTestNote": "Selbst testen: Eine Verbindung zählt erst, wenn du sie selbst getestet hast – mit ping in der Eingabeaufforderung, dem Werkzeug „Paket“, im Browser oder mit nslookup. Nach einer Änderung erneut testen.",
-    "selfTestAuthor": "Für Schüler zählen Verbindungen erst nach einem eigenen Test. Hier siehst du das automatische Ergebnis."
+    "selfTestAuthor": "Für Schüler zählen Verbindungen erst nach einem eigenen Test. Hier siehst du das automatische Ergebnis.",
+    "fromPinger": "Von (Endgerät oder Router)"
   },
   "toolbar": {
     "more": "Weitere Funktionen",
