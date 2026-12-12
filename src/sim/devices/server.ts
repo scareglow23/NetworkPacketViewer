@@ -58,7 +58,8 @@ export class ServerDevice extends HostDevice {
   protected onTcpServer(pkt: IpPacket, seg: TcpSegment, port: number): void {
     const s = this.cfg.services;
     if (s && seg.dstPort === 80 && s.http.enabled) {
-      serveHttp(this, pkt, seg, () => s.http.page);
+      // Platzhalter wie bei „Wie ist meine IP?“-Seiten: Absender, so wie er beim Server ankommt (z. B. nach NAT)
+      serveHttp(this, pkt, seg, () => s.http.page.replace(/\{\{client-ip\}\}/g, pkt.src).replace(/\{\{client-port\}\}/g, String(seg.srcPort)));
       return;
     }
     super.onTcpServer(pkt, seg, port);

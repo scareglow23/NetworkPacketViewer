@@ -794,6 +794,21 @@
       },
       "addrOf": "{dev}: Adresse und Maske passen zu „{net}“",
       "addrTransfer": "{dev}: Adresse und Maske passen zum Transfernetz"
+    },
+    "nat": {
+      "server": "Wer-bin-ich-Server",
+      "page": "Deine Anfrage kam bei mir an von:<br><b style=\"font-size:1.4em\">{{client-ip}} : {{client-port}}</b><br>(IP-Adresse : Quellport, so wie ich sie sehe)",
+      "inside": "Innen – privat (Inside local)",
+      "outside": "Außen – Internet (öffentliche Adressen)",
+      "todo": "So geht's:\n1. Simulation, Protokolle: nur HTTP\n2. PC0, PC1, Notebook0: Browser → www.wer-bin-ich.example\n3. Welche Adresse und welchen Port sieht der Server?\n4. Router0 → Status: NAT-Tabelle vergleichen\n5. Paket vor und hinter Router0 anklicken",
+      "router": "NAT/PAT an Router0:\ninnen 192.168.1.x : Port\n→ außen 203.0.113.2 : Port\n(neuer Port nur, wenn schon belegt)"
+    },
+    "t12": {
+      "title": "12 – NAT und PAT verstehen",
+      "text": "Drei Geräte im LAN (192.168.1.0/24) teilen sich eine öffentliche Adresse des Routers: 203.0.113.2.\n\nVorbereitung\nSchalte rechts auf „Simulation“. Klicke bei den Protokollen auf „Keine“ und dann nur auf „ICMP“.\n\n1. Ohne NAT\nPC0 doppelklicken → Eingabeaufforderung → ping 8.8.8.8, dann „Abspielen“. Wie weit kommt das Paket? Warum kommt keine Antwort zurück?\n\n2. NAT einschalten\nRouter0 doppelklicken → NAT → aktivieren. Pinge 8.8.8.8 noch einmal.\n\n3. Vorher – nachher\nKlicke in der Ereignisliste den Ping vor Router0 (Switch0 → Router0) und dahinter (Router0 → Switch1) an. Was hat der Router geändert? Was passiert mit der Antwort?\n\n4. Drei Clients, eine Adresse\nProtokolle: „Keine“, dann nur „HTTP“. Öffne an PC0, PC1 und Notebook0 nacheinander im Browser www.wer-bin-ich.example. Notiere jeweils Adresse und Port, die der Server anzeigt.\n\n5. NAT-Tabelle\nRouter0 → Reiter „Status“. Alle drei Clients haben innen denselben Quellport. Bei wem hat der Router den Port geändert – und warum?\n\nZum Nachdenken: Woran erkennt der Router, zu welchem Client eine Antwort gehört? Kann jemand aus dem Internet von sich aus PC1 erreichen?",
+      "page": "{dev} öffnet die Wer-bin-ich-Seite über NAT",
+      "hNat": "Private Adressen werden im Internet nicht geroutet. Was muss der Router mit der Absenderadresse machen?",
+      "hPage": "Ist NAT an Router0 eingeschaltet? Die Seite muss die öffentliche Adresse des Routers zeigen."
     }
   },
   "file": {
@@ -1032,7 +1047,7 @@
       "ttl": "Jeder Router verringert den Wert um 1 – bei 0 wird das Paket verworfen (keine Endlosschleifen).",
       "srcIp": "NAT: Die private Quelladresse wird durch die öffentliche WAN-Adresse ersetzt.",
       "dstIp": "NAT (Rückweg): Die öffentliche Adresse wird wieder in die private Adresse übersetzt.",
-      "pat": "PAT: Port bzw. ID werden umgeschrieben, damit mehrere Geräte eine öffentliche Adresse teilen können.",
+      "pat": "PAT: Ist der Port bzw. die ID außen schon von einem anderen Gerät belegt, schreibt der Router sie um – so können sich mehrere Geräte eine öffentliche Adresse teilen.",
       "relay": "DHCP-Relay: Der Router schickt die DHCP-Nachricht als Unicast zum Server bzw. als Broadcast zurück ins Client-Netz.",
       "wrap": {
         "ip": "VPN: Neuer äußerer IP-Header von der eigenen WAN-Adresse zur Gegenstelle. Die echten Adressen stecken verschlüsselt im Paket.",
@@ -1379,7 +1394,7 @@
       "natInside": "innen (inside)",
       "natOutside": "außen (outside)",
       "natNoWan": "NAT ist eingeschaltet, aber der WAN-Port hat noch keine IP-Adresse – es wird nichts übersetzt.",
-      "natTableNote": "Pakete aus dem LAN ins Internet bekommen als Absender die WAN-Adresse {wan} mit eigenem Port (PAT). Antworten an diesen Port werden anhand der Tabelle an die innere Adresse zurückgegeben. Bei ICMP steht statt des Ports die Ping-ID. „statisch“ = Portweiterleitung.",
+      "natTableNote": "Pakete aus dem LAN ins Internet bekommen als Absender die WAN-Adresse {wan} (NAT). Der Port bleibt, solange er außen frei ist; benutzt ein zweites Gerät denselben Port, bekommt es den nächsten freien (PAT). Antworten werden anhand der Tabelle an die innere Adresse zurückgegeben. Bei ICMP steht statt des Ports die Ping-ID. „statisch“ = Portweiterleitung.",
       "colInsideLocal": "Innen lokal (privat)",
       "colInsideGlobal": "Innen global (WAN)",
       "colOutsideGlobal": "Außen (Ziel)",
@@ -1894,6 +1909,8 @@
     "exFirmennetz": "Firmennetz mit Layer-3-Core",
     "exFirmennetzTitle": "Firmennetz über drei Etagen und ein Rechenzentrum, fertig konfiguriert: VLAN 10/20/30/40 aus 172.16.0.0/12 (vier /14-Netze, Gateway = letzte Adresse), VLAN 99 = 10.0.0.0/8. Der Core-Switch (Layer 3) routet zwischen den VLANs; Port 1–3 sind Trunks zu den Etagen, Port 7 geht ins Rechenzentrum, Port 8 ist geroutet (192.168.250.1/30) zum Router mit NAT. Server1 verteilt per DHCP-Relay Adressen für alle VLANs. Im Internet: die DNS-Einträge der Firma mit CNAME ftp.firma.example → ftp1.firma.example.",
     "taskFolders": "Aufgabensammlungen",
-    "unitTasks": "Aufgaben"
+    "unitTasks": "Aufgaben",
+    "exNat": "NAT und PAT nachvollziehen",
+    "exNatTitle": "Drei Clients im privaten LAN teilen sich eine öffentliche Adresse. Der Server im Internet zeigt, mit welcher Adresse und welchem Port die Anfrage ankommt. NAT-Tabelle: Router0 → Status"
   }
 }

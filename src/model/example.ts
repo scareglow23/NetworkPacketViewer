@@ -1,5 +1,5 @@
 // Beispielnetz: PC, Notebook, Handy, Server → Switch → Router (NAT, DHCP) → Internet
-import { connect, createDevice, defaultFirewall, setDefaultRoute, setWlanMode, sviName, type DeviceConfig, type DeviceType, type Topology } from './topology';
+import { connect, createDevice, createNote, defaultFirewall, setDefaultRoute, setWlanMode, sviName, type DeviceConfig, type DeviceType, type Topology } from './topology';
 import { randomMac } from '../net/addr';
 import { t } from '../i18n';
 
@@ -747,6 +747,50 @@ export function createFirmennetzDemo(): Topology {
 }
 
 /** Beispielnetze im Menü „Beispiel“ (Schlüssel = Menüeintrag) */
+/** Name des Servers im Internet im NAT-Beispiel (im Internet-DNS) */
+export const NAT_SERVER_HOST = 'www.wer-bin-ich.example';
+
+/**
+ * NAT/PAT zum Nachvollziehen: drei Clients im privaten LAN, ein Router mit nur einer öffentlichen Adresse,
+ * dahinter ein echter Server im Internet. Seine Webseite zeigt, mit welcher Adresse und welchem Port die
+ * Anfrage ankommt. Alle Clients starten mit demselben Quellport (49152) – der Router muss sie per PAT
+ * auf verschiedene öffentliche Ports abbilden. Bereiche und Notizen erklären innen/außen und was zu tun ist.
+ *
+ *   PC0, PC1, Notebook0 (192.168.1.0/24) ─ Switch ─ Gi0/0 [Router0 NAT/PAT] WAN 203.0.113.2 ─ Switch ─ Internet, Server 203.0.113.80
+ */
+export function createNatDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const lanSw = add('switch', 270, 250);
+  const clients = [host('pc', 110, 420, '192.168.1.10', '192.168.1.1'), host('pc', 270, 450, '192.168.1.11', '192.168.1.1'), host('laptop', 430, 420, '192.168.1.12', '192.168.1.1')];
+  for (const c of clients) c.dns = '8.8.8.8';
+  const r = add('router', 640, 250, (d) => {
+    Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
+    setDefaultRoute(d, '203.0.113.1');
+    d.nat = true;
+  });
+  const isp = add('switch', 940, 250);
+  const inet = add('internet', 940, 90, (d) => d.services?.dns.records.push({ name: NAT_SERVER_HOST, ip: '203.0.113.80' }));
+  const srv = host('server', 1060, 430, '203.0.113.80', '203.0.113.1');
+  srv.name = t('examples.nat.server');
+  if (srv.services) srv.services.http.page = `<!doctype html>\n<html><body style="font-family:sans-serif">\n  <h1>${t('examples.nat.server')}</h1>\n  <p>${t('examples.nat.page')}</p>\n</body></html>`;
+  clients.forEach((c, i) => link(c, 0, lanSw, i + 1));
+  link(r, 0, lanSw, 0);
+  link(r, 2, isp, 0);
+  link(inet, 0, isp, 1);
+  link(srv, 0, isp, 2);
+  // Beschriftung: innen (privat) und außen (öffentlich), Router dazwischen; Anleitung als Notizen
+  topo.notes = [
+    createNote('area', 30, 190, t('examples.nat.inside'), { w: 520, h: 360 }),
+    createNote('area', 790, 20, t('examples.nat.outside'), { w: 420, h: 530 }),
+    createNote('note', 30, 0, t('examples.nat.todo')),
+    createNote('note', 560, 360, t('examples.nat.router')),
+  ];
+  topo.notes[0].color = 'green';
+  topo.notes[3].color = 'blue';
+  return topo;
+}
+
 export const EXAMPLE_NETWORKS = {
   klein: createStarter,
   schule: createExample,
@@ -757,6 +801,7 @@ export const EXAMPLE_NETWORKS = {
   wlan: createWlanDemo,
   dmz: createDmzDemo,
   dmzNat: createDmzNatDemo,
+  nat: createNatDemo,
   vpn: createVpnDemo,
   vpnRa: createVpnRaDemo,
   dns: createDnsDemo,

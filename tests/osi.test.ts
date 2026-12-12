@@ -102,13 +102,14 @@ describe('Vorheriger Hop', () => {
     expect(hopChanges(prev!.frame!, e.frame!, 'switch').some((c) => c.changed)).toBe(false);
   });
 
-  it('NAT: Quell-IP und ICMP-ID werden ersetzt', () => {
+  it('NAT: Quell-IP wird ersetzt, die freie ICMP-ID bleibt erhalten (Port-Erhaltung)', () => {
     const { engine, find } = run('203.0.113.1');
     const e = find('R1', 'Internet');
     const prev = previousHop(engine.log, e.frame!, e.link!, e.time - 1);
     expect(prev).not.toBeNull();
     const changed = hopChanges(prev!.frame!, e.frame!, 'router').filter((c) => c.changed);
-    expect(changed.map((c) => c.field)).toEqual(expect.arrayContaining(['Quell-IP', 'ICMP-ID']));
+    expect(changed.map((c) => c.field)).toContain('Quell-IP');
+    expect(changed.map((c) => c.field)).not.toContain('ICMP-ID');
     expect(changed.find((c) => c.field === 'Quell-IP')?.why).toContain('NAT');
   });
 

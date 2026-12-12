@@ -65,7 +65,6 @@ export class RouterDevice extends L3Device {
   readonly dhcp6Server = new Dhcp6Server();
   private natOut = new Map<string, NatEntry>();
   private natIn = new Map<string, NatEntry>();
-  private natNext = 1024;
   /** Firewall: erlaubte Verbindungen (Hinrichtung) und Trefferzähler je Regel */
   private fwFlows = new Set<string>();
   readonly fwHits = new Map<number, number>();
@@ -112,7 +111,6 @@ export class RouterDevice extends L3Device {
     this.dhcp6Server.reset();
     this.natOut.clear();
     this.natIn.clear();
-    this.natNext = 1024;
   }
 
   /** Statische Routen zuerst: Bei gleicher Präfixlänge gewinnt die statische Route (Administrative Distanz 1 < RIP 120) */
@@ -783,10 +781,7 @@ export class RouterDevice extends L3Device {
         e = { proto, insideIp: pkt.src, insidePort, publicPort: f.port, outsideIp: pkt.dst, outsidePort, packetsOut: 0, packetsIn: 0, static: true };
         this.natOut.set(outKey, e);
       } else {
-        // PAT: Ports, die eine Portweiterleitung belegt, nicht vergeben
-        while (this.forwardTo(proto, this.natNext)) this.natNext++;
-        e = { proto, insideIp: pkt.src, insidePort, publicPort: this.natNext++, outsideIp: pkt.dst, outsidePort, packetsOut: 0, packetsIn: 0 };
-        if (this.natNext > 65000) this.natNext = 1024;
+        e = { proto, insideIp: pkt.src, insidePort, publicPort: this.patPort(proto, insidePort), outsideIp: pkt.dst, outsidePort, packetsOut: 0, packetsIn: 0 };
         this.natOut.set(outKey, e);
         this.natIn.set(`${proto}:${e.publicPort}`, e);
       }
@@ -795,6 +790,18 @@ export class RouterDevice extends L3Device {
     pkt.src = this.cfg.ports[WAN].ip;
     if (pl.kind === 'ICMP') pl.id = e.publicPort;
     else pl.srcPort = e.publicPort;
+  }
+
+  /**
+   * PAT wie bei Cisco und Linux: Der innere Port (bzw. die Ping-ID) bleibt erhalten, solange er außen frei ist.
+   * Ist er schon vergeben (anderer Client mit demselben Port) oder durch eine Portweiterleitung belegt,
+   * nimmt der Router den nächsten freien Port darüber – oberhalb von 65535 weiter ab 49152 (dynamischer Bereich).
+   */
+  private patPort(proto: string, port: number): number {
+    const taken = (p: number) => this.natIn.has(`${proto}:${p}`) || !!this.forwardTo(proto, p);
+    let p = port;
+    for (let i = 0; i < 65536 && taken(p); i++) p = p >= 65535 ? 49152 : p + 1;
+    return p;
   }
 
   private natInbound(pkt: Ipv4Packet, count = true): boolean {

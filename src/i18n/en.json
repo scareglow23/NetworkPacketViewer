@@ -794,6 +794,21 @@
       },
       "addrOf": "{dev}: address and mask fit “{net}”",
       "addrTransfer": "{dev}: address and mask fit the transfer network"
+    },
+    "nat": {
+      "server": "Who-am-I server",
+      "page": "Your request reached me from:<br><b style=\"font-size:1.4em\">{{client-ip}} : {{client-port}}</b><br>(IP address : source port, as I see it)",
+      "inside": "Inside – private (inside local)",
+      "outside": "Outside – internet (public addresses)",
+      "todo": "How to:\n1. Simulation, protocols: only HTTP\n2. PC0, PC1, Notebook0: browser → www.wer-bin-ich.example\n3. Which address and port does the server see?\n4. Router0 → Status: compare the NAT table\n5. Click a packet before and behind Router0",
+      "router": "NAT/PAT on Router0:\ninside 192.168.1.x : port\n→ outside 203.0.113.2 : port\n(new port only if already taken)"
+    },
+    "t12": {
+      "title": "12 – Understanding NAT and PAT",
+      "text": "Three devices in the LAN (192.168.1.0/24) share one public address of the router: 203.0.113.2.\n\nPreparation\nSwitch to “Simulation” on the right. Click “None” at the protocols, then only “ICMP”.\n\n1. Without NAT\nDouble-click PC0 → command prompt → ping 8.8.8.8, then “Play”. How far does the packet get? Why does no reply come back?\n\n2. Turn on NAT\nDouble-click Router0 → NAT → enable. Ping 8.8.8.8 again.\n\n3. Before – after\nIn the event list, click the ping before Router0 (Switch0 → Router0) and behind it (Router0 → Switch1). What did the router change? What happens to the reply?\n\n4. Three clients, one address\nProtocols: “None”, then only “HTTP”. On PC0, PC1 and Notebook0, open www.wer-bin-ich.example in the browser one after another. Write down the address and port the server shows each time.\n\n5. NAT table\nRouter0 → tab “Status”. All three clients use the same source port inside. For whom did the router change the port – and why?\n\nThink about it: How does the router know which client a reply belongs to? Can someone on the internet reach PC1 on their own?",
+      "page": "{dev} opens the who-am-I page through NAT",
+      "hNat": "Private addresses are not routed on the internet. What does the router have to do with the source address?",
+      "hPage": "Is NAT turned on at Router0? The page must show the router's public address."
     }
   },
   "file": {
@@ -1032,7 +1047,7 @@
       "ttl": "Every router decreases the value by 1 – at 0 the packet is dropped (no endless loops).",
       "srcIp": "NAT: the private source address is replaced by the public WAN address.",
       "dstIp": "NAT (return path): the public address is translated back into the private address.",
-      "pat": "PAT: port or ID are rewritten so several devices can share one public address.",
+      "pat": "PAT: if the port or ID is already used outside by another device, the router rewrites it – this way several devices can share one public address.",
       "relay": "DHCP relay: the router sends the DHCP message as unicast to the server or as broadcast back into the client network.",
       "wrap": {
         "ip": "VPN: new outer IP header from the own WAN address to the peer. The real addresses are encrypted inside the packet.",
@@ -1379,7 +1394,7 @@
       "natInside": "inside",
       "natOutside": "outside",
       "natNoWan": "NAT is switched on, but the WAN port has no IP address yet – nothing is translated.",
-      "natTableNote": "Packets from the LAN to the internet get the WAN address {wan} with their own port as source (PAT). Replies to that port are handed back to the inside address using this table. For ICMP the ping ID takes the place of the port. “static” = port forward.",
+      "natTableNote": "Packets from the LAN to the internet get the WAN address {wan} as source (NAT). The port stays as long as it is free outside; if a second device uses the same port, it gets the next free one (PAT). Replies are returned to the inside address using the table. For ICMP the ping ID is shown instead of the port. “static” = port forward.",
       "colInsideLocal": "Inside local (private)",
       "colInsideGlobal": "Inside global (WAN)",
       "colOutsideGlobal": "Outside (destination)",
@@ -1894,6 +1909,8 @@
     "exFirmennetz": "Company network with layer 3 core",
     "exFirmennetzTitle": "Company network across three floors and a data center, fully configured: VLAN 10/20/30/40 from 172.16.0.0/12 (four /14 networks, gateway = last address), VLAN 99 = 10.0.0.0/8. The core switch (layer 3) routes between the VLANs; ports 1–3 are trunks to the floors, port 7 goes to the data center, port 8 is routed (192.168.250.1/30) to the router with NAT. Server1 hands out addresses for all VLANs via DHCP relay. On the Internet: the company's DNS records with CNAME ftp.firma.example → ftp1.firma.example.",
     "taskFolders": "Task collections",
-    "unitTasks": "Tasks"
+    "unitTasks": "Tasks",
+    "exNat": "Understanding NAT and PAT",
+    "exNatTitle": "Three clients in a private LAN share one public address. The server on the internet shows which address and port the request arrives with. NAT table: Router0 → Status"
   }
 }

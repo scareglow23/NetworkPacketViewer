@@ -10,7 +10,8 @@
     { "id": "router-on-a-stick", "fn": "routerOnAStick", "i18n": "examples.t8" },
     { "id": "ipv6-slaac", "fn": "ipv6Slaac", "i18n": "examples.t9" },
     { "id": "ipv6-dhcp", "fn": "ipv6Dhcp", "i18n": "examples.t10" },
-    { "id": "firewall", "fn": "firewall", "i18n": "examples.t11" }
+    { "id": "firewall", "fn": "firewall", "i18n": "examples.t11" },
+    { "id": "nat-pat", "fn": "natPat", "i18n": "examples.t12" }
   ],
   "folders": [
     { "id": "firmennetz", "fn": "firmennetzFolder", "i18n": "examples.ft" },
@@ -34,6 +35,7 @@
     { "id": "sturm", "fn": "createStormDemo", "label": "toolbar.exStorm" },
     { "id": "wlan", "fn": "createWlanDemo", "label": "toolbar.exWlan" },
     { "id": "dmz", "fn": "createDmzDemo", "label": "toolbar.exDmz" },
+    { "id": "nat", "fn": "createNatDemo", "label": "toolbar.exNat" },
     { "id": "dmzNat", "fn": "createDmzNatDemo", "label": "toolbar.exDmzNat" },
     { "id": "vpn", "fn": "createVpnDemo", "label": "toolbar.exVpn" },
     { "id": "vpnRa", "fn": "createVpnRaDemo", "label": "toolbar.exVpnRa" },

@@ -1,6 +1,6 @@
 // Mitgelieferte Beispielaufgaben (mit Musterlösung für die Tests).
 import { connect, createDevice, defaultFirewall, defaultPool6, setDefaultRoute, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
-import { createExample } from '../model/example';
+import { createExample, createNatDemo, NAT_SERVER_HOST } from '../model/example';
 import { emptyTask, newId, type Check, type CheckDraft, type Task } from '../model/task';
 import { t } from '../i18n';
 
@@ -549,6 +549,45 @@ export function firewall(): ExampleTask {
   };
 }
 
+// ---------- 12: NAT und PAT verstehen (Lernaufgabe mit Anleitung) ----------
+
+// Netz aus dem Beispiel „NAT und PAT nachvollziehen“, aber mit ausgeschaltetem NAT. Die Schüler sehen zuerst,
+// dass ohne NAT keine Antwort zurückkommt, schalten NAT ein und vergleichen dann, was der Wer-bin-ich-Server
+// sieht, mit der NAT-Tabelle des Routers. Verbindungen zählen erst, wenn sie selbst getestet wurden.
+export function natPat(): ExampleTask {
+  const topo = createNatDemo();
+  const r = byType(topo, 'router');
+  r.nat = false;
+  // Die Anleitung steht im Aufgabentext; im Netzplan bleiben nur die Bereiche und die Router-Notiz
+  topo.notes = topo.notes?.filter((n) => n.text !== t('examples.nat.todo'));
+  const [pc0, pc1] = [byType(topo, 'pc', 0), byType(topo, 'pc', 1)];
+  const nb0 = byType(topo, 'laptop', 0);
+  const task = emptyTask(topo);
+  task.title = t('examples.t12.title');
+  task.text = t('examples.t12.text');
+  task.selfTest = true;
+  const page = (d: DeviceConfig, points: number) =>
+    c({ type: 'http', from: d.id, url: NAT_SERVER_HOST, contains: '203.0.113.2', expect: true, points, hint: t('examples.t12.hPage'), label: t('examples.t12.page', { dev: d.name }) });
+  task.checks = [
+    c({ type: 'config', device: r.id, field: 'nat', port: 0, value: 'true', points: 2, hint: t('examples.t12.hNat') }),
+    c({ type: 'ping', from: pc0.id, to: '8.8.8.8', expect: true, points: 1, hint: t('examples.t12.hNat') }),
+    page(pc0, 1),
+    page(pc1, 1),
+    page(nb0, 1),
+  ];
+  task.locks.readonly = topo.devices.filter((d) => d.id !== r.id).map((d) => d.id);
+  task.locks.allowAdd = false;
+  task.locks.allowDelete = false;
+  return {
+    task,
+    solution: () => {
+      const s = structuredClone(task.start);
+      byType(s, 'router').nat = true;
+      return s;
+    },
+  };
+}
+
 // Alle mitgelieferten Einzelaufgaben. /* @__PURE__ */: In Schülerversionen mit Auswahl fallen
 // die nicht gewählten Aufgaben beim Build ganz heraus.
 export const EXAMPLE_TASKS: ExampleTask[] = [
@@ -563,4 +602,5 @@ export const EXAMPLE_TASKS: ExampleTask[] = [
   /* @__PURE__ */ ipv6Slaac(),
   /* @__PURE__ */ ipv6Dhcp(),
   /* @__PURE__ */ firewall(),
+  /* @__PURE__ */ natPat(),
 ];
