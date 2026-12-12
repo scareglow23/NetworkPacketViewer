@@ -83,12 +83,13 @@ export function makeResizable(box: HTMLElement): void {
     grip.addEventListener('pointerdown', (e) => {
       fixBox(box);
       const cs = getComputedStyle(box);
+      const z = zoomOf(box);
       start = {
         x: e.clientX,
         y: e.clientY,
         r: box.getBoundingClientRect(),
-        minW: Math.max(MIN_WIDTH, parseFloat(cs.minWidth) || 0),
-        minH: Math.max(MIN_HEIGHT, parseFloat(cs.minHeight) || 0),
+        minW: Math.max(MIN_WIDTH, parseFloat(cs.minWidth) || 0) * z,
+        minH: Math.max(MIN_HEIGHT, parseFloat(cs.minHeight) || 0) * z,
       };
       grip.setPointerCapture(e.pointerId);
       e.preventDefault();
@@ -112,7 +113,9 @@ export function makeResizable(box: HTMLElement): void {
       } else {
         height = Math.max(minH, Math.min(window.innerHeight - VIEW_MARGIN - r.top, r.height + dy));
       }
-      Object.assign(box.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+      // Bildschirmpixel → CSS-Pixel des (evtl. gezoomten) Fensters
+      const z = zoomOf(box);
+      Object.assign(box.style, { left: `${left / z}px`, top: `${top / z}px`, width: `${width / z}px`, height: `${height / z}px` });
     });
     const end = () => {
       start = null;
@@ -124,12 +127,40 @@ export function makeResizable(box: HTMLElement): void {
 
 /** Positioniert ein fest platziertes Fenster so, dass es vollständig im sichtbaren Bereich liegt. */
 export function placeInView(box: HTMLElement, x: number, y: number): void {
-  const w = box.offsetWidth;
-  const hgt = box.offsetHeight;
+  const z = zoomOf(box);
+  const w = box.offsetWidth * z;
+  const hgt = box.offsetHeight * z;
   const nx = Math.max(VIEW_MARGIN, Math.min(window.innerWidth - w - VIEW_MARGIN, x));
   const ny = Math.max(VIEW_MARGIN, Math.min(window.innerHeight - hgt - VIEW_MARGIN, y));
-  box.style.left = `${nx}px`;
-  box.style.top = `${ny}px`;
+  box.style.left = `${nx / z}px`;
+  box.style.top = `${ny / z}px`;
+}
+
+/**
+ * Zoomfaktor eines Elements (CSS `zoom`, auch geerbter). Achtung: `zoom` vergrößert auch left/top/width
+ * des Elements selbst – Bildschirmpixel (getBoundingClientRect, clientX) also durch den Faktor teilen.
+ */
+export function zoomOf(el: HTMLElement): number {
+  return (el as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom || parseFloat(getComputedStyle(el).zoom) || 1;
+}
+
+/** Fenster, die mit der Fenstergröße (--win-zoom) mitwachsen */
+export const WINDOW_SELECTOR = '.dialog, .pdu-pop';
+export const WIN_ZOOM_MIN = 0.8;
+export const WIN_ZOOM_MAX = 2.5;
+
+/**
+ * Setzt die Vergrößerung aller Fenster (Gerätedialog, Paket-Informationen, Dialoge).
+ * Offene Fenster behalten ihre linke obere Ecke und bleiben im sichtbaren Bereich.
+ */
+export function setWindowZoom(z: number): number {
+  z = Math.round(Math.max(WIN_ZOOM_MIN, Math.min(WIN_ZOOM_MAX, z)) * 20) / 20;
+  const open = [...document.querySelectorAll<HTMLElement>(WINDOW_SELECTOR)]
+    .filter((b) => b.getClientRects().length > 0 && getComputedStyle(b).position === 'fixed')
+    .map((b) => ({ b, r: b.getBoundingClientRect() }));
+  document.documentElement.style.setProperty('--win-zoom', String(z));
+  for (const { b, r } of open) placeInView(b, r.left, r.top);
+  return z;
 }
 
 /** Stellt ein Fenster auf feste Positionierung um (ohne es zu verschieben). */
@@ -138,10 +169,11 @@ export function fixBox(box: HTMLElement): void {
   const r = box.getBoundingClientRect();
   box.style.position = 'fixed';
   box.style.margin = '0';
-  box.style.maxWidth = `calc(100vw - ${2 * VIEW_MARGIN}px)`;
-  box.style.maxHeight = `calc(100vh - ${2 * VIEW_MARGIN}px)`;
-  box.style.left = `${r.left}px`;
-  box.style.top = `${r.top}px`;
+  box.style.maxWidth = `calc((100vw - ${2 * VIEW_MARGIN}px) / var(--win-zoom, 1))`;
+  box.style.maxHeight = `calc((100vh - ${2 * VIEW_MARGIN}px) / var(--win-zoom, 1))`;
+  const z = zoomOf(box);
+  box.style.left = `${r.left / z}px`;
+  box.style.top = `${r.top / z}px`;
 }
 
 /**
@@ -151,8 +183,9 @@ export function fixBox(box: HTMLElement): void {
  */
 export function placeBeside(box: HTMLElement, a: DOMRect, gap = 16): void {
   fixBox(box);
-  const w = box.offsetWidth;
-  const hgt = box.offsetHeight;
+  const z = zoomOf(box);
+  const w = box.offsetWidth * z;
+  const hgt = box.offsetHeight * z;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const cy = a.top + a.height / 2 - hgt / 2;
@@ -180,8 +213,8 @@ export function placeBeside(box: HTMLElement, a: DOMRect, gap = 16): void {
     }
   }
   if (best) {
-    box.style.left = `${best[0]}px`;
-    box.style.top = `${best[1]}px`;
+    box.style.left = `${best[0] / z}px`;
+    box.style.top = `${best[1] / z}px`;
   }
 }
 

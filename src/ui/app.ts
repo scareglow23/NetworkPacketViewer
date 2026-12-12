@@ -28,7 +28,7 @@ import { Toolbar } from './toolbar';
 import { SimPanel } from './sim-panel';
 import { DeviceDialog } from './device-dialog';
 import { executeCommand } from './terminal';
-import { h, makeDraggable, storageGet, storageSet } from './dom';
+import { h, makeDraggable, setWindowZoom, storageGet, storageSet, WINDOW_SELECTOR } from './dom';
 import { ORIGINAL_HTML } from '../snapshot';
 import { localizeDefaults } from '../model/localize';
 import { TaskPanel } from './task-panel';
@@ -54,6 +54,10 @@ const UNIT_SUFFIX = UNIT ? `.${UNIT.id}` : '';
 const STORAGE_TOPO = 'packetviewer.topology.v1' + UNIT_SUFFIX;
 const STORAGE_VIEW = 'packetviewer.view.v1' + UNIT_SUFFIX;
 const STORAGE_TASK = 'packetviewer.task.v1' + UNIT_SUFFIX;
+/** Fenstergröße (zoom der Fenster), getrennt für normale Ansicht und Präsentationsmodus */
+const STORAGE_WIN_ZOOM = 'packetviewer.winzoom.v1';
+const STORAGE_WIN_ZOOM_PRESENT = 'packetviewer.winzoom.present.v1';
+const WIN_ZOOM_PRESENT_DEFAULT = 1.5;
 
 export type TaskMode = 'student' | 'author';
 
@@ -149,6 +153,7 @@ export class App {
   private uiPending = false;
   /** Präsentationsmodus (Beamer): Vollbild, ohne Werkzeugleiste, größere Darstellung – wird nicht gespeichert */
   present = false;
+  private winZoomToast?: HTMLElement;
   /** Simulationsleiste vor dem Präsentationsmodus (wird beim Beenden wiederhergestellt) */
   private sidebarBeforePresent = true;
 
@@ -200,6 +205,17 @@ export class App {
     });
     document.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('resize', () => this.canvas.render());
+    // Strg+Mausrad über einem Fenster: nur die Fenster vergrößern (statt der ganzen Seite)
+    document.addEventListener(
+      'wheel',
+      (e) => {
+        if (!(e.ctrlKey || e.metaKey) || !(e.target as Element | null)?.closest?.(WINDOW_SELECTOR)) return;
+        e.preventDefault();
+        this.zoomWindows(e.deltaY < 0 ? 0.1 : -0.1);
+      },
+      { passive: false },
+    );
+    this.applyWindowZoom();
     // Vollbild mit Esc verlassen → Präsentationsmodus ebenfalls beenden
     document.addEventListener('fullscreenchange', () => {
       if (!document.fullscreenElement && this.present) this.setPresent(false);
@@ -285,6 +301,7 @@ export class App {
     if (on === this.present) return;
     this.present = on;
     this.root.classList.toggle('present', on);
+    this.applyWindowZoom();
     if (on) {
       this.sidebarBeforePresent = this.view.sidebar;
       this.view.sidebar = false;
@@ -362,15 +379,40 @@ export class App {
     }
   }
 
-  toast(msg: string, kind: 'info' | 'warn' = 'info'): void {
+  toast(msg: string, kind: 'info' | 'warn' = 'info'): HTMLElement {
     const el = h('div', { class: `toast ${kind}` }, msg);
     this.root.append(el);
     const ms = kind === 'warn' ? 6000 : 2600;
     setTimeout(() => el.classList.add('hide'), ms);
     setTimeout(() => el.remove(), ms + 600);
+    return el;
+  }
+
+  /** Gespeicherte Fenstergröße für die aktuelle Ansicht (normal / Präsentation) */
+  private windowZoom(): number {
+    const v = parseFloat(storageGet(this.present ? STORAGE_WIN_ZOOM_PRESENT : STORAGE_WIN_ZOOM) ?? '');
+    return Number.isFinite(v) ? v : this.present ? WIN_ZOOM_PRESENT_DEFAULT : 1;
+  }
+
+  private applyWindowZoom(): void {
+    setWindowZoom(this.windowZoom());
+  }
+
+  /** Fenster vergrößern/verkleinern (delta) oder mit 0 auf den Standard zurücksetzen */
+  zoomWindows(delta: number): void {
+    const z = setWindowZoom(delta === 0 ? (this.present ? WIN_ZOOM_PRESENT_DEFAULT : 1) : this.windowZoom() + delta);
+    storageSet(this.present ? STORAGE_WIN_ZOOM_PRESENT : STORAGE_WIN_ZOOM, String(z));
+    this.winZoomToast?.remove(); // beim Drehen am Mausrad nur eine Meldung
+    this.winZoomToast = this.toast(t('app.winZoom', { n: Math.round(z * 100) }));
   }
 
   private onKey(e: KeyboardEvent): void {
+    // Strg + / − / 0, während die Maus über einem Fenster steht: Fenstergröße statt Browser-Zoom
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['+', '=', '-', '0'].includes(e.key) && document.querySelector(`:is(${WINDOW_SELECTOR}):hover`)) {
+      e.preventDefault();
+      this.zoomWindows(e.key === '0' ? 0 : e.key === '-' ? -0.1 : 0.1);
+      return;
+    }
     if (e.key === 'Escape') {
       if (this.pdu.isOpen()) this.pdu.close();
       else if (this.dialog.isOpen()) this.dialog.close();

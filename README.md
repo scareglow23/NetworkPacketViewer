@@ -31,7 +31,7 @@ Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation un
 - **Speichern und Laden:** als `.json`-Datei. Zusätzlich wird automatisch im Browser zwischengespeichert.
 - **Export** (Menü „Einstellungen“): Netzplan als Bild (PNG) oder Vektorgrafik (SVG) für Arbeitsblätter, ohne Pakete und Auswahl. „App herunterladen (offline)“ speichert PacketViewer als eine HTML-Datei, die per Doppelklick ohne Internet läuft.
 - **Fenster** lassen sich verschieben und an allen vier Ecken in der Größe ändern.
-- **Präsentationsmodus** (Taste P oder „Einstellungen“): Vollbild für den Beamer, ohne Werkzeugleiste, größere Schrift, Netz bildfüllend. Die Simulation lässt sich über die schwebenden Knöpfe bedienen oder mit S einblenden; P oder Esc beendet ihn.
+- **Präsentationsmodus** (Taste P oder „Einstellungen“): Vollbild für den Beamer, ohne Werkzeugleiste, größere Schrift, Netz bildfüllend. Die Simulation lässt sich über die schwebenden Knöpfe bedienen oder mit S einblenden; P oder Esc beendet ihn. Fenster (Gerätedialog, Paket-Informationen) erscheinen dort größer (150 %); die **Fenstergröße** lässt sich mit Strg+Mausrad oder Strg + / − / 0 über einem Fenster ändern, getrennt für Präsentation und normale Ansicht gemerkt.
 - **Dunkler Modus** („Einstellungen“ → „Dunkler Modus“): an- und abschaltbar, beim ersten Start wie im Betriebssystem eingestellt. Exportierte Netzpläne sind immer hell.
 
 ## Aufgaben für den Unterricht

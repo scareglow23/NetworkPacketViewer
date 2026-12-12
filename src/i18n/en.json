@@ -104,14 +104,15 @@
       "switches": "Switches: Spanning Tree prevents loops – LEDs green = forwarding, yellow = learning, orange = blocked. Priority and STP on/off in the switch configuration.",
       "router": "Router: turn on DHCP relay (ip helper-address) at the bottom of the router configuration if the DHCP server is in another network.",
       "language": "Language: switch between German and English via “Settings” → “Language”.",
-      "keys": "Keys: Ctrl+Z / Ctrl+Y = undo/redo, drag on empty space = selection box, Alt+drag or middle mouse button = pan view, Ctrl/Shift+click = add device to selection, Ctrl+A = select all, Ctrl+C / Ctrl+V = copy/paste, Ctrl+D = duplicate, Del = delete selection, Space = step, + − 0 F = zoom, T/S/A = show/hide toolbar/simulation/task, P = presentation mode, Esc = cancel.",
+      "keys": "Keys: Ctrl+Z / Ctrl+Y = undo/redo, drag on empty space = selection box, Alt+drag or middle mouse button = pan view, Ctrl/Shift+click = add device to selection, Ctrl+A = select all, Ctrl+C / Ctrl+V = copy/paste, Ctrl+D = duplicate, Del = delete selection, Space = step, + − 0 F = zoom, Ctrl+mouse wheel or Ctrl + − 0 over a window = window size, T/S/A = show/hide toolbar/simulation/task, P = presentation mode, Esc = cancel.",
       "internet": "Internet: 203.0.113.1 is the provider's gateway, 8.8.8.8 a public DNS server. Public web pages: see Internet cloud → Configuration."
     },
     "arrivedTitle": "Arrived: {title}",
     "quickIpFull": "No free address left in 192.168.1.0/24.",
     "quickIpNothing": "Devices already have an address from 192.168.1.0/24.",
     "vpnPendingDst": "(VPN tunnel being built)",
-    "waitingVpn": "{device} – waiting for the VPN tunnel to {hop}"
+    "waitingVpn": "{device} – waiting for the VPN tunnel to {hop}",
+    "winZoom": "Window size: {n} %"
   },
   "canvas": {
     "zoom100": "Zoom to 100 % (key 0)",

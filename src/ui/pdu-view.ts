@@ -1,6 +1,6 @@
 // PDU-Informationen (ähnlich Packet Tracer): Header als Felddiagramme, OSI-Ablauf (Kapselung/Entkapselung), Änderung am Hop.
 import type { App } from './app';
-import { h, makeResizable } from './dom';
+import { h, makeResizable, zoomOf } from './dom';
 import type { Endpoint } from '../sim/engine';
 import type { EspPacket, Frame, IkeMessage, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
 import { frameEsp, isNdp, NATT_PORT, shortBridge, summarize } from '../net/packets';
@@ -505,8 +505,8 @@ export class PduWindow {
     this.info = info;
     this.pop.hidden = false;
     this.render();
-    if (at) this.place(at.x + 18, at.y - 40);
-    else if (!wasOpen) this.place(window.innerWidth / 2 - this.pop.offsetWidth / 2, 80);
+    if (at) this.place(at.x + 18, at.y - 40, true);
+    else if (!wasOpen) this.place(window.innerWidth / 2 - (this.pop.offsetWidth * zoomOf(this.pop)) / 2, 80, true);
   }
 
   /** Von der Simulation aufgerufen: Ist das angezeigte Paket gerade angekommen? → Sicht beim Empfänger */
@@ -529,14 +529,19 @@ export class PduWindow {
     this.pop.hidden = true;
   }
 
-  /** Positioniert das Popup und hält es im sichtbaren Bereich. */
-  private place(x: number, y: number): void {
-    const w = this.pop.offsetWidth;
-    const hgt = this.pop.offsetHeight;
+  /**
+   * Positioniert das Popup und hält es im sichtbaren Bereich. Beim Verschieben darf es unten
+   * hinausragen (Titelleiste bleibt greifbar), mit `whole` liegt es – wenn es passt – ganz im Bild.
+   */
+  private place(x: number, y: number, whole = false): void {
+    // Bildschirmpixel; das Popup kann gezoomt sein (Fenstergröße), dann zählen left/top mal Zoom
+    const z = zoomOf(this.pop);
+    const w = this.pop.offsetWidth * z;
+    const hgt = this.pop.offsetHeight * z;
     const nx = Math.max(4, Math.min(window.innerWidth - w - 4, x));
-    const ny = Math.max(4, Math.min(window.innerHeight - Math.min(hgt, 120) - 4, y));
-    this.pop.style.left = `${nx}px`;
-    this.pop.style.top = `${ny}px`;
+    const ny = Math.max(4, Math.min(window.innerHeight - (whole ? hgt : Math.min(hgt, 120)) - 4, y));
+    this.pop.style.left = `${nx / z}px`;
+    this.pop.style.top = `${ny / z}px`;
   }
 
   private deviceName(id: string): string {

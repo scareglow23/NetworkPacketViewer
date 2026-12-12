@@ -256,7 +256,10 @@ export class DeviceDialog {
 
   /** Hält das (fest platzierte) Fenster vollständig im sichtbaren Bereich, z. B. nach Reiterwechsel. */
   private keepInView(): void {
-    if (!this.overlay.hidden && this.box.style.position === 'fixed') placeInView(this.box, this.box.offsetLeft, this.box.offsetTop);
+    if (!this.overlay.hidden && this.box.style.position === 'fixed') {
+      const r = this.box.getBoundingClientRect();
+      placeInView(this.box, r.left, r.top);
+    }
   }
 
   close(): void {

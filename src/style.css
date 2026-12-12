@@ -534,6 +534,13 @@ th.layer-col, td.layer-col { width: 26px; padding-left: 2px; padding-right: 2px;
 
 /* In/Out nebeneinander (U-Form) */
 .pdu-pop.wide { min-width: min(1120px, calc(100vw - 8px)); }
+/* Fenstergröße (Strg+Mausrad über einem Fenster; im Präsentationsmodus eigener, größerer Wert).
+   zoom vergrößert auch Breite und Position – die Grenzen deshalb durch den Faktor teilen. */
+.dialog, .pdu-pop { zoom: var(--win-zoom, 1); }
+.dialog { max-height: calc((100vh - 32px) / var(--win-zoom, 1)); }
+.overlay > .dialog { max-width: calc((100vw - 32px) / var(--win-zoom, 1)); }
+.pdu-pop { max-width: calc((100vw - 8px) / var(--win-zoom, 1)); max-height: calc((100vh - 8px) / var(--win-zoom, 1)); }
+.pdu-pop.wide { min-width: min(1120px, calc((100vw - 8px) / var(--win-zoom, 1))); }
 .inout-grid { display: grid; gap: 4px 2px; align-items: stretch; overflow-x: auto; padding-bottom: 4px; }
 .inout-grid .encap-seg-detail { max-width: 150px; }
 .inout-head { padding: 4px 6px; font-size: 13px; border-bottom: 2px solid var(--border); opacity: 0.6; }
