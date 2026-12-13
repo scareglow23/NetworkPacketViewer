@@ -809,6 +809,18 @@
       "page": "{dev} öffnet die Wer-bin-ich-Seite über NAT",
       "hNat": "Private Adressen werden im Internet nicht geroutet. Was muss der Router mit der Absenderadresse machen?",
       "hPage": "Ist NAT an Router0 eingeschaltet? Die Seite muss die öffentliche Adresse des Routers zeigen."
+    },
+    "zone": {
+      "internet": "Internet",
+      "lan": "LAN",
+      "dmz": "DMZ",
+      "home": "Homeoffice",
+      "siteA": "Standort A",
+      "siteB": "Standort B",
+      "ground": "Erdgeschoss",
+      "upper": "Obergeschoss",
+      "servers": "Servernetz",
+      "students": "Schülernetz"
     }
   },
   "file": {

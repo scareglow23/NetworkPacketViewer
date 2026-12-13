@@ -1,5 +1,5 @@
 // Mitgelieferte Beispielaufgaben (mit Musterlösung für die Tests).
-import { connect, createDevice, defaultFirewall, defaultPool6, setDefaultRoute, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
+import { areaAround, connect, createDevice, defaultFirewall, defaultPool6, setDefaultRoute, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { createExample, createNatDemo, NAT_SERVER_HOST } from '../model/example';
 import { emptyTask, newId, type Check, type CheckDraft, type Task } from '../model/task';
 import { t } from '../i18n';
@@ -504,7 +504,7 @@ export function firewall(): ExampleTask {
   const sw = add('switch', 230, 360);
   const pc0 = add('pc', 130, 500, (d) => Object.assign(d, { gateway: '192.168.1.1', dns: '8.8.8.8' }));
   const nb0 = add('laptop', 330, 500, (d) => Object.assign(d, { gateway: '192.168.1.1', dns: '8.8.8.8' }));
-  const srv = add('server', 630, 360, (d) => {
+  const srv = add('server', 720, 220, (d) => {
     d.name = t('examples.t11.webserver');
     d.gateway = '192.168.2.1';
     d.services!.http = { enabled: true, page: `<h1>${t('examples.schoolServer')}</h1><p>Intranet</p>` };
@@ -520,6 +520,7 @@ export function firewall(): ExampleTask {
   link(pc0, 0, sw, 1);
   link(nb0, 0, sw, 2);
   link(r, 1, srv, 0);
+  topo.notes = [areaAround([sw, pc0, nb0], t('examples.zone.students'), 'green'), areaAround([srv], t('examples.zone.servers'), 'yellow')];
   const task = emptyTask(topo);
   task.title = t('examples.t11.title');
   task.text = t('examples.t11.text');

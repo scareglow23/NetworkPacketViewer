@@ -1,8 +1,8 @@
 // Aufgabenordner: zusammenhängende Aufgaben, die aufeinander aufbauen.
 // Jede Aufgabe startet mit dem Netz, in dem die vorige gelöst ist – alles andere ist schon vorbereitet.
-import { createDmzNatDemo, createFirmennetzDemo, DNAT_HOST } from '../model/example';
+import { createDmzNatDemo, createFirmennetzDemo, DNAT_HOST, dmzZones } from '../model/example';
 import { emptyTask, newId, type Check, type CheckDraft } from '../model/task';
-import { connect, createDevice, defaultFirewall, setDefaultRoute, sviName, type DeviceConfig, type DeviceType, type FirewallConfig, type Topology } from '../model/topology';
+import { areaAround, connect, createDevice, defaultFirewall, setDefaultRoute, sviName, type DeviceConfig, type DeviceType, type FirewallConfig, type Topology } from '../model/topology';
 import { randomMac } from '../net/addr';
 import type { ExampleTask } from './examples';
 import { t, tDyn } from '../i18n';
@@ -485,6 +485,7 @@ export function routingFolder(): TaskFolder {
     link(rb, 0, swb, 0);
     [a1, a2].forEach((d, i) => link(d, 0, swa, i + 1));
     [b1, b2].forEach((d, i) => link(d, 0, swb, i + 1));
+    topo.notes = [areaAround([ra, swa, a1, a2], t('examples.zone.siteA'), 'green', 70), areaAround([rb, swb, b1, b2], t('examples.zone.siteB'), 'purple', 70)];
     return { topo, ra, rb, a1, a2, b1, b2 };
   };
 
@@ -649,6 +650,7 @@ export function vlanFolder(): TaskFolder {
     link(v2, 0, sw2, 0);
     link(u2, 0, sw2, 1);
     link(v3, 0, sw2, 2);
+    topo.notes = [areaAround([sw1, v1, u1], t('examples.zone.ground'), 'green', 70), areaAround([sw2, v2, u2, v3], t('examples.zone.upper'), 'purple', 70)];
     return { topo, sw1, sw2, v1, u1, v2, u2, v3 };
   };
 
@@ -839,6 +841,7 @@ export function firewallFolder(): TaskFolder {
     link(p2, 0, lan, 2);
     link(r, 1, dmzSw, 0);
     link(web, 0, dmzSw, 1);
+    topo.notes = dmzZones(inet, isp, visitor, [lan, p1, p2], [dmzSw, web]);
     return { topo, r, visitor, p1, p2, web };
   };
   const http = (from: DeviceConfig, url: string, points: number, hint?: string, contains = ''): CheckDraft => ({ type: 'http', from: from.id, url, contains, expect: true, points, ...(hint ? { hint } : {}) });

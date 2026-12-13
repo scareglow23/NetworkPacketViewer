@@ -809,6 +809,18 @@
       "page": "{dev} opens the who-am-I page through NAT",
       "hNat": "Private addresses are not routed on the internet. What does the router have to do with the source address?",
       "hPage": "Is NAT turned on at Router0? The page must show the router's public address."
+    },
+    "zone": {
+      "internet": "Internet",
+      "lan": "LAN",
+      "dmz": "DMZ",
+      "home": "Home office",
+      "siteA": "Site A",
+      "siteB": "Site B",
+      "ground": "Ground floor",
+      "upper": "Upper floor",
+      "servers": "Server network",
+      "students": "Student network"
     }
   },
   "file": {

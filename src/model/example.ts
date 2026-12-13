@@ -1,5 +1,5 @@
 // Beispielnetz: PC, Notebook, Handy, Server → Switch → Router (NAT, DHCP) → Internet
-import { connect, createDevice, createNote, defaultFirewall, setDefaultRoute, setWlanMode, sviName, type DeviceConfig, type DeviceType, type Topology } from './topology';
+import { areaAround, connect, createDevice, createNote, defaultFirewall, setDefaultRoute, setWlanMode, sviName, type DeviceConfig, type DeviceType, type Topology } from './topology';
 import { randomMac } from '../net/addr';
 import { t } from '../i18n';
 
@@ -322,7 +322,13 @@ export function createDmzDemo(): Topology {
   link(nb, 0, lanSw, 2);
   link(r, 1, dmzSw, 0);
   link(web, 0, dmzSw, 1);
+  topo.notes = dmzZones(inet, isp, visitor, [lanSw, pc, nb], [dmzSw, web]);
   return topo;
+}
+
+/** Bereiche Internet, LAN und DMZ (Beispiele mit DMZ) */
+export function dmzZones(inet: DeviceConfig, isp: DeviceConfig, visitor: DeviceConfig, lan: DeviceConfig[], dmz: DeviceConfig[]) {
+  return [areaAround([inet, isp, visitor], t('examples.zone.internet'), 'blue'), areaAround(lan, t('examples.zone.lan'), 'green'), areaAround(dmz, t('examples.zone.dmz'), 'yellow')];
 }
 
 /** Öffentlicher Name des Webservers im Beispiel „DMZ mit Destination NAT“ (im Internet-DNS → WAN-Adresse) */
@@ -384,6 +390,7 @@ export function createDmzNatDemo(): Topology {
   link(nb, 0, lanSw, 2);
   link(r, 1, dmzSw, 0);
   link(web, 0, dmzSw, 1);
+  topo.notes = dmzZones(inet, isp, visitor, [lanSw, pc, nb], [dmzSw, web]);
   return topo;
 }
 
@@ -432,6 +439,7 @@ export function createVpnDemo(): Topology {
   link(br, 0, swB, 0);
   link(pcB, 0, swB, 1);
   link(nbB, 0, swB, 2);
+  topo.notes = [areaAround([hq, swA, pcA, srv], t('examples.vpnHq'), 'green'), areaAround([br, swB, pcB, nbB], t('examples.vpnBranch'), 'purple')];
   return topo;
 }
 
@@ -478,6 +486,7 @@ export function createVpnRaDemo(): Topology {
   link(pcA, 0, swA, 1);
   link(srv, 0, swA, 2);
   link(home, 0, anna, 0);
+  topo.notes = [areaAround([hq, swA, pcA, srv], t('examples.vpnHq'), 'green'), areaAround([home, anna], t('examples.zone.home'), 'purple')];
   return topo;
 }
 

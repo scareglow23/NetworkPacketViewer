@@ -312,6 +312,21 @@ export function createNote(kind: NoteConfig['kind'], x: number, y: number, text 
   return n;
 }
 
+/**
+ * Bereich (Rahmen mit kurzem Titel) um Geräte – für mitgelieferte Netze. Die Größe ist geschätzt wie im Netzplan:
+ * Symbol, Name und darunter eine Zeile je Schnittstelle mit IP-Adresse (Router zeigen mehrere).
+ */
+export function areaAround(devices: DeviceConfig[], text: string, color: NoteColor = 'blue', padX = 90): NoteConfig {
+  const lines = (d: DeviceConfig) => Math.max(1, d.ports.filter((p) => p.ip).length);
+  const x0 = Math.min(...devices.map((d) => d.x)) - padX;
+  const x1 = Math.max(...devices.map((d) => d.x)) + padX;
+  const y0 = Math.min(...devices.map((d) => d.y)) - 70;
+  const y1 = Math.max(...devices.map((d) => d.y + 50 + 13 * lines(d))) + 15;
+  const n = createNote('area', x0, y0, text, { w: x1 - x0, h: y1 - y0 });
+  n.color = color;
+  return n;
+}
+
 /** Notizen kopieren (Kopieren/Einfügen): neue IDs, verschoben um dx/dy */
 export function cloneNotes(notes: NoteConfig[], dx: number, dy: number): NoteConfig[] {
   return notes.map((n) => ({ ...structuredClone(n), id: uid('note'), x: Math.round(n.x + dx), y: Math.round(n.y + dy) }));
