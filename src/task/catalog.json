@@ -14,13 +14,14 @@
     { "id": "nat-pat", "fn": "natPat", "i18n": "examples.t12" }
   ],
   "folders": [
-    { "id": "firmennetz", "fn": "firmennetzFolder", "i18n": "examples.ft" },
     { "id": "fehlersuche-1", "fn": "beginnerFolder", "i18n": "examples.fe" },
     { "id": "fehlersuche-subnetting", "fn": "subnettingFolder", "i18n": "examples.fs" },
     { "id": "fehlersuche-routing", "fn": "routingFolder", "i18n": "examples.fr" },
     { "id": "fehlersuche-vlan", "fn": "vlanFolder", "i18n": "examples.fv" },
+    { "id": "subnetting-planen", "fn": "subnetPlanFolder", "i18n": "examples.sp" },
     { "id": "firewall-dmz", "fn": "firewallFolder", "i18n": "examples.fw" },
-    { "id": "subnetting-planen", "fn": "subnetPlanFolder", "i18n": "examples.sp" }
+    { "id": "firmennetz", "fn": "firmennetzFolder", "i18n": "examples.ft" },
+    { "id": "filialen-routing", "fn": "branchRoutingFolder", "i18n": "examples.ap" }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },

@@ -448,8 +448,8 @@ export function subnettingFolder(): TaskFolder {
 
 const ifc = (d: DeviceConfig, i: number, ip: string, mask: string) => Object.assign(d.ports[i], { ip, mask });
 const named = <T extends DeviceConfig>(d: T, name: string): T => ((d.name = name), d);
-/** Router ohne Internetanschluss: der dritte Port dient als normales Netz und heißt dann Gi0/2 statt WAN */
-const lanRouter = (d: DeviceConfig) => (d.ports[2].name = 'Gi0/2');
+/** Router ohne Internetanschluss: der dritte Port dient als normales Netz und heißt dann Gi0/2 statt WAN (die weiteren Gi0/3, Gi0/4) */
+const lanRouter = (d: DeviceConfig) => d.ports.forEach((p, i) => i >= 2 && p.parent === undefined && (p.name = `Gi0/${i}`));
 /** Ping-Regel zu einer Adresse statt zu einem Gerät */
 const pingIp = (a: DeviceConfig, ip: string, points: number, hint?: string, expect = true): CheckDraft => ({ type: 'ping', from: a.id, to: ip, expect, points, ...(hint ? { hint } : {}) });
 
@@ -688,7 +688,7 @@ export function vlanFolder(): TaskFolder {
     [a1, a2, u1, u2].forEach((d, i) => link(d, 0, sw, i));
     link(r, 0, sw, 7);
     return make(3, topo, [...pings([[u1, a1], [a2, u2]], 3), pingIp(u1, '192.168.20.1', 2, k(3, 'hint')), ping1(a1, a2), pingIp(a1, '192.168.10.1', 1)], (s) => {
-      byType(s, 'router').ports[4].vlan = 20;
+      byType(s, 'router').ports.find((p) => p.name === 'Gi0/0.20')!.vlan = 20;
     });
   })();
 
@@ -1139,12 +1139,167 @@ export function subnetPlanFolder(): TaskFolder {
   return { title: t('examples.sp.title'), text: t('examples.sp.text'), tasks: [s1, s2, s3, s4, s5] };
 }
 
+// ---------- Filialen vernetzen ----------
+// Zentrale Essen mit
+// drei Filialen über /30-Transfernetze, Routing-Tabelle des Routers Essen, später eine zusätzliche Leitung
+// und dynamisches Routing. Router Essen hat fünf Schnittstellen wie im Netzplan (IF1–IF4, dsl).
+
+/** Port-Nummern am Router Essen: dsl bleibt Port 2 (der WAN-Port mit NAT), IF3 und IF4 sind angehängt */
+const ESSEN = { if1: 0, if2: 1, dsl: 2, if3: 3, if4: 4 } as const;
+const M16 = '255.255.0.0';
+
+export function branchRoutingFolder(): TaskFolder {
+  const { topo: base, add, link, pc } = builder();
+  const essen = add('router', 520, 340, (d) => {
+    d.name = 'Router Essen';
+    Object.assign(d.ports[0], { name: 'IF1', ip: '10.1.0.1', mask: M16 });
+    Object.assign(d.ports[1], { name: 'IF2', ip: '', mask: '' });
+    Object.assign(d.ports[2], { name: 'dsl', ip: '210.10.10.2', mask: M30 });
+    Object.assign(d.ports[3], { name: 'IF3', ip: '', mask: '' });
+    Object.assign(d.ports[4], { name: 'IF4', ip: '', mask: '' });
+    d.nat = true;
+  });
+  /** Filial-Router: Gi0/0 = Filialnetz, Gi0/1 = Standleitung zur Zentrale, Gi0/2 frei; Default-Route zur Zentrale */
+  const branch = (name: string, x: number, y: number, n: number, transfer: string, essenIp: string) =>
+    add('router', x, y, (d) => {
+      d.name = `Router ${name}`;
+      lanRouter(d);
+      ifc(d, 0, `10.${n}.0.1`, M16);
+      ifc(d, 1, transfer, M30);
+      setDefaultRoute(d, essenIp);
+    });
+  const bochum = branch('Bochum', 240, 540, 2, '192.168.0.2', '192.168.0.1');
+  const duisburg = branch('Duisburg', 240, 150, 3, '192.168.0.6', '192.168.0.5');
+  const dortmund = branch('Dortmund', 800, 150, 4, '192.168.0.10', '192.168.0.9');
+  const inet = add('internet', 850, 500, (d) => Object.assign(d.ports[0], { ip: '210.10.10.1', mask: M30 }));
+  const sw = add('switch', 520, 480);
+  const server = named(
+    add('server', 440, 600, (d) => {
+      Object.assign(d.ports[0], { ip: '10.1.0.10', mask: M16 });
+      d.gateway = '10.1.0.1';
+    }),
+    'Fileserver',
+  );
+  const pcEssen = named(pc(600, 600, '10.1.0.20', '10.1.0.1', '8.8.8.8', M16), 'PC Essen');
+  const pcBochum = named(pc(80, 620, '10.2.0.10', '10.2.0.1', '8.8.8.8', M16), 'PC Bochum');
+  const pcDuisburg = named(pc(80, 70, '10.3.0.10', '10.3.0.1', '8.8.8.8', M16), 'PC Duisburg');
+  const pcDortmund = named(pc(960, 70, '10.4.0.10', '10.4.0.1', '8.8.8.8', M16), 'PC Dortmund');
+  link(essen, ESSEN.if1, sw, 0);
+  link(server, 0, sw, 1);
+  link(pcEssen, 0, sw, 2);
+  link(essen, ESSEN.if2, bochum, 1);
+  link(essen, ESSEN.if3, duisburg, 1);
+  link(essen, ESSEN.if4, dortmund, 1);
+  link(essen, ESSEN.dsl, inet, 0);
+  link(pcBochum, 0, bochum, 0);
+  link(pcDuisburg, 0, duisburg, 0);
+  link(pcDortmund, 0, dortmund, 0);
+  base.notes = [
+    areaAround([essen, sw, server, pcEssen], t('examples.ap.zEssen'), 'blue', 90),
+    areaAround([bochum, pcBochum], t('examples.ap.zBochum'), 'green', 80),
+    areaAround([duisburg, pcDuisburg], t('examples.ap.zDuisburg'), 'purple', 80),
+    areaAround([dortmund, pcDortmund], t('examples.ap.zDortmund'), 'yellow', 80),
+  ];
+
+  const dev = (topo: Topology, d: DeviceConfig) => topo.devices.find((x) => x.id === d.id)!;
+  const branchRoutes = [
+    { network: '10.2.0.0', mask: M16, nextHop: '192.168.0.2' },
+    { network: '10.3.0.0', mask: M16, nextHop: '192.168.0.6' },
+    { network: '10.4.0.0', mask: M16, nextHop: '192.168.0.10' },
+  ];
+  /** Netz vor Aufgabe n (1–4); stage(5) ist die Lösung von Aufgabe 4 */
+  const stage = (n: number): Topology => {
+    const topo = structuredClone(base);
+    const e = dev(topo, essen);
+    if (n > 1) {
+      ifc(e, ESSEN.if2, '192.168.0.1', M30);
+      ifc(e, ESSEN.if3, '192.168.0.5', M30);
+      ifc(e, ESSEN.if4, '192.168.0.9', M30);
+    }
+    if (n > 2) e.routes = branchRoutes.map((r) => ({ ...r }));
+    if (n > 3) setDefaultRoute(e, '210.10.10.1');
+    if (n > 4) {
+      // Neue Leitung Bochum–Duisburg, RIP überall, statische Routen raus (bis auf den Weg ins Internet)
+      const b = dev(topo, bochum);
+      const d = dev(topo, duisburg);
+      ifc(b, 2, '192.168.0.13', M30);
+      ifc(d, 2, '192.168.0.14', M30);
+      connect(topo, { device: b.id, port: 2 }, { device: d.id, port: 2 });
+      e.routes = [];
+      setDefaultRoute(e, '210.10.10.1');
+      e.rip = { enabled: true, defaultOriginate: true };
+      for (const r of [bochum, duisburg, dortmund]) {
+        dev(topo, r).routes = [];
+        dev(topo, r).rip = { enabled: true };
+      }
+    }
+    return topo;
+  };
+
+  const k = (n: number, key: string) => tDyn(`examples.ap.t${n}.${key}`);
+  const make = (n: number, checks: CheckDraft[], selfTest = false): ExampleTask => {
+    const task = emptyTask(stage(n));
+    task.title = k(n, 'title');
+    task.text = k(n, 'text');
+    task.checks = checks.map(c);
+    task.locks.allowAdd = false;
+    task.locks.allowDelete = false;
+    if (selfTest) task.selfTest = true; // Pings zählen erst, wenn die Schüler sie selbst ausgeführt haben
+    return { task, solution: () => stage(n + 1) };
+  };
+  const ip = (d: DeviceConfig, port: number, value: string, label: string, hint: string, points = 1): CheckDraft => ({ type: 'config', device: d.id, field: 'ip', port, value, points, label, hint });
+  const ping = (a: DeviceConfig, to: DeviceConfig | string, points: number, hint: string): CheckDraft => ({ type: 'ping', from: a.id, to: typeof to === 'string' ? to : to.id, expect: true, points, hint });
+
+  /** Adresse und gleich danach die Maske einer Standleitungs-Schnittstelle */
+  const ifaceChecks = (port: number, n: 2 | 3 | 4, addr: string): CheckDraft[] => [
+    ip(essen, port, addr, k(1, `lIf${n}`), k(1, 'hIp'), 2),
+    { type: 'config', device: essen.id, field: 'mask', port, value: M30, points: 1, label: tDyn('examples.ap.t1.lMask', { iface: `IF${n}` }), hint: k(1, 'hMask') },
+  ];
+  const t1 = make(1, [
+    ...ifaceChecks(ESSEN.if2, 2, '192.168.0.1'),
+    ...ifaceChecks(ESSEN.if3, 3, '192.168.0.5'),
+    ...ifaceChecks(ESSEN.if4, 4, '192.168.0.9'),
+    ping(essen, bochum, 1, k(1, 'hPing')),
+    ping(essen, duisburg, 1, k(1, 'hPing')),
+    ping(essen, dortmund, 1, k(1, 'hPing')),
+  ]);
+  const t2 = make(2, [
+    ping(pcBochum, server, 2, k(2, 'hPing')),
+    ping(pcDuisburg, server, 2, k(2, 'hPing')),
+    ping(pcDortmund, server, 2, k(2, 'hPing')),
+    ping(pcBochum, pcDortmund, 1, k(2, 'hPing')),
+    ping(pcEssen, pcDuisburg, 1, k(2, 'hPing')),
+  ], true);
+  const t3 = make(3, [
+    { type: 'config', device: essen.id, field: 'defaultRoute', port: 0, value: '210.10.10.1', points: 2, label: k(3, 'lRoute'), hint: k(3, 'hRoute') },
+    ping(server, '8.8.8.8', 2, k(3, 'hPing')),
+    ping(pcDortmund, '8.8.8.8', 2, k(3, 'hPing')),
+    // Webseite muss im Browser selbst aufgerufen werden – die automatische Prüfung allein zählt nicht
+    { type: 'http', from: pcBochum.id, url: 'www.example.com', contains: '', expect: true, points: 2, label: k(3, 'lWeb'), hint: k(3, 'hWeb'), selfTest: true },
+  ]);
+  const t4 = make(4, [
+    { type: 'link', a: bochum.id, b: duisburg.id, points: 2, label: k(4, 'lLink'), hint: k(4, 'hLink') },
+    ip(bochum, 2, '192.168.0.12/30', k(4, 'lIpB'), k(4, 'hIp')),
+    ip(duisburg, 2, '192.168.0.12/30', k(4, 'lIpD'), k(4, 'hIp')),
+    ...[essen, bochum, duisburg, dortmund].map((r): CheckDraft => ({ type: 'config', device: r.id, field: 'rip', port: 0, value: 'true', points: 1, label: tDyn('examples.ap.t4.lRip', { name: r.name }), hint: k(4, 'hRip') })),
+    // Statische Routen haben Vorrang vor RIP – bleiben sie stehen, hilft die neue Leitung bei einem Ausfall nicht
+    { type: 'config', device: essen.id, field: 'staticRoutes', port: 0, value: '0.0.0.0/0 210.10.10.1', points: 2, label: k(4, 'lStaticEssen'), hint: k(4, 'hStatic') },
+    ...[bochum, duisburg, dortmund].map((r): CheckDraft => ({ type: 'config', device: r.id, field: 'staticRoutes', port: 0, value: '', points: 1, label: tDyn('examples.ap.t4.lStatic', { name: r.name }), hint: k(4, 'hStatic') })),
+    ping(pcBochum, pcDuisburg, 1, k(4, 'hPing')),
+    ping(pcDuisburg, server, 1, k(4, 'hPing')),
+    ping(pcDortmund, '8.8.8.8', 1, k(4, 'hPing')),
+  ]);
+
+  return { title: t('examples.ap.title'), text: t('examples.ap.text'), tasks: [t1, t2, t3, t4], chained: true };
+}
+
 export const TASK_FOLDERS: TaskFolder[] = [
-  /* @__PURE__ */ firmennetzFolder(),
   /* @__PURE__ */ beginnerFolder(),
   /* @__PURE__ */ subnettingFolder(),
   /* @__PURE__ */ routingFolder(),
   /* @__PURE__ */ vlanFolder(),
-  /* @__PURE__ */ firewallFolder(),
   /* @__PURE__ */ subnetPlanFolder(),
+  /* @__PURE__ */ firewallFolder(),
+  /* @__PURE__ */ firmennetzFolder(),
+  /* @__PURE__ */ branchRoutingFolder(),
 ];

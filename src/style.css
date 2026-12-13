@@ -791,7 +791,8 @@ tr.result.fail td:last-child { color: #8a1c1c; }
 
 /* Cursor je Werkzeug – nur dort, wo ein Klick etwas bewirkt */
 .net.tool-select .dev { cursor: pointer; }
-.net.tool-cable .dev { cursor: crosshair; }
+/* Verbindungs-Werkzeug: Cursor ist ein kleines Kabel mit zwei Steckern (Spitze = Stecker oben links) */
+.net.tool-cable, .net.tool-cable .dev { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='24' viewBox='0 0 26 24'><path d='M4 4 C 14 4, 8 20, 22 20' fill='none' stroke='white' stroke-width='5' stroke-linecap='round'/><path d='M4 4 C 14 4, 8 20, 22 20' fill='none' stroke='%231f6feb' stroke-width='2.5' stroke-linecap='round'/><circle cx='4' cy='4' r='3.2' fill='%231f6feb' stroke='white' stroke-width='1.5'/><circle cx='22' cy='20' r='3.2' fill='%231f6feb' stroke='white' stroke-width='1.5'/></svg>") 4 4, crosshair; }
 .net.tool-cable .dev:hover .halo { fill: rgba(31, 111, 235, .12); stroke: var(--accent); stroke-dasharray: 4 3; }
 /* Paket-Werkzeug: Cursor ist ein kleiner Umschlag */
 .net.tool-pdu, .net.tool-pdu .dev { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='20' viewBox='0 0 26 20'><rect x='1.5' y='1.5' width='23' height='16' rx='2' fill='%23db2777' stroke='white' stroke-width='1.5'/><path d='M2 2.5 L13 10.5 L24 2.5' fill='none' stroke='white' stroke-width='1.5' stroke-linejoin='round'/></svg>") 13 10, copy; }

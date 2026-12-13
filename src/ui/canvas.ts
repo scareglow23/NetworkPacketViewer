@@ -1015,10 +1015,57 @@ export class Canvas {
     this.menu = menu;
   }
 
+  /**
+   * „Anschluss ändern“: erst das Kabel wählen (bei mehreren), dann den neuen Port an diesem Gerät.
+   * Das andere Ende des Kabels bleibt unverändert.
+   */
+  private changePortMenu(dev: DeviceConfig, clientX: number, clientY: number): void {
+    const topo = this.app.topo;
+    const links = topo.links.filter((l) => l.a.device === dev.id || l.b.device === dev.id);
+    const pick = (linkId: string) => {
+      const free = freePorts(topo, dev);
+      if (!free.length) {
+        this.app.toast(t('canvas.noFreePort', { name: dev.name }));
+        return;
+      }
+      this.showPortMenu(dev, free, clientX, clientY, (port) => this.app.moveLinkPort(linkId, dev.id, port));
+    };
+    if (links.length === 1) {
+      pick(links[0].id);
+      return;
+    }
+    this.closeMenu();
+    const r = this.wrap.getBoundingClientRect();
+    const menu = h(
+      'div',
+      { class: 'port-menu ctx-menu' },
+      h('div', { class: 'menu-title' }, t('canvas.whichCable', { name: dev.name })),
+      ...links.map((l) => {
+        const [mine, other] = l.a.device === dev.id ? [l.a, l.b] : [l.b, l.a];
+        const peer = this.device(other.device);
+        return h(
+          'button',
+          { onClick: () => (this.closeMenu(), pick(l.id)) },
+          t('canvas.cableTo', { port: dev.ports[mine.port]?.name ?? '?', peer: peer?.name ?? '?', peerPort: peer?.ports[other.port]?.name ?? '?' }),
+        );
+      }),
+    );
+    const height = 34 + links.length * 31;
+    menu.style.left = `${Math.max(4, Math.min(clientX - r.left + 10, r.width - 220))}px`;
+    menu.style.top = `${Math.max(4, Math.min(clientY - r.top + 10, r.height - height - 4))}px`;
+    this.wrap.append(menu);
+    this.menu = menu;
+  }
+
   /** Rechtsklick: Konfigurieren, Kopieren, Löschen (Gerät, Auswahl oder Verbindung), Einfügen */
   private onContext(e: MouseEvent): void {
     e.preventDefault();
     this.closeMenu();
+    // Gerät, Verbindung oder Paket „in der Hand“: Rechtsklick legt das Werkzeug ab und wechselt zur Auswahl
+    if (this.app.tool.kind !== 'select') {
+      this.app.setTool({ kind: 'select' });
+      return;
+    }
     const target = e.target as Element;
     const devId = target.closest('[data-id]')?.getAttribute('data-id') ?? null;
     const linkId = target.closest('[data-link]')?.getAttribute('data-link') ?? null;
@@ -1052,6 +1099,10 @@ export class Canvas {
       const multi = app.selection.has(devId) && app.selection.size > 1;
       entries.push(h('div', { class: 'menu-title' }, multi ? t('canvas.selectedCount', { n: app.selection.size }) : dev?.name ?? ''));
       if (!multi) entries.push(btn(t('canvas.configure'), () => app.dialog.open(devId)));
+      // Kabel an diesem Gerät auf einen anderen Port umstecken
+      if (!multi && dev && app.topo.links.some((l) => l.a.device === devId || l.b.device === devId)) {
+        entries.push(btn(t('canvas.changePort'), () => this.changePortMenu(dev, e.clientX, e.clientY)));
+      }
       // Einfaches Paket: Quelle wählen bzw. – wenn schon eine Quelle gewählt ist – dieses Gerät als Ziel
       const tool = app.tool;
       if (!multi && tool.kind === 'pdu' && tool.from && tool.from !== devId) {

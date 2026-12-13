@@ -64,6 +64,26 @@ class Sandbox {
   }
 }
 
+/** Statische Routen eines Routers als „Netz/Präfix Next-Hop“, sortiert (das alte Feld Default-Route zählt mit) */
+function staticRouteList(d: DeviceConfig): string[] {
+  const list = (d.routes ?? [])
+    .filter((r) => isValidIp(r.network) && isValidMask(r.mask) && isValidIp(r.nextHop))
+    .map((r) => `${networkAddress(r.network, r.mask)}/${prefixLength(r.mask)} ${r.nextHop.trim()}`);
+  if (isRouting(d.type) && isValidIp(d.gateway)) list.push(`0.0.0.0/0 ${d.gateway.trim()}`);
+  return [...new Set(list)].sort();
+}
+
+/** „10.2.0.0/16 192.168.0.2; 0.0.0.0/0 210.10.10.1“ → sortierte Liste; null bei Schreibfehler */
+function parseRouteList(text: string): string[] | null {
+  const out: string[] = [];
+  for (const part of text.split(/[;,\n]+/).map((x) => x.trim()).filter(Boolean)) {
+    const m = /^(\d+\.\d+\.\d+\.\d+)\/(\d+)\s+(\d+\.\d+\.\d+\.\d+)$/.exec(part);
+    if (!m || !isValidIp(m[1]) || !isValidIp(m[3]) || Number(m[2]) > 32) return null;
+    out.push(`${networkAddress(m[1], prefixToMask(Number(m[2])))}/${Number(m[2])} ${m[3]}`);
+  }
+  return [...new Set(out)].sort();
+}
+
 function cidrContains(network: string, ip: string): boolean {
   const [net, p] = network.split('/');
   const prefix = Number(p ?? 32);
@@ -114,6 +134,8 @@ function configValue(d: DeviceConfig, c: ConfigCheck): string {
       const p = d.ports[c.port];
       return p?.relay ? (p.helper ?? '').trim() : t('checker.off');
     }
+    case 'staticRoutes':
+      return ''; // eigene Auswertung (runCheck)
     case 'stpRoot':
       return ''; // wird in der Simulation ermittelt (runCheck)
     case 'stp':
@@ -185,6 +207,13 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
         const isCname = a?.toUpperCase() === 'CNAME';
         const ok = recs.some((r) => norm(r.name) === norm(name) && (isCname ? norm(r.cname ?? '') === norm(b ?? '') : !a || r.ip.trim() === a));
         return { ok, detail: ok ? t('checker.recOk') : t('checker.recBad') };
+      }
+      if (c.field === 'staticRoutes') {
+        // Genau diese statischen Routen (Reihenfolge egal): „10.2.0.0/16 192.168.0.2; 0.0.0.0/0 210.10.10.1“, leer = keine
+        const have = staticRouteList(d);
+        const want = parseRouteList(c.value);
+        const ok = want !== null && want.length === have.length && want.every((r) => have.includes(r));
+        return { ok, detail: t('checker.current', { value: have.length ? have.join('; ') : t('checker.noRoutes') }) };
       }
       // IP-Adresse „im Netz“: Wert 192.168.1.0/25 → Host-Adresse aus diesem Netz mit genau dieser Maske
       const inNet = c.field === 'ip' ? /^(\d+\.\d+\.\d+\.\d+)\/(\d+)$/.exec(c.value.trim()) : null;
@@ -291,10 +320,11 @@ const urlHost = (url: string) => {
  * dazu das erwartete Ergebnis hatte – und die automatische Prüfung es bestätigt.
  * Ohne eigenen Test wird das tatsächliche Ergebnis nicht verraten.
  */
-export function applySelfTests(results: CheckResult[], tests: UserTest[], topo: Topology): CheckResult[] {
+export function applySelfTests(results: CheckResult[], tests: UserTest[], topo: Topology, all = true): CheckResult[] {
   return results.map((r) => {
     const c = r.check;
     if (c.type !== 'ping' && c.type !== 'http' && c.type !== 'dns') return r;
+    if (!all && !c.selfTest) return r; // nur einzelne Regeln verlangen einen eigenen Test
     const from = findRef(topo, c.from)?.id ?? c.from;
     const mine = tests.filter((x) => x.from === from);
     let matching: UserTest[];

@@ -19,9 +19,10 @@ export type ConfigField =
   | 'stp'
   | 'rip'
   | 'portVlan'
-  | 'ip6';
+  | 'ip6'
+  | 'staticRoutes';
 
-const CONFIG_FIELDS: ConfigField[] = ['ip', 'mask', 'gateway', 'dns', 'dhcpClient', 'nat', 'defaultRoute', 'dhcpServer', 'dnsServer', 'httpServer', 'dnsRecord', 'dhcpRelay', 'stpRoot', 'stp', 'rip', 'portVlan', 'ip6'];
+const CONFIG_FIELDS: ConfigField[] = ['ip', 'mask', 'gateway', 'dns', 'dhcpClient', 'nat', 'defaultRoute', 'dhcpServer', 'dnsServer', 'httpServer', 'dnsRecord', 'dhcpRelay', 'stpRoot', 'stp', 'rip', 'portVlan', 'ip6', 'staticRoutes'];
 
 /** Anzeigenamen der Konfigurationsfelder (aktuelle Sprache) */
 export const CONFIG_FIELD_LABELS: Readonly<Record<ConfigField, string>> = new Proxy({} as Record<ConfigField, string>, {
@@ -41,6 +42,13 @@ interface CheckBase {
   hint?: string;
   /** Eigener Anzeigetext statt der automatischen Beschreibung – z. B. damit die Checkliste die Lösung nicht verrät */
   label?: string;
+  /** Nur diese Regel (Ping, Webseite, DNS): zählt erst, wenn die Schüler es selbst getestet haben */
+  selfTest?: boolean;
+}
+
+/** Müssen die Schüler in dieser Aufgabe (ganz oder bei einzelnen Regeln) selbst testen? */
+export function usesSelfTest(task: Task): boolean {
+  return !!task.selfTest || task.checks.some((c) => c.selfTest);
 }
 
 /** Gerätereferenzen sind Geräte-IDs (Geräte aus dem Startnetz) oder Gerätenamen (neu hinzugefügte Geräte). */
@@ -293,6 +301,8 @@ export function describeCheck(c: Check, topo: Topology): string {
           return t(yes ? 'task.d.stpYes' : 'task.d.stpNo', { dev: dn });
         case 'rip':
           return t(yes ? 'task.d.ripYes' : 'task.d.ripNo', { dev: dn });
+        case 'staticRoutes':
+          return c.value.trim() ? t('task.d.staticRoutes', { dev: dn, value: c.value.trim() }) : t('task.d.staticRoutesNone', { dev: dn });
         case 'ip6':
           return t('task.d.ip6', { dev: dn, port: dev?.ports[c.port]?.name ?? '', value: c.value });
         case 'portVlan': {

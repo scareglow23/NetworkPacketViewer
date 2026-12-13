@@ -1,6 +1,6 @@
 // „Selbst testen“: Verbindungsregeln zählen erst, wenn der Schüler selbst getestet hat.
 import { describe, expect, it } from 'vitest';
-import { TASK_FOLDERS } from '../src/task/folders';
+import { TASK_FOLDERS, firmennetzFolder } from '../src/task/folders';
 import { applySelfTests, evaluate, score } from '../src/task/checker';
 import { Engine, type UserTest } from '../src/sim/engine';
 import { HostDevice } from '../src/sim/devices/host';
@@ -32,7 +32,7 @@ const folder = TASK_FOLDERS.find((f) => f.tasks.every((t) => t.task.selfTest))!;
 describe('Selbst testen', () => {
   it('Einsteiger-Ordner nutzt „selbst testen“, das Firmennetz nicht', () => {
     expect(folder).toBeTruthy();
-    expect(TASK_FOLDERS[0].tasks.some((t) => t.task.selfTest)).toBe(false);
+    expect(firmennetzFolder().tasks.some((t) => t.task.selfTest)).toBe(false);
   });
 
   it('gelöst, aber ungetestet: nichts erfüllt und das Ergebnis wird nicht verraten', () => {

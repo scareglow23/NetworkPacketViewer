@@ -1036,7 +1036,8 @@ export class RouterDevice extends L3Device {
     ports.forEach((p, i) => {
       if (this.portConfigured(i)) rows.push(['C', `${networkAddress(p.ip, p.mask)}/${prefixLength(p.mask)}`, t('sim.common.direct'), p.name]);
     });
-    for (const r of this.routes()) {
+    // Nur die eingetragenen statischen Routen – die per RIP gelernten folgen unten als „R“
+    for (const r of this.cfg.routes ?? []) {
       if (!isValidIp(r.network) || !isValidMask(r.mask) || !isValidIp(r.nextHop)) continue;
       const p = this.connectedPort(r.nextHop);
       // 0.0.0.0/0 als statische Route ist eine Default-Route (wie „ip route 0.0.0.0 0.0.0.0 …“ bei Cisco)

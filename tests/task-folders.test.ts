@@ -1,7 +1,7 @@
 // Aufgabenordner: Jede Aufgabe ist am Start ungelöst, ihre Lösung erfüllt alle Regeln,
 // und die nächste Aufgabe beginnt genau mit dieser Lösung.
 import { describe, expect, it } from 'vitest';
-import { TASK_FOLDERS } from '../src/task/folders';
+import { TASK_FOLDERS, firmennetzFolder } from '../src/task/folders';
 import { evaluate, score } from '../src/task/checker';
 
 describe('Aufgabenordner', () => {
@@ -21,7 +21,7 @@ describe('Aufgabenordner', () => {
 
 describe('Firmennetz einrichten – Verkabelung und Anzeigetexte', () => {
   it('Core-Switch Port 1–3 gehen wie in der Skizze zum 2. OG, 1. OG und EG, die Checkliste nennt dieselbe Etage', () => {
-    const ex = TASK_FOLDERS[0].tasks[0];
+    const ex = firmennetzFolder().tasks[0];
     const topo = ex.task.start;
     const core = topo.devices.find((d) => d.type === 'l3switch')!;
     const peer = (port: number) => {
@@ -38,7 +38,7 @@ describe('Firmennetz einrichten – Verkabelung und Anzeigetexte', () => {
 
 describe('Regel Port-VLAN mit erlaubten VLANs', () => {
   it('„trunk 10,30,40“ prüft die Liste: alle erlaubt oder andere VLANs zählen nicht, Schreibweise egal', () => {
-    const ex = TASK_FOLDERS[0].tasks[0];
+    const ex = firmennetzFolder().tasks[0];
     const solved = ex.solution();
     const core = solved.devices.find((d) => d.type === 'l3switch')!;
     const allowedCheck = ex.task.checks.find((c) => c.type === 'config' && c.field === 'portVlan' && c.port === 0 && c.value.startsWith('trunk '))!;

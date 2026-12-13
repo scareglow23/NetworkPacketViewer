@@ -15,6 +15,7 @@ import {
   type CheckType,
   type ConfigField,
   type Task,
+  usesSelfTest,
 } from '../model/task';
 import { DEVICE_LABELS, DEVICE_TYPES, isEndDevice, type DeviceType, type Topology } from '../model/topology';
 import { applySelfTests, evaluate, score, suggestChecks, type CheckResult } from '../task/checker';
@@ -100,7 +101,7 @@ export class TaskPanel {
     const task = this.app.task;
     if (!task) return [];
     const results = evaluate(task.checks, this.app.topo);
-    this.results = task.selfTest && this.app.taskMode === 'student' ? applySelfTests(results, this.app.userTests, this.app.topo) : results;
+    this.results = usesSelfTest(task) && this.app.taskMode === 'student' ? applySelfTests(results, this.app.userTests, this.app.topo, !!task.selfTest) : results;
     this.renderChecklist();
     return this.results;
   }
@@ -443,6 +444,12 @@ export class TaskPanel {
         ),
         row(t('taskPanel.label'), input(d.label ?? '', (v) => set('label', v), t('taskPanel.labelPh'))),
       );
+      // Einzelne Regel „selbst testen“ (wenn nicht ohnehin die ganze Aufgabe es verlangt)
+      if ((d.type === 'ping' || d.type === 'http' || d.type === 'dns') && !app.task?.selfTest) {
+        const box = h('input', { type: 'checkbox', checked: !!d.selfTest });
+        box.addEventListener('change', () => set('selfTest', box.checked || undefined));
+        fields.push(h('label', { class: 'check' }, box, ` ${t('taskPanel.checkSelfTest')}`));
+      }
       form.replaceChildren(...fields);
       updatePreview();
     };

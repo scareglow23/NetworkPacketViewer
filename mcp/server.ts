@@ -56,7 +56,7 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
                                     "dns": [ {"name":"www.schule.lan","ip":"192.168.1.10"} ] | false,
                                     "http": "<h1>HTML der Startseite</h1>" | false }
   (DHCP-Server vergibt nur, wenn der Pool zum Netz des Servers bzw. zur GIADDR eines Relays passt)
-- router (Ports Gi0/0, Gi0/1, WAN):
+- router (Ports Gi0/0, Gi0/1, WAN, Gi0/2, Gi0/3):
     "interfaces": { "Gi0/0": {"ip":"192.168.1.1","mask":"255.255.255.0"},
                     "Gi0/1": {"ip":"192.168.2.1","relay":"192.168.1.10"},   // relay = DHCP-Relay → Server-IP
                     "WAN":   {"ip":"203.0.113.2"} },

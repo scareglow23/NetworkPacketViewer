@@ -25,6 +25,11 @@ import {
   isL3Port,
   isPhysical,
   sviName,
+  addRouterPort,
+  removePortAt,
+  linkAt,
+  MAX_ROUTER_PORTS,
+  ROUTER_BASE_PORTS,
 } from '../model/topology';
 import { randomMac } from '../net/addr';
 import { isValidIp, isValidMask, networkAddress, prefixLength, prefixToMask } from '../net/addr';
@@ -787,8 +792,15 @@ export class DeviceDialog {
           h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'))),
           h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0')),
           h('td', { class: 'mono muted small' }, p.mac),
+          h('td', {}, i >= ROUTER_BASE_PORTS ? this.removePortButton(cfg, i) : null),
         ),
       );
+    const canAddPort = cfg.ports.filter(isPhysical).length < MAX_ROUTER_PORTS;
+    const addPort = () => {
+      addRouterPort(cfg);
+      this.commit();
+      this.renderTab();
+    };
     const on = t('sim.common.on');
     const off = t('sim.common.off');
     const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');
@@ -804,9 +816,10 @@ export class DeviceDialog {
         h(
           'table',
           { class: 'tbl form' },
-          h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colPort')), h('th', {}, t('dialog.ip')), h('th', {}, t('dialog.mask')), h('th', {}, t('dialog.colMac')))),
+          h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colPort')), h('th', {}, t('dialog.ip')), h('th', {}, t('dialog.mask')), h('th', {}, t('dialog.colMac')), h('th', {}, ''))),
           h('tbody', {}, ...rows),
         ),
+        canAddPort ? h('div', { class: 'task-actions' }, h('button', { title: t('dialog.addPortTitle'), onClick: addPort }, t('dialog.addPort'))) : null,
         this.subinterfaceFields(cfg),
       ),
       this.app.topo.ipv6
@@ -824,7 +837,7 @@ export class DeviceDialog {
             cfg.routes = parseRoutes(v);
             this.commit();
           },
-          '192.168.2.0 255.255.255.0 10.0.0.2',
+          t('dialog.routesPh'),
         ),
         h('p', { class: 'muted' }, t('dialog.routesDefaultHint')),
         this.ripFields(cfg),
@@ -897,7 +910,7 @@ export class DeviceDialog {
             cfg.routes = parseRoutes(v);
             this.commit();
           },
-          '0.0.0.0 0.0.0.0 10.0.0.1',
+          t('dialog.routesPh'),
         ),
         h('p', { class: 'muted' }, t('dialog.routesDefaultHint')),
         this.ripFields(cfg),
@@ -1247,6 +1260,29 @@ export class DeviceDialog {
     );
   }
 
+  /**
+   * Router: Knopf zum Entfernen einer zusätzlichen Schnittstelle. Gesperrt, solange ein Kabel steckt oder
+   * Subinterfaces an ihr hängen.
+   */
+  private removePortButton(cfg: DeviceConfig, i: number): HTMLElement {
+    const cabled = !!linkAt(this.app.topo, { device: cfg.id, port: i });
+    const parent = cfg.ports.some((p) => p.parent === i);
+    return h(
+      'button',
+      {
+        class: 'icon-btn',
+        disabled: cabled || parent,
+        title: cabled ? t('dialog.deletePortCabled') : parent ? t('dialog.deletePortSubifs') : t('dialog.deletePort'),
+        onClick: () => {
+          removePortAt(this.app.topo, cfg, i);
+          this.commit();
+          this.renderTab();
+        },
+      },
+      '🗑',
+    );
+  }
+
   /** Router: Subinterfaces für Router-on-a-Stick (z. B. Gi0/0.10 für VLAN 10) */
   private subinterfaceFields(cfg: DeviceConfig): HTMLElement {
     const physical = cfg.ports.map((p, i) => ({ p, i })).filter(({ p, i }) => p.parent === undefined && i !== 2);
@@ -1295,7 +1331,7 @@ export class DeviceDialog {
               class: 'icon-btn',
               title: t('dialog.deleteSubif'),
               onClick: () => {
-                cfg.ports.splice(i, 1);
+                removePortAt(this.app.topo, cfg, i);
                 this.commit();
                 this.renderTab();
               },

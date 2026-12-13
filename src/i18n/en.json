@@ -78,6 +78,7 @@
     "waitingArp": "{device} – waiting for ARP for {hop}",
     "unknownError": "Unknown error",
     "confirmNew": "Discard the current network and start over?",
+    "confirmNewCloseTask": "Close the task and start with an empty workspace? Unsaved changes will be lost.",
     "confirmExampleCloseTask": "Close the task and load the example network?",
     "confirmReplaceExample": "Replace the current network with the example network?",
     "draftOpened": "Task draft “{title}” opened.",
@@ -138,6 +139,9 @@
     "deleteMany": "🗑 Delete {n} devices (Del)",
     "delete": "🗑 Delete (Del)",
     "link": "Connection",
+    "changePort": "🔌 Change port …",
+    "whichCable": "Which cable on {name} to move?",
+    "cableTo": "{port} → {peer} ({peerPort})",
     "deleteLink": "🗑 Delete connection",
     "pasteHere": "📋 Paste here (Ctrl+V)",
     "noIp": "no IP",
@@ -202,6 +206,7 @@
     "empty": "(empty)",
     "recOk": "record present",
     "recBad": "record missing or wrong",
+    "noRoutes": "none",
     "yes": "yes",
     "no": "no",
     "noIp": "{name} has no IP address",
@@ -318,6 +323,7 @@
     "colMac": "MAC",
     "routing": "Routing",
     "routes": "Static routes – one per line: network mask next-hop  (or network/prefix next-hop)",
+    "routesPh": "(no static routes)",
     "routesDefaultHint": "Default route (e.g. to the Internet): a static route to the network 0.0.0.0/0 – i.e. “0.0.0.0 0.0.0.0 <provider gateway>”. It appears as “S*” in the routing table.",
     "nat": "Enable NAT (PAT): inside addresses are replaced by the WAN address on the way to the Internet",
     "routerPoolNote": "The router assigns addresses on the interface whose network contains the start address.",
@@ -345,6 +351,11 @@
     "deleteSubif": "Delete subinterface",
     "colName": "Name",
     "colMask": "Mask",
+    "addPort": "+ Interface",
+    "addPortTitle": "Add another interface (a slot for a cable)",
+    "deletePort": "Remove interface",
+    "deletePortCabled": "Remove the cable from this interface first",
+    "deletePortSubifs": "Subinterfaces are attached to this interface – delete them first",
     "addSubif": "+ Subinterface",
     "dhcpServerIp": "IP of the DHCP server",
     "activeSuffix": " active",
@@ -457,7 +468,7 @@
     "schoolPageLan": "This page comes from the server in your own LAN.",
     "deviceMissing": "Device {name} is missing",
     "t1": {
-      "title": "1 · First network",
+      "title": "First network",
       "text": "Build a small network with two PCs and a switch yourself – the workspace is still empty.\n\n1. Place two PCs and a switch (click the icon in the toolbar at the top, then click on the workspace).\n2. Connect both PCs to the switch (“Connect” tool).\n3. Give both PCs an IP address from the network 192.168.10.0/24 (subnet mask 255.255.255.0).\n4. Use “ping” in the command prompt to test whether the PCs can reach each other.\n\nTip: the addresses must be different, but in the same network. The devices are automatically named PC0, PC1 and Switch0 – please do not rename them, otherwise the checklist cannot find them.",
       "h0": "Have you placed two PCs and a switch?",
       "h1": "Is PC0 connected to the switch with a cable?",
@@ -465,7 +476,7 @@
       "h3": "Are both IP addresses in the same network? Is the subnet mask correct?"
     },
     "t2": {
-      "title": "2 · DHCP",
+      "title": "DHCP",
       "text": "The PC, laptop and phone should get their IP address automatically from the router.\n\n1. Router → Config → DHCP: switch the DHCP server to “active” (start 192.168.1.100, 50 addresses, gateway 192.168.1.1).\n2. PC0 is still set to a static address: Config → “automatic (DHCP)”.\n3. Use “ipconfig” in the command prompt to check which address the devices received (request a new one: “ipconfig /renew”).\n4. Test with “ping” from the laptop to PC0.",
       "h1": "Router → Config → DHCP → “active”",
       "h2": "Is the start address of the range in the router's network (192.168.1.x)?",
@@ -473,7 +484,7 @@
       "h4": "Do both devices have an address from 192.168.1.0/24? Check with “ipconfig”."
     },
     "t3": {
-      "title": "3 · DNS",
+      "title": "DNS",
       "page": "Done – DNS and HTTP work!",
       "text": "The laptop and the PC should reach the school server by its name www.schule.lan. DHCP is already running, the server has the static address 192.168.1.10.\n\n1. Server → Services → DNS server: switch it to “active” and add the record “www.schule.lan 192.168.1.10”.\n2. Router → Config → DHCP: enter 192.168.1.10 as DNS server – this way the laptop gets it automatically (then “ipconfig /renew”).\n3. PC0 has a static address: enter the DNS server 192.168.1.10 there by hand.\n4. Test with “nslookup www.schule.lan” and open the page in the laptop’s browser.",
       "h1": "Server → Services → DNS server “active”, record “www.schule.lan 192.168.1.10”",
@@ -481,14 +492,14 @@
       "h3": "PC0 → Config → DNS server 192.168.1.10"
     },
     "t4": {
-      "title": "4 · Off to the Internet",
+      "title": "Off to the Internet",
       "text": "The school network works internally, but nobody gets onto the Internet.\n\nThe provider gave you the following data:\n  WAN address: 203.0.113.2 / 255.255.255.252 (/30)\n  Provider gateway: 203.0.113.1\n\nConfigure the router's WAN port, the default route and NAT.\nTip: a default route is a static route to the network 0.0.0.0 with the mask 0.0.0.0 – it matches every destination.\nUse “tracert www.example.com” to check which path the packets take.",
       "h1": "Without NAT the replies do not come back – private addresses are not routed on the Internet.",
       "h2": "The internal network must keep working.",
       "h3": "The provider assigned a /30 network: mask 255.255.255.252. It contains exactly two addresses – 203.0.113.1 (provider) and 203.0.113.2 (your router)."
     },
     "t5": {
-      "title": "5 · DHCP relay",
+      "title": "DHCP relay",
       "office": "Office",
       "classroom": "Classroom",
       "text": "The school has two networks: office (192.168.1.0/24) and classroom (192.168.2.0/24).\nThe DHCP server is in the office network and has two ranges: “Office” and “Classroom” (see Server → Services).\nStill, the laptop and the phone only get APIPA addresses (169.254.x.x).\n\n1. Find out why the DHCP requests do not reach the server.\n2. Turn on the DHCP relay on the router at the right interface.\n3. Request a new address on the laptop and the phone (ipconfig /renew) and follow in\n   simulation mode how DISCOVER and OFFER pass the router (GIADDR!).",
@@ -496,37 +507,37 @@
       "h2": "DHCP broadcasts do not cross a router – that is what the relay (ip helper-address) is for."
     },
     "t6": {
-      "title": "6 · Redundancy with Spanning Tree",
+      "title": "Redundancy with Spanning Tree",
       "text": "If the connection between Switch0 and Switch1 fails, Switch0 is cut off from the network.\n\n1. Additionally connect Switch0 to Switch2 (redundant connection). This creates a loop!\n2. In simulation mode, send a packet from PC0 to PC1 and watch what happens to the ARP broadcast.\n3. Turn on Spanning Tree on all three switches (Config). A single switch without STP is enough for a storm! Watch the LEDs: one port gets blocked (orange).\n4. As a test, delete a connection between the switches: the blocked port takes over. (Use “Undo” to revert it.)",
       "h1": "“Connect” tool: connect Switch0 to Switch2.",
       "h2": "Switch → Config → Spanning Tree active."
     },
     "t7": {
-      "title": "7 · Separating VLANs",
+      "title": "Separating VLANs",
       "text": "All four PCs are connected to the same switch and reach each other.\nThe office (PC0, PC1) should be separated from the student network (PC2, PC3) – without a second switch.\n\n1. Switch → Config → VLANs: Fa0/1 and Fa0/2 in VLAN 10, Fa0/3 and Fa0/4 in VLAN 20.\n2. Test with ping: within a VLAN it works, between the VLANs it does not.\n3. In simulation mode, watch to which ports the ARP request is flooded.",
       "h1": "Office and student network must be in different VLANs."
     },
     "t8": {
-      "title": "8 · Router-on-a-stick",
+      "title": "Router-on-a-stick",
       "text": "VLAN 10 (192.168.10.0/24) and VLAN 20 (192.168.20.0/24) are already set up on the switch.\nSo that the VLANs can reach each other, the router should route between them over ONE cable.\n\n1. Switch: set port Fa0/8 (towards the router) to trunk.\n2. Router → Config → Subinterfaces: create Gi0/0.10 with 192.168.10.1 and Gi0/0.20 with 192.168.20.1.\n3. Test ping from PC0 (VLAN 10) to PC2 (VLAN 20) and look at the 802.1Q tag on the trunk in the PDU popup.",
       "h1": "Both VLANs must reach the router – so a trunk.",
       "h2": "Does the router have a subinterface for VLAN 10?",
       "h3": "Gateways of the PCs = IP of the subinterface in the respective VLAN."
     },
     "t9": {
-      "title": "9 · IPv6 with SLAAC",
+      "title": "IPv6 with SLAAC",
       "text": "The network should speak IPv6 – without entering anything on the end devices.\nFor IPv6 the end devices are set to “Automatic” and so far only have a link-local address (fe80::…).\n\n1. Router: Gi0/0 gets 2001:db8:1::1/64, Gi0/1 gets 2001:db8:2::1/64.\n2. Set RA to “SLAAC” on both interfaces.\n3. In simulation mode, watch Router Solicitation and Router Advertisement – and how the PCs\n   build their address from prefix + MAC (EUI-64). ipconfig shows the result.\n4. Test ping between the networks with the IPv6 addresses.",
       "h1": "Does PC0 already have an IPv6 address? No Router Advertisement, no SLAAC.",
       "h2": "Both router interfaces need an address and enabled RAs."
     },
     "t10": {
-      "title": "10 · IPv6 with DHCPv6 and DNS",
+      "title": "IPv6 with DHCPv6 and DNS",
       "page": "Reachable via IPv6.",
       "text": "The network runs on IPv6 only. So far the end devices build their address via SLAAC – but they do not know a DNS server. That is why a DHCPv6 server should hand out the addresses and the DNS server.\n\n1. Server0: turn on the DHCPv6 server – prefix 2001:db8:1::/64, DNS server 2001:db8:1::10.\n2. Router: set RA on Gi0/0 to “DHCPv6 (address)” (M flag). Alternatively, “SLAAC + DNS via DHCPv6” (O flag) is enough for the DNS server – try both and compare in simulation mode.\n3. ipconfig on PC0 shows address and DNS server. Open www.schule.lan in the browser.",
       "h1": "Does PC0 know a DNS server (IPv6)? It only gets one via DHCPv6 – check the RA flag on the router."
     },
     "t11": {
-      "title": "11 · Firewall",
+      "title": "Firewall",
       "webserver": "Webserver",
       "text": "The web server is in its own network (192.168.2.0/24). From the student network only the web page should be reachable – everything else to the server is blocked.\n\n1. Turn on the firewall on the router.\n2. Allow TCP port 80 to the web server 192.168.2.10 and then block all other traffic to the network 192.168.2.0/24. The order of the rules matters!\n3. The Internet should keep working.\n4. In simulation mode, watch where a blocked packet is dropped (OSI view at the router).",
       "h1": "The rule “allow TCP port 80” must come before the block.",
@@ -548,6 +559,54 @@
       "v30": "Lab",
       "v40": "Marketing",
       "v99": "IT"
+    },
+    "ap": {
+      "title": "Connecting branches",
+      "text": "Fahrguth GmbH has its head office in Essen and branches in Bochum, Duisburg and Dortmund, connected to the head office by leased lines. In four steps you complete the routing table of router Essen and then switch to dynamic routing. Each task starts with the network in which the previous one is solved.",
+      "zEssen": "Head office Essen 10.1.0.0/16",
+      "zBochum": "Branch Bochum 10.2.0.0/16",
+      "zDuisburg": "Branch Duisburg 10.3.0.0/16",
+      "zDortmund": "Branch Dortmund 10.4.0.0/16",
+      "t1": {
+        "title": "1 · The head office's leased lines",
+        "text": "Fahrguth GmbH connects its sites over three routing networks (leased lines):\n  Essen IF2 – Bochum:   192.168.0.0/30\n  Essen IF3 – Duisburg: 192.168.0.4/30\n  Essen IF4 – Dortmund: 192.168.0.8/30\n\nThe branch routers are already set up. On router Essen, IF1 (head office, 10.1.0.1/16) and dsl (Internet) already have their addresses; IF2, IF3 and IF4 do not yet.\n\nIn each of the three routing networks, router Essen has the lowest possible IPv4 address. Enter address and subnet mask on IF2, IF3 and IF4.",
+        "lIf2": "Router Essen: IF2 has the correct address",
+        "lIf3": "Router Essen: IF3 has the correct address",
+        "lIf4": "Router Essen: IF4 has the correct address",
+        "lMask": "Router Essen: {iface} has the correct subnet mask",
+        "hIp": "A /30 network has four addresses: network address, two usable addresses and broadcast. Which is the lowest usable one?",
+        "hMask": "/30 means 30 ones in the mask. What is the last octet?",
+        "hPing": "Each branch router has the other usable address of its routing network. Are address and mask on Essen correct?"
+      },
+      "t2": {
+        "title": "2 · Routes to the branches",
+        "text": "The leased lines work. The branch routers send everything they don't know to the head office via their default route. But router Essen doesn't know yet where the branch networks are:\n  Bochum   10.2.0.0/16\n  Duisburg 10.3.0.0/16\n  Dortmund 10.4.0.0/16\n\nCurrently the four routers use static routing. Add the three missing static routes on router Essen (destination, mask, next hop).\n\nThen test yourself with ping: do the PCs in the branches reach the file server (10.1.0.10) – and each other? The checklist only counts connections you have tested yourself.",
+        "hPing": "Use tracert to see how far the packets get. Does router Essen know the way into the branch network – and is the next hop the branch router's address in the routing network?"
+      },
+      "t3": {
+        "title": "3 · The way to the Internet",
+        "text": "Everything works between the sites, but nobody reaches the Internet yet.\n\nRouter Essen is connected to the provider via interface dsl. The provider's gateway has the address 210.10.10.1. NAT is already enabled on dsl.\n\nAdd the route for all other destinations on router Essen.\n\nThen look at the complete routing table of router Essen: for which destinations is the next hop “direct”, for which another router – and through which interface does each leave?\n\nFinally test it yourself: open the browser on PC Bochum and visit www.example.com. This point only counts once you have opened the page yourself.",
+        "lRoute": "Router Essen: route for all other destinations",
+        "lWeb": "PC Bochum: www.example.com opened in the browser yourself",
+        "hWeb": "Double-click PC Bochum → tab “Browser” → enter www.example.com. If the page doesn't load: how far does tracert 8.8.8.8 get?",
+        "hRoute": "Which destination and mask match every address? The next hop is the provider's gateway.",
+        "hPing": "Do the packets reach router Essen? Then it still lacks the way out (tracert 8.8.8.8)."
+      },
+      "t4": {
+        "title": "4 · New line and dynamic routing",
+        "text": "The leased lines Bochum–Essen and Dortmund–Essen have 10 Gbit/s, Duisburg–Essen only 500 Mbit/s. Because of recurring problems, another line between Bochum and Duisburg is added (also 10 Gbit/s). This should improve performance and redundancy.\n\n1. Connect router Bochum and router Duisburg, each via Gi0/2. Use the next free routing network 192.168.0.12/30 for the new line.\n2. Switch all four routers to dynamic routing (RIP). Router Essen should pass its default route on to the others.\n3. Remove the static routes that RIP now takes over. Only the route to the Internet on router Essen stays.\n\nTest the redundancy yourself: delete the cable Essen–Duisburg and check whether PC Duisburg still reaches the file server (tracert). Undo (Ctrl+Z) brings the cable back.\n\nTo think about:\n• Why is dynamic routing recommended here?\n• RIP is a distance vector protocol and only counts hops. Which path does it choose from Duisburg to the head office – and which would be better because of the bandwidth? Which protocol family must therefore be used?",
+        "lLink": "New line between router Bochum and router Duisburg",
+        "lIpB": "Router Bochum: Gi0/2 has an address in 192.168.0.12/30",
+        "lIpD": "Router Duisburg: Gi0/2 has an address in 192.168.0.12/30",
+        "lRip": "{name}: RIP enabled",
+        "lStaticEssen": "Router Essen: only the route to the Internet is still static",
+        "lStatic": "{name}: no static routes any more",
+        "hStatic": "Static routes take precedence over RIP. If they stay, the router won't use the new line when a link fails.",
+        "hLink": "Draw a cable from router Bochum to router Duisburg (port Gi0/2).",
+        "hIp": "192.168.0.12/30: which two addresses are usable? Each side gets one of them, mask 255.255.255.252.",
+        "hRip": "Enable RIP in the device dialog under “Routing”.",
+        "hPing": "Look at the routing tables (tab “Status”): are there R entries? How do the branches now know the way to the Internet? Router Essen must pass its default route on via RIP (under “Routing”, visible once RIP is on: “Pass on own default route to the other routers”)."
+      }
     },
     "ft": {
       "title": "Setting up a company network",
@@ -600,7 +659,7 @@
       }
     },
     "fe": {
-      "title": "Troubleshooting part 1",
+      "title": "Troubleshooting basics",
       "text": "Five small networks with one fault each – from easy to a little trickier. Find out what is wrong and fix it.",
       "t1": {
         "title": "1 · PC without a connection",
@@ -804,7 +863,7 @@
       "router": "NAT/PAT on Router0:\ninside 192.168.1.x : port\n→ outside 203.0.113.2 : port\n(new port only if already taken)"
     },
     "t12": {
-      "title": "12 – Understanding NAT and PAT",
+      "title": "Understanding NAT and PAT",
       "text": "Three devices in the LAN (192.168.1.0/24) share one public address of the router: 203.0.113.2.\n\nPreparation\nSwitch to “Simulation” on the right. Click “None” at the protocols, then only “ICMP”.\n\n1. Without NAT\nDouble-click PC0 → command prompt → ping 8.8.8.8, then “Play”. How far does the packet get? Why does no reply come back?\n\n2. Turn on NAT\nDouble-click Router0 → NAT → enable. Ping 8.8.8.8 again.\n\n3. Before – after\nIn the event list, click the ping before Router0 (Switch0 → Router0) and behind it (Router0 → Switch1). What did the router change? What happens to the reply?\n\n4. Three clients, one address\nProtocols: “None”, then only “HTTP”. On PC0, PC1 and Notebook0, open www.wer-bin-ich.example in the browser one after another. Write down the address and port the server shows each time.\n\n5. NAT table\nRouter0 → tab “Status”. All three clients use the same source port inside. For whom did the router change the port – and why?\n\nThink about it: How does the router know which client a reply belongs to? Can someone on the internet reach PC1 on their own?",
       "page": "{dev} opens the who-am-I page through NAT",
       "hNat": "Private addresses are not routed on the internet. What does the router have to do with the source address?",
@@ -1682,7 +1741,8 @@
       "stp": "Spanning Tree active (switch)",
       "portVlan": "Switch port: VLAN number, \"trunk\" or \"trunk 10,20\" (with allowed VLANs)",
       "ip6": "IPv6 address (e.g. 2001:db8:1::1/64)",
-      "rip": "RIP active (router)"
+      "rip": "RIP active (router)",
+      "staticRoutes": "Static routes, exactly these (“10.2.0.0/16 192.168.0.2; …”, empty = none)"
     },
     "type": {
       "ping": "Reachability (ping)",
@@ -1734,6 +1794,8 @@
       "rule": "Check",
       "ripYes": "{dev}: RIP active",
       "ripNo": "{dev}: RIP off",
+      "staticRoutes": "{dev}: static routes exactly {value}",
+      "staticRoutesNone": "{dev}: no static routes",
       "trunkAllowed": "{dev} {port} is a trunk and only allows VLAN {list}"
     },
     "corrupt": "The task/submission file is damaged.",
@@ -1825,19 +1887,20 @@
     "label": "Text shown in the checklist (optional)",
     "labelPh": "empty = automatic description; your own text does not give away the solution",
     "selfTest": "Students must test connections themselves (ping, browser, nslookup)",
+    "checkSelfTest": "Students must test this themselves (counts only after their own ping or browser visit)",
     "selfTestNote": "Test it yourself: a connection only counts once you have tested it yourself – with ping in the command prompt, the “Packet” tool, in the browser or with nslookup. Test again after a change.",
     "selfTestAuthor": "For students, connections only count after their own test. Here you see the automatic result.",
     "fromPinger": "From (end device or router)"
   },
   "toolbar": {
     "more": "More functions",
-    "place": "Place {device}",
+    "place": "Place {device} – stays active, right-click: back to select",
     "select": "Select",
     "selectTitle": "Select, move, configure (Esc)",
     "cable": "Connect",
-    "cableTitle": "Connect two devices",
+    "cableTitle": "Connect two devices – stays active, right-click: back to select",
     "pdu": "Packet",
-    "pduTitle": "Simple packet: send a single ping from source to destination",
+    "pduTitle": "Simple packet: send a single ping from source to destination – stays active, right-click: back to select",
     "undo": "Undo",
     "undoTitle": "Undo (Ctrl+Z)",
     "redo": "Redo",

@@ -54,7 +54,7 @@ describe('Englische Oberfläche', () => {
     i18n.setLang('en');
     const { EXAMPLE_TASKS } = await import('../src/task/examples');
     const { evaluate, score } = await import('../src/task/checker');
-    expect(EXAMPLE_TASKS[0].task.title).toBe('1 · First network');
+    expect(EXAMPLE_TASKS[0].task.title).toBe('First network');
     for (const ex of EXAMPLE_TASKS) {
       const { points, max } = score(evaluate(ex.task.checks, ex.solution()));
       expect(points, ex.task.title).toBe(max);

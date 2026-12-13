@@ -403,6 +403,35 @@ function port(name: string, ip = '', mask = '255.255.255.0'): PortConfig {
   return { name, mac: randomMac(), ip, mask };
 }
 
+/** Router: so viele physische Schnittstellen höchstens (5 ab Werk, weitere über „+ Schnittstelle“) */
+export const MAX_ROUTER_PORTS = 8;
+/** Router: Anzahl der Schnittstellen ab Werk (Gi0/0, Gi0/1, WAN, Gi0/2, Gi0/3) */
+export const ROUTER_BASE_PORTS = 5;
+
+/**
+ * Router: weitere physische Schnittstelle anhängen (Gi0/2, Gi0/3 …, erster freier Name). Sie kommt ans Ende
+ * der Liste, damit sich die Nummern der vorhandenen Ports (Kabel, Subinterfaces, Prüfregeln) nicht ändern.
+ */
+export function addRouterPort(d: DeviceConfig, name?: string): PortConfig | null {
+  if (d.ports.filter(isPhysical).length >= MAX_ROUTER_PORTS) return null;
+  const used = new Set(d.ports.map((p) => p.name.toLowerCase()));
+  let n = 2;
+  while (!name && used.has(`gi0/${n}`)) n++;
+  const p = port(name ?? `Gi0/${n}`, '', '255.255.255.0');
+  d.ports.push(p);
+  return p;
+}
+
+/**
+ * Schnittstelle aus der Liste nehmen (Subinterface oder angehängter Router-Port). Kabel und Subinterfaces
+ * hinter ihr verweisen auf Port-Nummern – die rücken um eins nach.
+ */
+export function removePortAt(topo: Topology, d: DeviceConfig, i: number): void {
+  d.ports.splice(i, 1);
+  for (const p of d.ports) if (p.parent !== undefined && p.parent > i) p.parent--;
+  for (const l of topo.links) for (const e of [l.a, l.b]) if (e.device === d.id && e.port > i) e.port--;
+}
+
 export function defaultPool(): DhcpPoolConfig {
   return { enabled: false, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '' };
 }
@@ -502,7 +531,8 @@ export function createDevice(type: DeviceType, x: number, y: number, topo: Topol
       d.wlan = { ssid: d.name, key: '' };
       break;
     case 'router':
-      d.ports = [port('Gi0/0'), port('Gi0/1'), port('WAN')];
+      // WAN bleibt Port 2 (NAT, VPN); Gi0/2 und Gi0/3 sind weitere Schnittstellen für mehrere Leitungen
+      d.ports = [port('Gi0/0'), port('Gi0/1'), port('WAN'), port('Gi0/2'), port('Gi0/3')];
       d.routes = [];
       d.nat = false;
       d.dhcpPool = defaultPool();

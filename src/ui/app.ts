@@ -6,7 +6,7 @@ import { HostDevice } from '../sim/devices/host';
 import { SwitchDevice } from '../sim/devices/switch';
 import { RouterDevice } from '../sim/devices/router';
 import { L3SwitchDevice } from '../sim/devices/l3switch';
-import {
+import { freePorts,
   cloneDevices,
   connect,
   createDevice,
@@ -48,6 +48,7 @@ import {
   resultHash,
   type ResultFile,
   type Task,
+  usesSelfTest,
 } from '../model/task';
 import { evaluate, score, summarizeResults } from '../task/checker';
 import { CATALOG_FOLDERS, CATALOG_NETWORKS, CATALOG_TASKS, UNIT } from '../task/catalog';
@@ -175,7 +176,7 @@ export class App {
     this.engine = new Engine(this.topo);
     // „Selbst testen“: eigene Tests der Schüler mitschreiben
     this.engine.onUserTest = (test) => {
-      if (!this.task?.selfTest || this.taskMode !== 'student') return;
+      if (!this.task || !usesSelfTest(this.task) || this.taskMode !== 'student') return;
       this.userTests = [...this.userTests, test].slice(-500);
       this.saveTaskState();
       this.taskPanel.update();
@@ -551,7 +552,7 @@ export class App {
     const d = createDevice(type, x, y, this.topo);
     this.topo.devices.push(d);
     this.structureChanged();
-    this.setTool({ kind: 'select' });
+    // Werkzeug bleibt aktiv (mehrere Geräte nacheinander); Rechtsklick wechselt zur Auswahl
   }
 
   deleteDevice(id: string): void {
@@ -570,6 +571,18 @@ export class App {
   deleteLink(id: string): void {
     removeLink(this.topo, id);
     this.structureChanged();
+  }
+
+  /** Kabel an einem Gerät auf einen anderen (freien) Port umstecken; das andere Ende bleibt, wo es ist */
+  moveLinkPort(linkId: string, deviceId: string, port: number): void {
+    const link = this.topo.links.find((l) => l.id === linkId);
+    const end = link && [link.a, link.b].find((e) => e.device === deviceId);
+    const dev = this.topo.devices.find((d) => d.id === deviceId);
+    if (!link || !end || !dev || end.port === port || !freePorts(this.topo, dev).includes(port)) return;
+    end.port = port;
+    this.structureChanged();
+    this.autoDhcp(link.a.device);
+    this.autoDhcp(link.b.device);
   }
 
   connectPorts(a: LinkEnd, b: LinkEnd): string | null {
@@ -784,7 +797,7 @@ export class App {
     }
     const name = t('app.exportFileBase');
     if (format === 'svg') {
-      this.download(`${name}.svg`, res.svg, 'image/svg+xml');
+      void this.download(`${name}.svg`, res.svg, 'image/svg+xml');
       return;
     }
     const scale = 2;
@@ -797,7 +810,7 @@ export class App {
       if (!ctx) return;
       ctx.scale(scale, scale);
       ctx.drawImage(img, 0, 0, res.width, res.height);
-      c.toBlob((b) => b && this.download(`${name}.png`, b));
+      c.toBlob((b) => b && void this.download(`${name}.png`, b));
     };
     img.onerror = () => this.toast(t('app.exportFailed'));
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(res.svg);
@@ -805,17 +818,47 @@ export class App {
 
   /** PacketViewer selbst als eine HTML-Datei speichern (läuft offline per Doppelklick) */
   downloadApp(): void {
-    this.download('PacketViewer.html', ORIGINAL_HTML, 'text/html');
+    void this.download('PacketViewer.html', ORIGINAL_HTML, 'text/html');
   }
 
-  private download(name: string, data: string | Blob, mime = 'application/octet-stream'): void {
+  /**
+   * Datei speichern. Wo der Browser es kann (Chrome, Edge), öffnet sich „Speichern unter“ mit Ordner- und
+   * Namenswahl; der zuletzt gewählte Ordner wird gemerkt. Sonst (Firefox, Safari) normaler Download.
+   * Ergebnis: false, wenn der Dialog abgebrochen wurde.
+   */
+  private async download(name: string, data: string | Blob, mime = 'application/octet-stream'): Promise<boolean> {
     const blob = typeof data === 'string' ? new Blob([data], { type: mime }) : data;
+    const safe = name.replace(/[\\/:*?"<>|]/g, '_');
+    const picker = (window as unknown as { showSaveFilePicker?: (o: object) => Promise<FileSystemFileHandle> }).showSaveFilePicker;
+    if (picker) {
+      const ext = /\.[a-z0-9]+$/i.exec(safe)?.[0].toLowerCase() ?? '';
+      try {
+        const handle = await picker.call(window, {
+          id: 'packetviewer',
+          suggestedName: safe,
+          types: ext ? [{ description: `${ext.slice(1).toUpperCase()}`, accept: { [blob.type || mime]: [ext] } }] : undefined,
+        });
+        const w = await handle.createWritable();
+        await w.write(blob);
+        await w.close();
+        return true;
+      } catch (err) {
+        if ((err as DOMException).name === 'AbortError') return false;
+        // z. B. kein Nutzerklick mehr „frisch“ (nach einer Rückfrage) – dann normal herunterladen
+      }
+    }
     const url = URL.createObjectURL(blob);
-    const a = h('a', { href: url, download: name.replace(/[\\/:*?"<>|]/g, '_') });
+    const a = h('a', { href: url, download: safe });
     document.body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+    return true;
+  }
+
+  /** Kann der Browser „Speichern unter“ mit Ordnerwahl? */
+  private get canPickFile(): boolean {
+    return 'showSaveFilePicker' in window;
   }
 
   /** Lädt eine Aufgabe (Schüler: Startnetz bzw. Arbeitsstand; Lehrkraft: Entwurf). */
@@ -925,8 +968,7 @@ export class App {
     const task = this.task;
     if (!task) return;
     if (!task.checks.length && !confirm(t('app.confirmExportNoChecks'))) return;
-    this.download(`${task.title || t('app.taskFileBase')}.pva`, encodeTaskFile({ format: 'packetviewer-task', version: 1, task }));
-    this.toast(t('app.exported'));
+    void this.download(`${task.title || t('app.taskFileBase')}.pva`, encodeTaskFile({ format: 'packetviewer-task', version: 1, task })).then((ok) => ok && this.toast(t('app.exported')));
   }
 
   submitResult(): void {
@@ -948,8 +990,7 @@ export class App {
       work: structuredClone(this.topo),
     };
     const file: ResultFile = { ...base, hash: resultHash(base) };
-    this.download(`${task.title || t('app.taskFileBase')} - ${student}.pvr`, encodeResultFile(file));
-    this.toast(t('app.submitted', { points, max }));
+    void this.download(`${task.title || t('app.taskFileBase')} - ${student}.pvr`, encodeResultFile(file)).then((ok) => ok && this.toast(t('app.submitted', { points, max })));
   }
 
   /** Lehrkraft öffnet eine Abgabe: Prüfsumme kontrollieren und alles neu nachprüfen. */
@@ -1117,7 +1158,7 @@ export class App {
     }
     const from = tool.from;
     const fromName = this.engine.name(from);
-    this.setTool({ kind: 'select' }); // nach dem Senden wieder Auswahl
+    this.setTool({ kind: 'pdu' }); // nächstes Paket gleich hinterher; Rechtsklick wechselt zur Auswahl
     if (this.terminal(from).busy) {
       this.toast(t('app.busy', { name: fromName }));
       return;
@@ -1485,8 +1526,17 @@ export class App {
   }
 
   newTopology(): void {
+    // In einer Aufgabe: Aufgabe schließen und leer beginnen („Neu beginnen“ im Aufgabenbereich startet sie neu)
     if (this.task && this.taskMode === 'student') {
-      this.restartTask();
+      if (!confirm(t('app.confirmNewCloseTask'))) return;
+      this.task = null;
+      this.taskMode = null;
+      this.folder = null;
+      this.saveTaskState();
+      this.taskPanel.invalidate();
+      this.replaceTopology({ devices: [], links: [] });
+      this.toolbar.render();
+      this.renderAll();
       return;
     }
     if (this.topo.devices.length && !confirm(t('app.confirmNew'))) return;
@@ -1501,6 +1551,7 @@ export class App {
       if (!confirm(t('app.confirmExampleCloseTask'))) return;
       this.task = null;
       this.taskMode = null;
+      this.folder = null;
       this.saveTaskState();
       this.taskPanel.invalidate();
     } else if (this.topo.devices.length && !confirm(t('app.confirmReplaceExample'))) {
@@ -1550,19 +1601,22 @@ export class App {
     const task = this.task;
     const title = task?.title || t('app.taskFileBase');
     if (task && this.taskMode === 'student') {
-      this.download(t('app.workFile', { title }), encodeTaskFile({ format: 'packetviewer-task', version: 1, task, work: this.topo }));
-      this.toast(t('app.workSaved'));
+      void this.download(t('app.workFile', { title }), encodeTaskFile({ format: 'packetviewer-task', version: 1, task, work: this.topo })).then((ok) => ok && this.toast(t('app.workSaved')));
       return;
     }
     if (task && this.taskMode === 'author') {
-      this.download(t('app.draftFile', { title }), encodeTaskFile({ format: 'packetviewer-task', version: 1, task, work: this.topo, draft: true }));
-      this.toast(t('app.draftSaved'));
+      void this.download(t('app.draftFile', { title }), encodeTaskFile({ format: 'packetviewer-task', version: 1, task, work: this.topo, draft: true })).then((ok) => ok && this.toast(t('app.draftSaved')));
+      return;
+    }
+    // Mit „Speichern unter“ gibt man den Namen dort ein – keine eigene Rückfrage
+    if (this.canPickFile) {
+      void this.download(`${t('app.fileNameDefault')}.json`, toJson(this.topo), 'application/json');
       return;
     }
     const name = prompt(t('app.fileNamePrompt'), t('app.fileNameDefault'));
     if (name === null) return;
     const file = name.trim() || t('app.fileNameDefault');
-    this.download(file.endsWith('.json') ? file : `${file}.json`, toJson(this.topo), 'application/json');
+    void this.download(file.endsWith('.json') ? file : `${file}.json`, toJson(this.topo), 'application/json');
   }
 
   showHelp(): void {
