@@ -1293,6 +1293,125 @@ export function branchRoutingFolder(): TaskFolder {
   return { title: t('examples.ap.title'), text: t('examples.ap.text'), tasks: [t1, t2, t3, t4], chained: true };
 }
 
+// ---------- Netzwerk-Erweiterung mit VLAN ----------
+
+/**
+ * Drei Etagen, jede mit einer Abteilung in einem eigenen VLAN – 2. OG Management (VLAN 10), 1. OG IT (VLAN 20),
+ * EG Sekretariat (VLAN 30). Router-on-a-Stick mit NAT, Trunks zwischen den Switches.
+ * Aufgabe 1: Sekretariats-PC im 2. OG (VLAN 30 am Port), Aufgabe 2: IT-PC im EG (VLAN 20 am Port).
+ */
+function vlanExtensionNet() {
+  const { topo, add, link } = builder();
+  const net = { 10: '192.168.1', 20: '192.168.2', 30: '192.168.3' } as const;
+  const inet = add('internet', 80, 450);
+  const r = add('router', 270, 450, (d) => {
+    for (const v of [10, 20, 30] as const) d.ports.push({ name: `Gi0/0.${v}`, mac: d.ports[0].mac, ip: `${net[v]}.1`, mask: '255.255.255.0', parent: 0, vlan: v });
+    Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
+    setDefaultRoute(d, '203.0.113.1');
+    d.nat = true;
+  });
+  const sw2 = add('switch', 480, 230, (d) => {
+    d.name = t('examples.ve.sw2');
+    d.ports[0].mode = 'trunk';
+    d.ports[1].vlan = 10;
+    d.ports[2].vlan = 10;
+  });
+  const sw1 = add('switch', 480, 450, (d) => {
+    d.name = t('examples.ve.sw1');
+    d.ports[0].mode = 'trunk';
+    d.ports[1].vlan = 20;
+    d.ports[2].vlan = 20;
+    d.ports[6].mode = 'trunk';
+    d.ports[7].mode = 'trunk';
+  });
+  const sw0 = add('switch', 480, 620, (d) => {
+    d.name = t('examples.ve.sw0');
+    d.ports[0].mode = 'trunk';
+    d.ports[1].vlan = 30;
+    d.ports[2].vlan = 30;
+  });
+  const host = (type: DeviceType, x: number, y: number, name: string, v: 10 | 20 | 30, n: number) =>
+    add(type, x, y, (d) => {
+      d.name = name;
+      Object.assign(d.ports[0], { ip: `${net[v]}.${n}`, mask: '255.255.255.0' });
+      d.gateway = `${net[v]}.1`;
+      d.dns = '8.8.8.8';
+      d.dhcpClient = false;
+    });
+  const mgmt = [host('pc', 380, 90, t('examples.ve.mgmtPc1'), 10, 10), host('pc', 580, 90, t('examples.ve.mgmtPc2'), 10, 11)];
+  const it = [host('pc', 650, 330, t('examples.ve.itPc1'), 20, 10), host('server', 790, 330, t('examples.ve.itSrv'), 20, 100)];
+  const sek = [host('pc', 380, 770, t('examples.ve.sekPc1'), 30, 10), host('pc', 580, 770, t('examples.ve.sekPc2'), 30, 11)];
+  link(inet, 0, r, 2);
+  link(r, 0, sw1, 0);
+  link(sw1, 6, sw2, 0);
+  link(sw1, 7, sw0, 0);
+  mgmt.forEach((d, i) => link(d, 0, sw2, 1 + i));
+  it.forEach((d, i) => link(d, 0, sw1, 1 + i));
+  sek.forEach((d, i) => link(d, 0, sw0, 1 + i));
+  // Eine Abteilung (Farbe) je Etage
+  topo.notes = [
+    areaAround(mgmt, t('examples.vlan.mgmt'), 'green'),
+    areaAround(it, t('examples.ve.itArea'), 'blue'),
+    areaAround(sek, t('examples.vlan.sek'), 'yellow'),
+  ];
+  const newSek = t('examples.ve.newSek');
+  const newIt = t('examples.ve.newIt');
+  /** Neuer PC (Musterlösung): Adresse, Gateway, Kabel zum Switch-Port und dessen VLAN */
+  const place = (s: Topology, x: number, y: number, name: string, ip: string, sw: DeviceConfig, port: number, vlan: number) => {
+    const d = createDevice('pc', x, y, s);
+    d.name = name;
+    Object.assign(d.ports[0], { ip, mask: '255.255.255.0' });
+    d.gateway = ip.replace(/\.\d+$/, '.1');
+    d.dhcpClient = false;
+    s.devices.push(d);
+    s.devices.find((x) => x.id === sw.id)!.ports[port].vlan = vlan;
+    connect(s, { device: d.id, port: 0 }, { device: sw.id, port });
+  };
+  const addSek = (s: Topology) => place(s, 800, 90, newSek, '192.168.3.12', sw2, 3, 30);
+  const addIt = (s: Topology) => place(s, 800, 770, newIt, '192.168.2.11', sw0, 3, 20);
+  const hint = (key: string) => tDyn(`examples.ve.${key}`);
+  /** Prüfregeln für den Sekretariats-PC im 2. OG bzw. den IT-PC im EG */
+  const sekChecks = (): Check[] => [
+    c({ type: 'link', a: newSek, b: sw2.id, points: 1, hint: hint('hLink') }),
+    c({ type: 'ping', from: newSek, to: sek[0].id, expect: true, points: 3, hint: hint('hVlan') }),
+    c({ type: 'ping', from: newSek, to: mgmt[0].id, expect: true, points: 1, hint: hint('hGw') }),
+  ];
+  const itChecks = (): Check[] => [
+    c({ type: 'link', a: newIt, b: sw0.id, points: 1, hint: hint('hLink') }),
+    c({ type: 'ping', from: newIt, to: it[1].id, expect: true, points: 3, hint: hint('hVlan') }),
+    c({ type: 'ping', from: newIt, to: mgmt[0].id, expect: true, points: 1, hint: hint('hGw') }),
+  ];
+  const readonly = [inet, r, ...mgmt, ...it, ...sek].map((d) => d.id);
+  return { topo, newSek, newIt, addSek, addIt, sekChecks, itChecks, readonly };
+}
+
+export function vlanExtensionFolder(): TaskFolder {
+  const n = vlanExtensionNet();
+  // Stände einmal berechnen: Die nächste Aufgabe startet genau mit der Lösung der vorigen
+  const stage1 = n.topo;
+  const stage2 = structuredClone(stage1);
+  n.addSek(stage2);
+  const stage3 = structuredClone(stage2);
+  n.addIt(stage3);
+  const make = (k: 1 | 2, start: Topology, solved: Topology, checks: Check[]): ExampleTask => {
+    const task = emptyTask(start);
+    task.title = tDyn(`examples.ve.t${k}.title`);
+    task.text = tDyn(`examples.ve.t${k}.text`, { sek: n.newSek, it: n.newIt });
+    task.checks = checks;
+    // Neue Geräte des Startnetzes (Sekretariats-PC aus Aufgabe 1) bleiben änderbar; die übrigen sind gesperrt
+    task.locks.readonly = n.readonly;
+    task.locks.allowAdd = true;
+    task.locks.allowDelete = false;
+    return { task, solution: () => structuredClone(solved) };
+  };
+  return {
+    title: t('examples.ve.title'),
+    text: t('examples.ve.text'),
+    tasks: [make(1, stage1, stage2, n.sekChecks()), make(2, stage2, stage3, n.itChecks())],
+    chained: true,
+  };
+}
+
 export const TASK_FOLDERS: TaskFolder[] = [
   /* @__PURE__ */ beginnerFolder(),
   /* @__PURE__ */ subnettingFolder(),
@@ -1302,4 +1421,5 @@ export const TASK_FOLDERS: TaskFolder[] = [
   /* @__PURE__ */ firewallFolder(),
   /* @__PURE__ */ firmennetzFolder(),
   /* @__PURE__ */ branchRoutingFolder(),
+  /* @__PURE__ */ vlanExtensionFolder(),
 ];

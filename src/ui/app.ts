@@ -26,7 +26,7 @@ import { freePorts,
 } from '../model/topology';
 import { createStarter, type ExampleNetwork } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
-import { FILTER_PROTOS, frameEsp, shownBy, type Frame, type Proto } from '../net/packets';
+import { DEFAULT_FILTERS, FILTER_PROTOS, frameEsp, shownBy, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
 import { Canvas } from './canvas';
 import { Toolbar } from './toolbar';
@@ -143,7 +143,7 @@ export class App {
   stepRequested = false;
   speed = 1;
   anim: { items: Delivery[]; start: number; dur: number } | null = null;
-  readonly filters = new Set<Proto>(FILTER_PROTOS);
+  readonly filters = new Set<Proto>(DEFAULT_FILTERS);
   selected: { title: string; frame: Frame; logId?: number; link?: { from: Endpoint; to: Endpoint }; sentAt?: number; phase?: 'sending' | 'arrived'; sender?: string } | null = null;
   view: ViewOptions = { showIps: true, showPorts: true, toolbar: true, sidebar: true, logOpen: true, detailOpen: true, taskPanel: true };
   task: Task | null = null;
@@ -908,6 +908,19 @@ export class App {
     this.loadTask(structuredClone(ex.task), 'student');
   }
 
+  /**
+   * Sammlung aus dem Menü (neu) starten: Alles beginnt wieder wie beim ersten Mal. Gespeicherte Stände und Haken
+   * der Teilaufgaben gibt es nur, solange man in der Sammlung zwischen den Aufgaben wechselt.
+   */
+  startFolder(folder: number): void {
+    const ex = CATALOG_FOLDERS[folder]?.tasks[0];
+    if (!ex) return;
+    if (this.topo.devices.length && !confirm(t('app.confirmExampleTask', { title: ex.task.title }))) return;
+    for (const key of Object.keys(this.folderWork)) if (key.startsWith(`${folder}:`)) delete this.folderWork[key];
+    this.saveFolderWork();
+    this.loadTask(structuredClone(ex.task), 'student', undefined, { folder, index: 0 });
+  }
+
   /** Aufgabe aus einem Aufgabenordner laden (startet mit dem gelösten Stand der vorigen Aufgabe) */
   loadFolderTask(folder: number, index: number): void {
     const ex = CATALOG_FOLDERS[folder]?.tasks[index];
@@ -926,7 +939,9 @@ export class App {
       }
     }
     if (saved && work) {
-      this.loadTask(structuredClone(saved.task), 'student', work, pos);
+      // Text und Prüfregeln immer aus der aktuellen Version (sie können sich seit dem Speichern geändert haben);
+      // gespeichert bleibt nur das Netz, an dem gearbeitet wurde
+      this.loadTask(structuredClone(ex.task), 'student', work, pos);
       this.userTests = Array.isArray(saved.tests) ? saved.tests : [];
       this.saveTaskState();
       this.taskPanel.invalidate();

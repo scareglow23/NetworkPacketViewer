@@ -99,6 +99,7 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
   Access Point mit gleicher SSID und passendem Passwort in Reichweite (250 Punkte Abstand, x/y angeben oder Ebenen-Layout nutzen).
 - switch (Ports Fa0/1 … Fa0/8): "stp": true|false (Spanning Tree, Standard an), "stpPriority": 0…61440 (Vielfache von 4096, Standard 32768;
     kleinste Bridge-ID wird Root). Schleifen zwischen Switches sind mit STP erlaubt (redundanter Port wird blockiert), ohne STP → Broadcast-Sturm.
+    STP läuft je VLAN getrennt (wie PVST+): zwei Access-Kabel in verschiedenen VLANs zwischen denselben Switches sind keine Schleife.
 - internet (Port Eth0, Standard-IP 203.0.113.1/24): "records": [{"name":"www.example.com","ip":"93.184.216.34"}]
   DNS-Einträge (Server und Internet) können auch Aliase sein: {"name":"ftp.firma.example","cname":"ftp1.firma.example"} (CNAME;
   der Server folgt der Kette, ein unbekanntes Ziel fragt er beim eigenen DNS-Server nach; nslookup zeigt Name + Aliases)

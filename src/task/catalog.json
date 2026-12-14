@@ -21,7 +21,8 @@
     { "id": "subnetting-planen", "fn": "subnetPlanFolder", "i18n": "examples.sp" },
     { "id": "firewall-dmz", "fn": "firewallFolder", "i18n": "examples.fw" },
     { "id": "firmennetz", "fn": "firmennetzFolder", "i18n": "examples.ft" },
-    { "id": "filialen-routing", "fn": "branchRoutingFolder", "i18n": "examples.ap" }
+    { "id": "filialen-routing", "fn": "branchRoutingFolder", "i18n": "examples.ap" },
+    { "id": "vlan-erweiterung", "fn": "vlanExtensionFolder", "i18n": "examples.ve" }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },
@@ -31,6 +32,7 @@
     { "id": "subnetze", "fn": "createSubnetDemo", "label": "toolbar.exSubnets" },
     { "id": "routing", "fn": "createStaticRouting", "label": "toolbar.exRouting" },
     { "id": "rip", "fn": "createRipDemo", "label": "toolbar.exRip" },
+    { "id": "vlan", "fn": "createVlanDemo", "label": "toolbar.exVlan" },
     { "id": "l3switch", "fn": "createL3SwitchDemo", "label": "toolbar.exL3Switch" },
     { "id": "hub", "fn": "createHubVsSwitch", "label": "toolbar.exHub" },
     { "id": "sturm", "fn": "createStormDemo", "label": "toolbar.exStorm" },

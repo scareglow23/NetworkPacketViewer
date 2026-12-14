@@ -856,6 +856,12 @@
       "addrOf": "{dev}: Adresse und Maske passen zu „{net}“",
       "addrTransfer": "{dev}: Adresse und Maske passen zum Transfernetz"
     },
+    "vlan": {
+      "mgmt": "VLAN 10: Management 192.168.1.0/24",
+      "dev": "VLAN 20: Entwicklung 192.168.2.0/24",
+      "sek": "VLAN 30: Sekretariat 192.168.3.0/24",
+      "note": "Trunks (802.1Q) zwischen den Switches\nund zum Router (Gi0/0).\nRouter-on-a-Stick: Gi0/0.10, .20, .30\n= Gateways der VLANs (.1)"
+    },
     "nat": {
       "server": "Wer-bin-ich-Server",
       "page": "Deine Anfrage kam bei mir an von:<br><b style=\"font-size:1.4em\">{{client-ip}} : {{client-port}}</b><br>(IP-Adresse : Quellport, so wie ich sie sehe)",
@@ -863,6 +869,33 @@
       "outside": "Außen – Internet (öffentliche Adressen)",
       "todo": "So geht's:\n1. Simulation, Protokolle: nur HTTP\n2. PC0, PC1, Notebook0: Browser → www.wer-bin-ich.example\n3. Welche Adresse und welchen Port sieht der Server?\n4. Router0 → Status: NAT-Tabelle vergleichen\n5. Paket vor und hinter Router0 anklicken",
       "router": "NAT/PAT an Router0:\ninnen 192.168.1.x : Port\n→ außen 203.0.113.2 : Port\n(neuer Port nur, wenn schon belegt)"
+    },
+    "ve": {
+      "title": "Netzwerk-Erweiterung mit VLAN",
+      "text": "Die Firma hat drei Etagen, jede Abteilung hat ihr eigenes VLAN:\n• 2. OG: VLAN 10 Management, 192.168.1.0/24\n• 1. OG: VLAN 20 IT, 192.168.2.0/24\n• EG: VLAN 30 Sekretariat, 192.168.3.0/24\nGateway ist jeweils die .1 (Router0 routet per Router-on-a-Stick). Zwischen den Switches und zum Router laufen schon Trunks.\nJetzt kommen Arbeitsplätze auf Etagen dazu, auf denen ihre Abteilung bisher nicht sitzt.",
+      "sw2": "Switch-2OG",
+      "sw1": "Switch-1OG",
+      "sw0": "Switch-EG",
+      "mgmtPc1": "Mgmt-PC1",
+      "mgmtPc2": "Mgmt-PC2",
+      "itPc1": "IT-PC1",
+      "itSrv": "IT-Server",
+      "sekPc1": "Sek-PC1",
+      "sekPc2": "Sek-PC2",
+      "itArea": "VLAN 20: IT 192.168.2.0/24",
+      "newSek": "Sek-PC3",
+      "newIt": "IT-PC2",
+      "hLink": "Ist der neue PC mit dem Switch der richtigen Etage verbunden? Heißt er genau wie in der Aufgabe?",
+      "hVlan": "Steht der Switch-Port im VLAN der Abteilung (nicht der Etage)? Stimmen IP-Adresse und Subnetzmaske?",
+      "hGw": "In andere Abteilungen geht es über den Router: Ist das Gateway (.1 im Netz der Abteilung) eingetragen?",
+      "t1": {
+        "title": "Sekretariats-Platz im 2. OG",
+        "text": "Im 2. OG (oben, bisher nur Management) bekommt das Sekretariat einen Arbeitsplatz.\n\nSchließe einen PC an den Switch im 2. OG an:\n• Name: „{sek}“\n• IP-Adresse 192.168.3.12, Subnetzmaske 255.255.255.0, Gateway 192.168.3.1\n• Stelle am Switch-Port das VLAN des Sekretariats ein.\n\nTeste mit ping: {sek} soll die Sekretariats-PCs im EG erreichen und über den Router auch das Management."
+      },
+      "t2": {
+        "title": "IT-Platz im EG",
+        "text": "Im EG (unten, bisher nur Sekretariat) bekommt die IT einen Arbeitsplatz.\n\nSchließe einen PC an den Switch im EG an:\n• Name: „{it}“\n• IP-Adresse 192.168.2.11, Subnetzmaske 255.255.255.0, Gateway 192.168.2.1\n• Stelle am Switch-Port das VLAN der IT ein.\n\nTeste mit ping: {it} soll den IT-Server im 1. OG erreichen und über den Router auch das Management."
+      }
     },
     "t12": {
       "title": "NAT und PAT verstehen",
@@ -1163,7 +1196,7 @@
     "rootId": "Root-ID (Priorität/MAC)",
     "rootCost": "Root-Pfadkosten",
     "bridgeSender": "Bridge-ID (Absender)",
-    "bpduContent": "Mit BPDUs wählen die Switches eine Root-Bridge (kleinste Bridge-ID) und bestimmen pro Port die Rolle: Root-Port (bester Weg zur Root), Designated-Port (bester Port im Segment) oder Alternate (blockiert, verhindert Schleifen).",
+    "bpduContent": "Mit BPDUs wählen die Switches eine Root-Bridge (kleinste Bridge-ID) und bestimmen pro Port die Rolle: Root-Port (bester Weg zur Root), Designated-Port (bester Port im Segment) oder Alternate (blockiert, verhindert Schleifen). Jedes VLAN hat seinen eigenen Spanning Tree (PVST+): Auf Trunks gibt es je VLAN eine BPDU, auf Access-Ports nur die ihres VLANs.",
     "srcAddr128": "Quelladresse (128 Bit)",
     "dstAddr128": "Zieladresse (128 Bit)",
     "totalLen": "Gesamtlänge",
@@ -1350,6 +1383,7 @@
     "rootCost": "Root-Pfadkosten",
     "bridgeSender": "Bridge-ID (Absender)",
     "portSender": "Port (Absender)",
+    "bpduVlan": "VLAN (eigener Spanning Tree, PVST+)",
     "operation": "Operation",
     "arpReq": "Anfrage (1)",
     "arpRep": "Antwort (2)",
@@ -1500,8 +1534,8 @@
         "forwarding": "Forwarding"
       },
       "stpOffBpdu": "Spanning Tree ist an diesem Switch aus – BPDU wird verworfen",
-      "blocked": "Port {port} ist durch STP blockiert",
-      "learning": "Port {port} ist noch in STP-Learning (lernt nur MAC-Adressen)",
+      "blocked": "Port {port} ist durch STP blockiert (VLAN {vlan})",
+      "learning": "Port {port} ist noch in STP-Learning (VLAN {vlan}, lernt nur MAC-Adressen)",
       "vlanNotAllowed": "VLAN {vlan} ist auf dem Trunk {port} nicht erlaubt",
       "taggedOnAccess": "getaggter Frame (VLAN {vlan}) an Access-Port {port} (VLAN {access}) – verworfen",
       "loop": "Schleife erkannt (Broadcast-Sturm): MAC {mac} wechselt ständig zwischen {a} und {b}. ",
@@ -1513,6 +1547,7 @@
       "thisSwitch": "{id} (dieser Switch)",
       "rootCost": "Kosten zur Root",
       "rootPort": "Root-Port",
+      "stpTitle": "Spanning Tree (ein Baum je VLAN) – Bridge-ID {id}",
       "stpPorts": "STP-Ports",
       "colRole": "Rolle",
       "colState": "Zustand",
@@ -1691,6 +1726,7 @@
     "speed": "Tempo ",
     "resetTitle": "Wie ein Neustart aller Geräte: laufende Pakete abbrechen, ARP-, MAC-, NAT- und DHCP-Tabellen sowie Ereignisliste leeren – DHCP-Clients holen sich ihre Adressen neu",
     "reset": "↺ Alles zurücksetzen",
+    "stpTitle": "Spanning Tree: BPDUs zwischen den Switches zeigen. Tipp: einschalten, dann „Zurücksetzen“ – so sieht man, wie die Switches die Root-Bridge wählen und die Ports nach dem Forward Delay grün werden.",
     "filtersTitle": "Nur eingeschaltete Protokolle werden animiert und in der Ereignisliste gezeigt",
     "allTitle": "Alle Protokolle ein- bzw. ausschalten",
     "all": "Alle",
@@ -1981,6 +2017,8 @@
     "showMacsTitle": "MAC-Adressen unter den IP-Adressen und beim Überfahren mit der Maus",
     "exVpnRa": "VPN (End-to-Site)",
     "exVpnRaTitle": "Anna im Homeoffice (hinter NAT) wählt sich in die Zentrale ein: Anna öffnen → VPN „Verbinden“ (oder im Terminal vpn connect), dann PC0 anpingen",
+    "exVlan": "VLANs über drei Switches",
+    "exVlanTitle": "Drei Abteilungen als VLANs, verteilt auf drei Switches: VLAN 10 Management (192.168.1.0/24), VLAN 20 Entwicklung (192.168.2.0/24), VLAN 30 Sekretariat (192.168.3.0/24). Zwischen den Switches und zum Router laufen Trunks (802.1Q); der Router routet per Router-on-a-Stick über die Subinterfaces Gi0/0.10/.20/.30 und bringt alle per NAT ins Internet. Ping von PC0 (Sekretariat oben) zu einem Sekretariats-PC unten im Simulationsmodus verfolgen: Auf dem Trunk trägt der Frame den VLAN-Tag 30.",
     "exL3Switch": "Layer-3-Switch (VLANs routen)",
     "exL3SwitchTitle": "Der Layer-3-Switch routet selbst zwischen VLAN 10 (Verwaltung), VLAN 20 (Schüler) und VLAN 30 (Server) – jedes VLAN hat eine VLAN-Schnittstelle als Gateway. Die Clients holen ihre Adresse per DHCP-Relay vom Server in VLAN 30. Ins Internet geht es über einen gerouteten Port zum Router (NAT). Ping von PC0 zu PC1 im Simulationsmodus verfolgen: Im selben VLAN wird nur geswitcht, ins andere VLAN geroutet (TTL sinkt, MAC-Adressen wechseln).",
     "exFirmennetz": "Firmennetz mit Layer-3-Core",

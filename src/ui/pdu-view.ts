@@ -76,7 +76,7 @@ function headers(f: Frame): Header[] {
   }
   if (p.kind === 'BPDU') {
     out.push({
-      title: 'STP – Configuration BPDU (IEEE 802.1D)',
+      title: `STP – Configuration BPDU (IEEE 802.1D${p.vlan !== undefined ? `, PVST+ VLAN ${p.vlan}` : ''})`,
       width: 32,
       rows: [
         [c(t('pdu.protoId'), '0x0000', 16), c('Version', 0, 8), c(t('pdu.bpduType'), '0x00 (Config)', 8)],

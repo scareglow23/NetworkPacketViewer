@@ -246,7 +246,7 @@ export class Toolbar {
     CATALOG_FOLDERS.forEach((f, fi) => {
       // Ist die Sammlung schon offen, bleibt die aktuelle Aufgabe; sonst beginnt sie mit Aufgabe 1
       const open = app.task !== null && app.folder?.folder === fi;
-      const it = item(`📁 ${f.title}`, () => (open ? undefined : app.loadFolderTask(fi, 0)), f.text);
+      const it = item(`📁 ${f.title}`, () => (open ? undefined : app.startFolder(fi)), f.text);
       if (open) it.classList.add('active');
       entries.push(it);
     });

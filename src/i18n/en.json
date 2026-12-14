@@ -856,6 +856,12 @@
       "addrOf": "{dev}: address and mask fit “{net}”",
       "addrTransfer": "{dev}: address and mask fit the transfer network"
     },
+    "vlan": {
+      "mgmt": "VLAN 10: Management 192.168.1.0/24",
+      "dev": "VLAN 20: Development 192.168.2.0/24",
+      "sek": "VLAN 30: Office 192.168.3.0/24",
+      "note": "Trunks (802.1Q) between the switches\nand to the router (Gi0/0).\nRouter-on-a-stick: Gi0/0.10, .20, .30\n= gateways of the VLANs (.1)"
+    },
     "nat": {
       "server": "Who-am-I server",
       "page": "Your request reached me from:<br><b style=\"font-size:1.4em\">{{client-ip}} : {{client-port}}</b><br>(IP address : source port, as I see it)",
@@ -863,6 +869,33 @@
       "outside": "Outside – internet (public addresses)",
       "todo": "How to:\n1. Simulation, protocols: only HTTP\n2. PC0, PC1, Notebook0: browser → www.wer-bin-ich.example\n3. Which address and port does the server see?\n4. Router0 → Status: compare the NAT table\n5. Click a packet before and behind Router0",
       "router": "NAT/PAT on Router0:\ninside 192.168.1.x : port\n→ outside 203.0.113.2 : port\n(new port only if already taken)"
+    },
+    "ve": {
+      "title": "Network extension with VLANs",
+      "text": "The company has three floors, each department has its own VLAN:\n• 2nd floor: VLAN 10 management, 192.168.1.0/24\n• 1st floor: VLAN 20 IT, 192.168.2.0/24\n• Ground floor: VLAN 30 office, 192.168.3.0/24\nThe gateway is always .1 (Router0 routes as router-on-a-stick). Trunks already connect the switches and the router.\nNow workplaces are added on floors where their department has not been so far.",
+      "sw2": "Switch-2F",
+      "sw1": "Switch-1F",
+      "sw0": "Switch-GF",
+      "mgmtPc1": "Mgmt-PC1",
+      "mgmtPc2": "Mgmt-PC2",
+      "itPc1": "IT-PC1",
+      "itSrv": "IT-Server",
+      "sekPc1": "Office-PC1",
+      "sekPc2": "Office-PC2",
+      "itArea": "VLAN 20: IT 192.168.2.0/24",
+      "newSek": "Office-PC3",
+      "newIt": "IT-PC2",
+      "hLink": "Is the new PC connected to the switch on the right floor? Is it named exactly as in the task?",
+      "hVlan": "Is the switch port in the department's VLAN (not the floor's)? Are IP address and subnet mask correct?",
+      "hGw": "Other departments are reached through the router: is the gateway (.1 in the department's network) set?",
+      "t1": {
+        "title": "Office workplace on the 2nd floor",
+        "text": "On the 2nd floor (top, so far management only) the office gets a workplace.\n\nConnect a PC to the switch on the 2nd floor:\n• Name: “{sek}”\n• IP address 192.168.3.12, subnet mask 255.255.255.0, gateway 192.168.3.1\n• Set the office's VLAN on the switch port.\n\nTest with ping: {sek} should reach the office PCs on the ground floor and management through the router."
+      },
+      "t2": {
+        "title": "IT workplace on the ground floor",
+        "text": "On the ground floor (bottom, so far office only) IT gets a workplace.\n\nConnect a PC to the switch on the ground floor:\n• Name: “{it}”\n• IP address 192.168.2.11, subnet mask 255.255.255.0, gateway 192.168.2.1\n• Set IT's VLAN on the switch port.\n\nTest with ping: {it} should reach the IT server on the 1st floor and management through the router."
+      }
     },
     "t12": {
       "title": "Understanding NAT and PAT",
@@ -1163,7 +1196,7 @@
     "rootId": "Root ID (priority/MAC)",
     "rootCost": "Root path cost",
     "bridgeSender": "Bridge ID (sender)",
-    "bpduContent": "With BPDUs the switches elect a root bridge (lowest bridge ID) and determine the role of each port: root port (best path to the root), designated port (best port in the segment) or alternate (blocked, prevents loops).",
+    "bpduContent": "With BPDUs the switches elect a root bridge (lowest bridge ID) and determine the role of each port: root port (best path to the root), designated port (best port in the segment) or alternate (blocked, prevents loops). Every VLAN has its own spanning tree (PVST+): trunks carry one BPDU per VLAN, access ports only the one for their VLAN.",
     "srcAddr128": "Source address (128 bits)",
     "dstAddr128": "Destination address (128 bits)",
     "totalLen": "Total length",
@@ -1350,6 +1383,7 @@
     "rootCost": "Root path cost",
     "bridgeSender": "Bridge ID (sender)",
     "portSender": "Port (sender)",
+    "bpduVlan": "VLAN (own spanning tree, PVST+)",
     "operation": "Operation",
     "arpReq": "Request (1)",
     "arpRep": "Reply (2)",
@@ -1500,8 +1534,8 @@
         "forwarding": "Forwarding"
       },
       "stpOffBpdu": "Spanning Tree is off on this switch – BPDU is dropped",
-      "blocked": "port {port} is blocked by STP",
-      "learning": "port {port} is still in STP learning (only learns MAC addresses)",
+      "blocked": "port {port} is blocked by STP (VLAN {vlan})",
+      "learning": "port {port} is still in STP learning (VLAN {vlan}, only learns MAC addresses)",
       "vlanNotAllowed": "VLAN {vlan} is not allowed on trunk {port}",
       "taggedOnAccess": "tagged frame (VLAN {vlan}) on access port {port} (VLAN {access}) – dropped",
       "loop": "Loop detected (broadcast storm): MAC {mac} keeps moving between {a} and {b}. ",
@@ -1513,6 +1547,7 @@
       "thisSwitch": "{id} (this switch)",
       "rootCost": "Cost to root",
       "rootPort": "Root port",
+      "stpTitle": "Spanning Tree (one tree per VLAN) – bridge ID {id}",
       "stpPorts": "STP ports",
       "colRole": "Role",
       "colState": "State",
@@ -1691,6 +1726,7 @@
     "speed": "Speed ",
     "resetTitle": "Like restarting all devices: cancel running packets, clear ARP, MAC, NAT and DHCP tables and the event list – DHCP clients request their addresses again",
     "reset": "↺ Reset all",
+    "stpTitle": "Spanning Tree: show the BPDUs between the switches. Tip: turn it on, then “Reset” – you can watch the switches elect the root bridge and the ports turn green after the forward delay.",
     "filtersTitle": "Only enabled protocols are animated and shown in the event list",
     "allTitle": "Turn all protocols on or off",
     "all": "All",
@@ -1981,6 +2017,8 @@
     "showMacsTitle": "MAC addresses below the IP addresses and on mouse hover",
     "exVpnRa": "VPN (end-to-site)",
     "exVpnRaTitle": "Anna (home office, behind NAT) dials in to HQ: open Anna → VPN \"Connect\" (or vpn connect in the terminal), then ping PC0",
+    "exVlan": "VLANs across three switches",
+    "exVlanTitle": "Three departments as VLANs, spread over three switches: VLAN 10 management (192.168.1.0/24), VLAN 20 development (192.168.2.0/24), VLAN 30 office (192.168.3.0/24). Trunks (802.1Q) connect the switches and the router; the router routes via router-on-a-stick using the subinterfaces Gi0/0.10/.20/.30 and takes everyone to the Internet with NAT. Follow a ping from PC0 (office, top) to an office PC at the bottom in simulation mode: on the trunk the frame carries VLAN tag 30.",
     "exL3Switch": "Layer 3 switch (routing VLANs)",
     "exL3SwitchTitle": "The layer 3 switch itself routes between VLAN 10 (admin), VLAN 20 (students) and VLAN 30 (servers) – each VLAN has a VLAN interface as its gateway. The clients get their addresses from the server in VLAN 30 via DHCP relay. The Internet is reached through a routed port to the router (NAT). Follow a ping from PC0 to PC1 in simulation mode: within a VLAN the frame is only switched, into another VLAN it is routed (TTL decreases, MAC addresses change).",
     "exFirmennetz": "Company network with layer 3 core",

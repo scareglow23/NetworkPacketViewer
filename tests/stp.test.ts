@@ -140,3 +140,91 @@ describe('STP an einem einzelnen Switch aus', () => {
     expect(engine.alerts.some((a) => a.text.includes('Broadcast-Sturm'))).toBe(true);
   });
 });
+
+describe('Spanning Tree je VLAN (PVST+)', () => {
+  /** Zwei Switches, zwei Kabel: eines als Access-Verbindung für VLAN 1, eines für VLAN 2 – keine Schleife */
+  const twoVlans: NetworkSpec = {
+    devices: [
+      { name: 'S0', type: 'switch', ports: { 'Fa0/2': { vlan: 2 }, 'Fa0/5': { vlan: 2 } } },
+      { name: 'S1', type: 'switch', ports: { 'Fa0/2': { vlan: 2 }, 'Fa0/3': { vlan: 2 } } },
+      { name: 'A1', type: 'pc', ip: '192.168.1.1' },
+      { name: 'A2', type: 'pc', ip: '192.168.1.2' },
+      { name: 'B1', type: 'pc', ip: '192.168.1.11' },
+      { name: 'B2', type: 'pc', ip: '192.168.1.12' },
+    ],
+    links: [
+      ['A1', 'S0:Fa0/1'],
+      ['B1', 'S0:Fa0/2'],
+      ['A2', 'S1:Fa0/1'],
+      ['B2', 'S1:Fa0/2'],
+      ['S0:Fa0/5', 'S1:Fa0/3'],
+      ['S0:Fa0/6', 'S1:Fa0/4'],
+    ],
+  };
+
+  function run(spec: NetworkSpec) {
+    const { topo } = specToTopology(spec);
+    const engine = new Engine(topo);
+    engine.runUntilIdle();
+    const dev = (n: string) => engine.device(topo.devices.find((d) => d.name === n)!.id)!;
+    const ping = (from: string, to: string) => {
+      const lines: string[] = [];
+      (dev(from) as HostDevice).ping(to, (l) => lines.push(l), () => {}, 2);
+      engine.runUntilIdle();
+      return lines.filter((l) => l.includes('Bytes=')).length;
+    };
+    return { dev, ping };
+  }
+
+  it('zwei Access-Verbindungen in verschiedenen VLANs werden nicht blockiert', () => {
+    const { dev, ping } = run(twoVlans);
+    for (const n of ['S0', 'S1']) {
+      const s = dev(n) as SwitchDevice;
+      for (let i = 0; i < s.cfg.ports.length; i++) expect(s.portState(i)).not.toBe('blocking');
+    }
+    expect(ping('A1', '192.168.1.2')).toBe(2); // VLAN 1 über Fa0/6–Fa0/4
+    expect(ping('B1', '192.168.1.12')).toBe(2); // VLAN 2 über Fa0/5–Fa0/3
+    expect(ping('A1', '192.168.1.12')).toBe(0); // VLANs bleiben getrennt
+  });
+
+  it('zwei Kabel im selben VLAN sind weiterhin eine Schleife', () => {
+    const same: NetworkSpec = {
+      ...twoVlans,
+      devices: twoVlans.devices.map((d) => (d.type === 'switch' ? { name: d.name, type: 'switch' } : d)),
+    };
+    const { dev } = run(same);
+    const states = ['S0', 'S1'].flatMap((n) => {
+      const s = dev(n) as SwitchDevice;
+      return s.cfg.ports.map((_, i) => s.portState(i));
+    });
+    expect(states.filter((s) => s === 'blocking')).toHaveLength(1);
+  });
+
+  it('Trunk-Schleife: in jedem VLAN genau ein blockierter Port, BPDUs pro VLAN getaggt', () => {
+    const tr = { mode: 'trunk' as const };
+    const { topo } = specToTopology({
+      devices: [
+        { name: 'S1', type: 'switch', ports: { 'Fa0/1': tr, 'Fa0/2': tr, 'Fa0/3': { vlan: 10 } } },
+        { name: 'S2', type: 'switch', ports: { 'Fa0/1': tr, 'Fa0/2': tr, 'Fa0/3': { vlan: 10 } } },
+        { name: 'S3', type: 'switch', ports: { 'Fa0/1': tr, 'Fa0/2': tr, 'Fa0/3': { vlan: 10 } } },
+        { name: 'P1', type: 'pc', ip: '10.0.0.1' },
+        { name: 'P2', type: 'pc', ip: '10.0.0.2' },
+      ],
+      links: [['S1:Fa0/1', 'S2:Fa0/1'], ['S2:Fa0/2', 'S3:Fa0/1'], ['S3:Fa0/2', 'S1:Fa0/2'], ['P1', 'S2:Fa0/3'], ['P2', 'S3:Fa0/3']],
+    });
+    const engine = new Engine(topo);
+    engine.runUntilIdle();
+    const sws = topo.devices.filter((d) => d.type === 'switch').map((d) => engine.device(d.id) as SwitchDevice);
+    for (const vlan of [1, 10]) {
+      const blocked = sws.flatMap((s) => s.cfg.ports.map((_, i) => s.portRole(i, vlan))).filter((r) => r === 'alternate');
+      expect(blocked).toHaveLength(1);
+    }
+    expect(engine.log.some((e) => e.frame?.vlan === 10 && e.frame.payload.kind === 'BPDU')).toBe(true);
+    const p1 = engine.device(topo.devices.find((d) => d.name === 'P1')!.id) as HostDevice;
+    const lines: string[] = [];
+    p1.ping('10.0.0.2', (l) => lines.push(l), () => {}, 2);
+    engine.runUntilIdle();
+    expect(lines.filter((l) => l.includes('Bytes='))).toHaveLength(2);
+    expect(engine.alerts.some((a) => a.text.includes('Broadcast-Sturm'))).toBe(false);
+  });
+});

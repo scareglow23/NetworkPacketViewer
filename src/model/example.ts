@@ -644,6 +644,83 @@ export function createL3SwitchDemo(): Topology {
 }
 
 /**
+ * VLANs über drei Switches: Abteilungen sind nicht an Stockwerke gebunden, sondern an VLANs.
+ * - VLAN 10 Management 192.168.1.0/24, VLAN 20 Entwicklung 192.168.2.0/24, VLAN 30 Sekretariat 192.168.3.0/24
+ * - Core-Switch: Fa0/1 Trunk zum Router, Fa0/2–Fa0/6 Entwicklung, Fa0/7/Fa0/8 Trunks zu den anderen Switches
+ * - Router-on-a-Stick: Gi0/0.10/.20/.30 sind die Gateways (.1), WAN mit NAT ins Internet
+ *
+ *                 Switch (oben): Sekretariat | Management
+ *                        │ Trunk
+ *   Internet ─ Router ─ Core-Switch ─ Entwicklung
+ *                        │ Trunk
+ *                 Switch (unten): Entwicklung | Sekretariat
+ */
+export function createVlanDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const VLANS = { mgmt: 10, dev: 20, sek: 30 } as const;
+  const net = { 10: '192.168.1', 20: '192.168.2', 30: '192.168.3' } as const;
+  const inet = add('internet', 80, 430);
+  const r = add('router', 270, 430, (d) => {
+    for (const v of [10, 20, 30] as const) d.ports.push({ name: `Gi0/0.${v}`, mac: d.ports[0].mac, ip: `${net[v]}.1`, mask: '255.255.255.0', parent: 0, vlan: v });
+    Object.assign(d.ports[2], { ip: '203.0.113.2', mask: '255.255.255.0' });
+    setDefaultRoute(d, '203.0.113.1');
+    d.nat = true;
+  });
+  const top = add('switch', 480, 220, (d) => {
+    d.ports[0].mode = 'trunk';
+    d.ports[1].vlan = VLANS.sek;
+    for (const i of [2, 3, 4]) d.ports[i].vlan = VLANS.mgmt;
+  });
+  const core = add('switch', 480, 450, (d) => {
+    d.ports[0].mode = 'trunk';
+    for (const i of [1, 2, 3, 4, 5]) d.ports[i].vlan = VLANS.dev;
+    d.ports[6].mode = 'trunk';
+    d.ports[7].mode = 'trunk';
+  });
+  const bottom = add('switch', 480, 610, (d) => {
+    d.ports[0].mode = 'trunk';
+    for (const i of [1, 2]) d.ports[i].vlan = VLANS.dev;
+    for (const i of [3, 4]) d.ports[i].vlan = VLANS.sek;
+  });
+  const h = (type: DeviceType, x: number, y: number, v: 10 | 20 | 30, n: number) => {
+    const d = host(type, x, y, `${net[v]}.${n}`, `${net[v]}.1`);
+    d.dns = '8.8.8.8';
+    return d;
+  };
+  // oben: Sekretariat (gelb) und Management (grün)
+  const sekTop = h('pc', 300, 80, 30, 10);
+  const mgmt = [h('server', 620, 80, 10, 100), h('pc', 760, 80, 10, 10), h('pc', 900, 80, 10, 11)];
+  // Mitte: Entwicklung (blau) am Core-Switch
+  const devMid = [h('pc', 640, 320, 20, 10), h('pc', 770, 320, 20, 11), h('laptop', 900, 320, 20, 12), h('laptop', 1030, 320, 20, 13), h('server', 1160, 320, 20, 100)];
+  // unten: Entwicklung (blau) und Sekretariat (gelb)
+  const devLow = [h('pc', 240, 760, 20, 20), h('pc', 380, 760, 20, 21)];
+  const sekLow = [h('pc', 590, 760, 30, 20), h('pc', 730, 760, 30, 21)];
+
+  link(inet, 0, r, 2);
+  link(r, 0, core, 0);
+  link(core, 6, top, 0);
+  link(core, 7, bottom, 0);
+  link(sekTop, 0, top, 1);
+  mgmt.forEach((d, i) => link(d, 0, top, 2 + i));
+  devMid.forEach((d, i) => link(d, 0, core, 1 + i));
+  devLow.forEach((d, i) => link(d, 0, bottom, 1 + i));
+  sekLow.forEach((d, i) => link(d, 0, bottom, 3 + i));
+
+  const mg = t('examples.vlan.mgmt');
+  const dv = t('examples.vlan.dev');
+  const sk = t('examples.vlan.sek');
+  topo.notes = [
+    areaAround([sekTop], sk, 'yellow', 110),
+    areaAround(mgmt, mg, 'green'),
+    areaAround(devMid, dv, 'blue', 75),
+    areaAround(devLow, dv, 'blue'),
+    areaAround(sekLow, sk, 'yellow'),
+    createNote('note', 30, 570, t('examples.vlan.note')),
+  ];
+  return topo;
+}
+
+/**
  * Firmennetz mit Layer-3-Core-Switch, fertig konfiguriert:
  * - VLAN 10 Verwaltung, 20 Forschung, 30 Labor, 40 Marketing: 172.16.0.0/12 in vier /14-Netze, Gateway jeweils die letzte Adresse
  * - VLAN 99 IT/Rechenzentrum: 10.0.0.0/8, Gateway 10.255.255.254
@@ -816,6 +893,7 @@ export const EXAMPLE_NETWORKS = {
   dns: createDnsDemo,
   dhcp: createDhcpDemo,
   subnetze: createSubnetDemo,
+  vlan: createVlanDemo,
   l3switch: createL3SwitchDemo,
   firmennetz: createFirmennetzDemo,
 };

@@ -59,7 +59,7 @@ export class L3Fabric extends SwitchDevice {
   /** Frame des Router-Teils ins VLAN geben: gezielt an den gelernten Port oder an alle Ports des VLANs. */
   inject(frame: Frame, vlan: number): boolean {
     this.ensureStp();
-    const ok = (i: number) => this.portState(i) === 'forwarding' && this.carries(i, vlan) && !!this.engine.peerOf(this.cfg.id, i);
+    const ok = (i: number) => this.carries(i, vlan) && !!this.engine.peerOf(this.cfg.id, i) && this.portState(i, vlan) === 'forwarding';
     const known = isGroupMac(frame.dst) ? undefined : this.macTable.get(`${vlan}|${frame.dst}`);
     if (known !== undefined && ok(known)) return this.send(known, this.egress(known, vlan, frame));
     let sent = false;
@@ -67,9 +67,9 @@ export class L3Fabric extends SwitchDevice {
     return sent;
   }
 
-  portState(i: number): ReturnType<SwitchDevice['portState']> {
+  portState(i: number, vlan?: number): ReturnType<SwitchDevice['portState']> {
     // Geroutete Ports nehmen nicht am Spanning Tree teil
-    return this.isRouted(i) ? 'forwarding' : super.portState(i);
+    return this.isRouted(i) ? 'forwarding' : super.portState(i, vlan);
   }
 
   /** Ist das VLAN auf mindestens einem verbundenen Port vorhanden? (SVI „up“) */

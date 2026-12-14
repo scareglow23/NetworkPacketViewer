@@ -116,3 +116,29 @@ describe('VLANs', () => {
     expect(replies(r.results[0].output)).toBe(1);
   });
 });
+
+describe('Beispielnetz „VLANs über drei Switches“', () => {
+  it('gleiche VLANs über Trunks, Routing per Router-on-a-Stick, Internet per NAT, kein Port blockiert', async () => {
+    const { createVlanDemo } = await import('../src/model/example');
+    const { Engine } = await import('../src/sim/engine');
+    const { SwitchDevice } = await import('../src/sim/devices/switch');
+    const topo = createVlanDemo();
+    const engine = new Engine(topo);
+    engine.runUntilIdle();
+    const byIp = (ip: string) => engine.device(topo.devices.find((d) => d.ports[0]?.ip === ip)!.id) as import('../src/sim/devices/host').HostDevice;
+    const ping = (from: string, to: string) => {
+      const lines: string[] = [];
+      byIp(from).ping(to, (l) => lines.push(l), () => {}, 2);
+      engine.runUntilIdle();
+      return lines.filter((l) => l.includes('Bytes=')).length;
+    };
+    expect(ping('192.168.3.10', '192.168.3.21')).toBe(2); // Sekretariat oben → unten (VLAN 30 über zwei Trunks)
+    expect(ping('192.168.2.20', '192.168.2.100')).toBe(2); // Entwicklung unten → Server am Core-Switch
+    expect(ping('192.168.1.10', '192.168.2.10')).toBe(2); // Management → Entwicklung (geroutet)
+    expect(ping('192.168.3.20', '8.8.8.8')).toBe(2); // ins Internet (NAT)
+    for (const d of topo.devices) {
+      const s = engine.device(d.id);
+      if (s instanceof SwitchDevice) s.cfg.ports.forEach((_, i) => expect(s.portState(i)).toBe('forwarding'));
+    }
+  });
+});

@@ -1,8 +1,9 @@
 // Seitenleiste: Echtzeit-/Simulationsmodus, Steuerung, Ereignisliste (einfach/Detail) mit Protokollfiltern.
 import type { App } from './app';
 import { h } from './dom';
-import { FILTER_PROTOS, frameColor, shownBy, IPV6_PROTOS, PROTO_COLORS, RIP_PROTOS, VPN_PROTOS, type Proto } from '../net/packets';
+import { FILTER_PROTOS, frameColor, shownBy, IPV6_PROTOS, PROTO_COLORS, RIP_PROTOS, STP_PROTOS, VPN_PROTOS, type Proto } from '../net/packets';
 import type { LogEntry } from '../sim/engine';
+import type { Topology } from '../model/topology';
 import { inbound, LAYER_NAMES } from './osi';
 import { t } from '../i18n';
 
@@ -71,7 +72,7 @@ export class SimPanel {
       ...FILTER_PROTOS.map((p) => {
         const b = h(
           'button',
-          { class: 'proto-toggle', style: `--pc:${PROTO_COLORS[p]}`, onClick: () => app.setFilter(p, !app.filters.has(p)) },
+          { class: 'proto-toggle', style: `--pc:${PROTO_COLORS[p]}`, title: p === 'STP' ? t('simPanel.stpTitle') : '', onClick: () => app.setFilter(p, !app.filters.has(p)) },
           h('span', { class: 'dot' }),
           p,
         ) as HTMLButtonElement;
@@ -147,7 +148,7 @@ export class SimPanel {
     for (const [p, b] of this.filterBtns) {
       b.classList.toggle('active', app.filters.has(p));
       // ICMPv6/NDP/DHCPv6 nur anzeigen, wenn IPv6 im Netz eingeschaltet ist
-      b.hidden = (IPV6_PROTOS.includes(p) && !app.topo.ipv6) || (RIP_PROTOS.includes(p) && !app.topo.devices.some((d) => d.rip?.enabled)) || (VPN_PROTOS.includes(p) && !app.topo.devices.some((d) => d.vpn?.enabled || d.remoteAccess?.enabled));
+      b.hidden = (IPV6_PROTOS.includes(p) && !app.topo.ipv6) || (RIP_PROTOS.includes(p) && !app.topo.devices.some((d) => d.rip?.enabled)) || (VPN_PROTOS.includes(p) && !app.topo.devices.some((d) => d.vpn?.enabled || d.remoteAccess?.enabled)) || (STP_PROTOS.includes(p) && !switchesLinked(app.topo));
     }
     this.maxBtn.textContent = this.maximized ? t('simPanel.shrink') : t('simPanel.enlarge');
     this.maxBtn.title = this.maximized ? t('simPanel.shrinkTitle') : t('simPanel.enlargeTitle');
@@ -280,4 +281,10 @@ export class SimPanel {
       .join('\n');
     return h('span', { class: `layer-badge l${best.r.layer}${drop ? ' dropped' : ''}`, title: title || what }, `${drop ? '✕' : ''}${best.r.layer}`);
   }
+}
+
+/** Sind mindestens zwei Switches (oder Switch und Hub) miteinander verbunden? Nur dann gibt es BPDUs. */
+function switchesLinked(topo: Topology): boolean {
+  const l2 = new Set(topo.devices.filter((d) => d.type === 'switch' || d.type === 'l3switch' || d.type === 'hub').map((d) => d.id));
+  return topo.links.some((l) => l2.has(l.a.device) && l2.has(l.b.device) && (topo.devices.find((d) => d.id === l.a.device)?.type !== 'hub' || topo.devices.find((d) => d.id === l.b.device)?.type !== 'hub'));
 }

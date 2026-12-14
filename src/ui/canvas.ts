@@ -508,6 +508,9 @@ export class Canvas {
     const name = this.app.engine.device(deviceId)?.cfg.ports[port]?.name ?? '';
     const sim = switchPart(this.app.engine.device(deviceId));
     if (!sim || !sim.isL2(port)) return t('canvas.portActive', { port: name });
+    // Ein Spanning Tree je VLAN: Trunks (oder Ports mehrerer VLANs) zeigen Rolle und Zustand pro VLAN
+    const per = sim.portVlanStates(port);
+    if (per.length > 1) return `${name}:\n${per.map((x) => `VLAN ${x.vlan}: ${ROLE_LABELS[x.role]} – ${STATE_LABELS[x.state]}`).join('\n')}`;
     return `${name}: ${ROLE_LABELS[sim.portRole(port)]} – ${STATE_LABELS[sim.portState(port)]}`;
   }
 

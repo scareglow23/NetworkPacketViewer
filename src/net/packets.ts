@@ -273,6 +273,8 @@ export interface BpduPacket {
   /** Port-Index des Absenders */
   port: number;
   portName: string;
+  /** VLAN, für dessen Spanning Tree die BPDU gilt (ein Spanning Tree je VLAN, wie PVST+) */
+  vlan?: number;
 }
 
 export const STP_MAC = '01:80:C2:00:00:00';
@@ -288,8 +290,12 @@ export interface Frame {
 /** VPN = IKEv2 (Schlüsselaustausch) und ESP (Tunnel) zusammen – ein Filterknopf */
 export type Proto = 'ARP' | 'STP' | 'ICMP' | 'DHCP' | 'DNS' | 'TCP' | 'HTTP' | 'RIP' | 'ICMPv6' | 'NDP' | 'DHCPv6' | 'VPN';
 export const PROTOS: Proto[] = ['ARP', 'STP', 'ICMP', 'DHCP', 'DNS', 'TCP', 'HTTP', 'RIP', 'ICMPv6', 'NDP', 'DHCPv6', 'VPN'];
-/** Protokolle mit Filterknopf – STP-BPDUs werden nie animiert oder gelistet (laufen im Hintergrund) */
-export const FILTER_PROTOS: Proto[] = PROTOS.filter((p) => p !== 'STP');
+/** Protokolle mit Filterknopf (STP als letzter Knopf) */
+export const FILTER_PROTOS: Proto[] = [...PROTOS.filter((p) => p !== 'STP'), 'STP'];
+/** Beim Start eingeschaltete Filter: STP-BPDUs laufen zunächst unsichtbar im Hintergrund (Knopf „STP“ zeigt sie) */
+export const DEFAULT_FILTERS: Proto[] = PROTOS.filter((p) => p !== 'STP');
+/** Filterknopf nur zeigen, wenn Switches miteinander verbunden sind (nur dort laufen BPDUs) */
+export const STP_PROTOS: Proto[] = ['STP'];
 /** Protokolle, die nur bei eingeschaltetem IPv6 vorkommen (Filter nur dann anzeigen) */
 export const IPV6_PROTOS: Proto[] = ['ICMPv6', 'NDP', 'DHCPv6'];
 /** Filterknopf nur zeigen, wenn mindestens ein Router RIP spricht */
@@ -471,6 +477,7 @@ export function layers(f: Frame): Layer[] {
         [t('pkt.rootCost'), String(p.cost)],
         [t('pkt.bridgeSender'), shortBridge(p.bridge)],
         [t('pkt.portSender'), p.portName],
+        ...(p.vlan !== undefined ? ([[t('pkt.bpduVlan'), String(p.vlan)]] as [string, string][]) : []),
       ],
     });
     return out;
