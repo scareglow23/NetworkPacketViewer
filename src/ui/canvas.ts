@@ -97,6 +97,13 @@ export class Canvas {
   private drag: DragState | null = null;
   private box: BoxState | null = null;
   private pan: PanState | null = null;
+  /**
+   * Rechte Maustaste gedrückt: Ohne Bewegung öffnet das Loslassen das Kontextmenü, mit Bewegung wird die Ansicht
+   * verschoben. Das contextmenu-Ereignis des Browsers kommt je nach System beim Drücken (macOS, Linux) oder Loslassen
+   * (Windows) – es wird deshalb kurz nach einem Rechtsklick ignoriert.
+   */
+  private rightDown: { id: number; sx: number; sy: number; target: Element; panning: boolean } | null = null;
+  private rightAt = -1e9;
   /** Aktive Zeiger (für Pinch-Zoom auf Touch-Geräten) */
   private pointers = new Map<number, { x: number; y: number }>();
   private pinchDist = 0;
@@ -147,13 +154,19 @@ export class Canvas {
     this.svg.addEventListener('pointermove', (e) => this.onMove(e));
     this.svg.addEventListener('pointerup', (e) => this.onUp(e));
     this.svg.addEventListener('pointerleave', () => (this.mouseInside = false));
-    this.svg.addEventListener('contextmenu', (e) => this.onContext(e));
+    this.svg.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      // Maus: Menü kommt beim Loslassen der rechten Taste (onUp). Tastatur (Menütaste) oder langes Drücken: sofort.
+      if (this.rightDown || performance.now() - this.rightAt < 600) return;
+      this.onContext(e);
+    });
     this.svg.addEventListener('dblclick', (e) => this.onDblClick(e));
     this.svg.addEventListener('pointerenter', () => (this.mouseInside = true));
     this.svg.addEventListener('pointercancel', (e) => {
       this.pointers.delete(e.pointerId);
       this.drag = null;
       this.pan = null;
+      this.rightDown = null;
     });
     this.svg.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     this.loadZoom();
@@ -724,9 +737,13 @@ export class Canvas {
       this.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
       return;
     }
-    // Rechte Maustaste: nur Kontextmenü (contextmenu-Ereignis), keine Klick-Aktion
+    // Rechte Maustaste: Klick = Kontextmenü (beim Loslassen), Ziehen = Ansicht verschieben (onMove)
     if (e.button === 2) {
       this.pointers.delete(e.pointerId);
+      const p = this.screen(e);
+      this.rightDown = { id: e.pointerId, sx: p.x, sy: p.y, target: e.target as Element, panning: false };
+      this.rightAt = performance.now();
+      this.svg.setPointerCapture(e.pointerId);
       return;
     }
     const pt = this.point(e);
@@ -860,6 +877,16 @@ export class Canvas {
     }
     const pt = this.point(e);
     this.mouse = pt;
+    const rd = this.rightDown;
+    if (rd && rd.id === e.pointerId && !rd.panning) {
+      const p = this.screen(e);
+      if (Math.hypot(p.x - rd.sx, p.y - rd.sy) > 4) {
+        // Ab ein paar Pixeln Bewegung: verschieben statt Kontextmenü (Startpunkt = Drückpunkt, damit nichts springt)
+        rd.panning = true;
+        this.pan = { sx: rd.sx, sy: rd.sy, ox: this.zoom.x, oy: this.zoom.y };
+        this.svg.classList.add('panning');
+      }
+    }
     if (this.pan) {
       const p = this.screen(e);
       this.zoom.x = this.pan.ox + (p.x - this.pan.sx);
@@ -906,6 +933,15 @@ export class Canvas {
   }
 
   private onUp(e: PointerEvent): void {
+    const rd = this.rightDown;
+    if (rd && rd.id === e.pointerId) {
+      this.rightDown = null;
+      this.rightAt = performance.now();
+      if (!rd.panning) {
+        this.onContext({ target: rd.target, clientX: e.clientX, clientY: e.clientY, preventDefault: () => {} });
+        return;
+      }
+    }
     this.pointers.delete(e.pointerId);
     if (this.pointers.size < 2) this.pinchDist = 0;
     if (this.pan) {
@@ -1061,7 +1097,7 @@ export class Canvas {
   }
 
   /** Rechtsklick: Konfigurieren, Kopieren, Löschen (Gerät, Auswahl oder Verbindung), Einfügen */
-  private onContext(e: MouseEvent): void {
+  private onContext(e: Pick<MouseEvent, 'target' | 'clientX' | 'clientY' | 'preventDefault'>): void {
     e.preventDefault();
     this.closeMenu();
     // Gerät, Verbindung oder Paket „in der Hand“: Rechtsklick legt das Werkzeug ab und wechselt zur Auswahl
