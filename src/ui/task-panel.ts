@@ -155,7 +155,7 @@ export class TaskPanel {
         ...folder.tasks.map((ex, i) =>
           h(
             'li',
-            { class: i === pos.index ? 'current' : '' },
+            { class: [i === pos.index ? 'current' : '', this.app.folderTaskDone({ folder: pos.folder, index: i }) ? 'done' : ''].filter(Boolean).join(' ') },
             h('button', { onClick: () => i !== pos.index && this.app.loadFolderTask(pos.folder, i), title: ex.task.title }, ex.task.title),
           ),
         ),
@@ -264,6 +264,8 @@ export class TaskPanel {
     const author = taskMode === 'author';
     const { points, max } = score(this.results);
     const pct = max ? Math.round((points / max) * 100) : 0;
+    // Teilaufgabe einer Sammlung gelöst? Dann bekommt sie in der Liste einen Haken
+    if (!author && this.app.setFolderTaskDone(pct === 100 && max > 0)) this.renderStatic();
     const items = this.results.map((r, i) =>
       h(
         'li',

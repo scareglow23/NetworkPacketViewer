@@ -47,6 +47,7 @@
     "startTaken": "Starting network saved.",
     "confirmLoadStart": "Load the starting network onto the workspace? Unsaved changes to the solution will be lost.",
     "confirmRestart": "Start over with the starting network? Your current progress will be lost.",
+    "folderWorkRestored": "Your last progress on this task has been restored. “Start over” resets it.",
     "confirmExportNoChecks": "The task has no checks yet. Export anyway?",
     "taskFileBase": "task",
     "exported": "Task exported – students can open this file.",

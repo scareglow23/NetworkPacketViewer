@@ -60,6 +60,17 @@ const UNIT_SUFFIX = UNIT ? `.${UNIT.id}` : '';
 const STORAGE_TOPO = 'packetviewer.topology.v1' + UNIT_SUFFIX;
 const STORAGE_VIEW = 'packetviewer.view.v1' + UNIT_SUFFIX;
 const STORAGE_TASK = 'packetviewer.task.v1' + UNIT_SUFFIX;
+/** Arbeitsstände der Teilaufgaben in Aufgabensammlungen (Zurückgehen setzt nicht zurück) */
+const STORAGE_FOLDER_WORK = 'packetviewer.folderwork.v1' + UNIT_SUFFIX;
+
+/** Gemerkter Stand einer Teilaufgabe. Die Aufgabe selbst wird mitgespeichert, weil die Geräte-IDs im Katalog bei jedem Start neu entstehen. */
+interface FolderWork {
+  task: Task;
+  work: string;
+  tests: UserTest[];
+  done?: boolean;
+}
+type FolderPos = { folder: number; index: number };
 /** Fenstergröße (zoom der Fenster), getrennt für normale Ansicht und Präsentationsmodus */
 const STORAGE_WIN_ZOOM = 'packetviewer.winzoom.v1';
 const STORAGE_WIN_ZOOM_PRESENT = 'packetviewer.winzoom.present.v1';
@@ -141,6 +152,8 @@ export class App {
   folder: { folder: number; index: number } | null = null;
   /** Selbst ausgeführte Tests der Schüler (für Aufgaben mit „selbst testen“) */
   userTests: UserTest[] = [];
+  /** Arbeitsstände der Teilaufgaben, Schlüssel siehe folderWorkKey() */
+  private folderWork: Record<string, FolderWork> = loadFolderWork();
   /** Mehrfachauswahl auf der Arbeitsfläche (Geräte-IDs) */
   selection = new Set<string>();
   private clipboard: { devices: DeviceConfig[]; links: LinkConfig[]; notes: NoteConfig[] } | null = null;
@@ -863,6 +876,8 @@ export class App {
 
   /** Lädt eine Aufgabe (Schüler: Startnetz bzw. Arbeitsstand; Lehrkraft: Entwurf). */
   loadTask(task: Task, mode: TaskMode, work?: Topology, folder: { folder: number; index: number } | null = null): void {
+    // Teilaufgabe einer Sammlung verlassen: Stand merken (nicht beim Neustart derselben Teilaufgabe)
+    if (!(folder && this.folder && folder.folder === this.folder.folder && folder.index === this.folder.index)) this.stashFolderWork();
     this.task = normalizeTask(task);
     this.folder = folder;
     this.taskMode = mode;
@@ -899,7 +914,54 @@ export class App {
     if (!ex) return;
     const inFolder = this.folder?.folder === folder && this.task !== null;
     if (this.topo.devices.length && !inFolder && !confirm(t('app.confirmExampleTask', { title: ex.task.title }))) return;
-    this.loadTask(structuredClone(ex.task), 'student', undefined, { folder, index });
+    const pos = { folder, index };
+    // Schon einmal bearbeitet: dort weitermachen, wo man aufgehört hat
+    const saved = this.folderWork[folderWorkKey(pos)];
+    let work: Topology | null = null;
+    if (saved) {
+      try {
+        work = fromJson(saved.work);
+      } catch {
+        work = null;
+      }
+    }
+    if (saved && work) {
+      this.loadTask(structuredClone(saved.task), 'student', work, pos);
+      this.userTests = Array.isArray(saved.tests) ? saved.tests : [];
+      this.saveTaskState();
+      this.taskPanel.invalidate();
+      this.renderAll();
+      this.toast(t('app.folderWorkRestored'));
+      return;
+    }
+    this.loadTask(structuredClone(ex.task), 'student', undefined, pos);
+  }
+
+  /** Stand der offenen Teilaufgabe einer Sammlung merken */
+  private stashFolderWork(): void {
+    if (!this.folder || !this.task || this.taskMode !== 'student') return;
+    const key = folderWorkKey(this.folder);
+    this.folderWork[key] = { task: this.task, work: toJson(this.topo), tests: this.userTests, done: this.folderWork[key]?.done };
+    this.saveFolderWork();
+  }
+
+  private saveFolderWork(): void {
+    storageSet(STORAGE_FOLDER_WORK, JSON.stringify(this.folderWork));
+  }
+
+  /** Ist die Teilaufgabe (zuletzt) vollständig gelöst? Für die Haken in der Sammlungsliste */
+  folderTaskDone(pos: FolderPos): boolean {
+    return !!this.folderWork[folderWorkKey(pos)]?.done;
+  }
+
+  /** Vom Aufgabenbereich gemeldet: Die offene Teilaufgabe ist gelöst bzw. nicht (mehr) gelöst */
+  setFolderTaskDone(done: boolean): boolean {
+    if (!this.folder || !this.task || this.taskMode !== 'student') return false;
+    if (this.folderTaskDone(this.folder) === done) return false;
+    const key = folderWorkKey(this.folder);
+    this.folderWork[key] = { task: this.task, work: toJson(this.topo), tests: this.userTests, done };
+    this.saveFolderWork();
+    return true;
   }
 
   editTask(): void {
@@ -933,6 +995,7 @@ export class App {
   closeTask(): void {
     if (!this.task) return;
     if (!confirm(t('app.confirmCloseTask'))) return;
+    this.stashFolderWork();
     this.task = null;
     this.taskMode = null;
     this.folder = null;
@@ -961,6 +1024,10 @@ export class App {
   restartTask(): void {
     if (!this.task) return;
     if (!confirm(t('app.confirmRestart'))) return;
+    if (this.folder) {
+      delete this.folderWork[folderWorkKey(this.folder)];
+      this.saveFolderWork();
+    }
     this.loadTask(this.task, 'student', undefined, this.folder);
   }
 
@@ -1529,6 +1596,7 @@ export class App {
     // In einer Aufgabe: Aufgabe schließen und leer beginnen („Neu beginnen“ im Aufgabenbereich startet sie neu)
     if (this.task && this.taskMode === 'student') {
       if (!confirm(t('app.confirmNewCloseTask'))) return;
+      this.stashFolderWork();
       this.task = null;
       this.taskMode = null;
       this.folder = null;
@@ -1549,6 +1617,7 @@ export class App {
     if (!build) return;
     if (this.task && this.taskMode === 'student') {
       if (!confirm(t('app.confirmExampleCloseTask'))) return;
+      this.stashFolderWork();
       this.task = null;
       this.taskMode = null;
       this.folder = null;
@@ -1580,6 +1649,7 @@ export class App {
         } else {
           const topo = fromJson(text);
           if (this.task) {
+            this.stashFolderWork();
             this.task = null;
             this.taskMode = null;
             this.folder = null;
@@ -1660,5 +1730,19 @@ export class App {
     const head = overlay.querySelector<HTMLElement>('.dlg-head');
     if (box && head) makeDraggable(box, head);
     this.root.append(overlay);
+  }
+}
+
+/** Schlüssel einer Teilaufgabe; die Anzahl der Aufgaben verwirft alte Stände, falls sich die Sammlung geändert hat */
+function folderWorkKey(pos: FolderPos): string {
+  return `${pos.folder}:${pos.index}:${CATALOG_FOLDERS[pos.folder]?.tasks.length ?? 0}`;
+}
+
+function loadFolderWork(): Record<string, FolderWork> {
+  try {
+    const v = JSON.parse(storageGet(STORAGE_FOLDER_WORK) ?? '{}') as unknown;
+    return v && typeof v === 'object' ? (v as Record<string, FolderWork>) : {};
+  } catch {
+    return {};
   }
 }

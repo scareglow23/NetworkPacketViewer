@@ -47,6 +47,7 @@
     "startTaken": "Startnetz übernommen.",
     "confirmLoadStart": "Startnetz auf die Arbeitsfläche laden? Nicht gespeicherte Änderungen an der Lösung gehen verloren.",
     "confirmRestart": "Mit dem Startnetz von vorn beginnen? Dein bisheriger Stand geht verloren.",
+    "folderWorkRestored": "Dein letzter Stand dieser Teilaufgabe ist wiederhergestellt. „Neu beginnen“ setzt sie zurück.",
     "confirmExportNoChecks": "Die Aufgabe hat noch keine Prüfregeln. Trotzdem exportieren?",
     "taskFileBase": "aufgabe",
     "exported": "Aufgabe exportiert – diese Datei können die Schüler öffnen.",
