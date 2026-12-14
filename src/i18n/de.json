@@ -351,6 +351,7 @@
     "deleteSubif": "Subinterface löschen",
     "colName": "Name",
     "colMask": "Maske",
+    "colGwAddr": "IP-Adresse (Gateway)",
     "addPort": "+ Schnittstelle",
     "addPortTitle": "Weitere Schnittstelle (Steckplatz für ein Kabel) einbauen",
     "deletePort": "Schnittstelle entfernen",
@@ -452,11 +453,11 @@
     "secStpOff": "STP aus",
     "svis": "VLAN-Schnittstellen (SVI)",
     "secNoSvi": "keine – es wird nicht geroutet",
-    "sviInfo": "Pro VLAN eine Schnittstelle mit IP-Adresse (Cisco: interface Vlan10). Die Geräte im VLAN tragen sie als Standard-Gateway ein. Sie ist „up“, sobald mindestens ein verbundener Port das VLAN transportiert.",
+    "sviInfo": "Pro VLAN eine Schnittstelle mit eigener IP-Adresse. Diese Adresse ist das Standard-Gateway für die Geräte im VLAN. Sie ist „up“, sobald mindestens ein verbundener Port das VLAN transportiert.",
     "addSvi": "+ VLAN-Schnittstelle",
     "deleteSvi": "VLAN-Schnittstelle löschen",
     "routedPort": "Geroutet",
-    "l3VlanInfo": "Access-Port: gehört zu genau einem VLAN (für Endgeräte). Trunk: transportiert mehrere VLANs mit 802.1Q-Tag (zu weiteren Switches). Geroutet (Cisco: no switchport): Der Port ist kein Switch-Port mehr, sondern eine Router-Schnittstelle mit eigener IP – z. B. als Verbindung zum Router ins Internet."
+    "l3VlanInfo": "Access-Port: gehört zu genau einem VLAN (für Endgeräte). Trunk: transportiert mehrere VLANs mit 802.1Q-Tag (zu weiteren Switches). Geroutet: Der Port ist kein Switch-Port mehr, sondern eine Router-Schnittstelle mit eigener IP – z. B. als Verbindung zum Router ins Internet."
   },
   "examples": {
     "dnsServerName": "Schul-DNS",
@@ -625,7 +626,7 @@
       },
       "t2": {
         "title": "2 · IP-Netze und Gateways",
-        "text": "Die VLANs stehen. Jetzt bekommen sie IP-Netze. Der Core-Switch ist ein Layer-3-Switch und soll für jedes VLAN das Standardgateway sein. Seine VLAN-Schnittstellen Vlan10 … Vlan99 sind schon angelegt, haben aber noch keine Adresse.\n\n• VLAN 10–40: Teile den privaten Bereich 172.16.0.0/12 in vier gleich große Subnetze auf – aufsteigend, VLAN 10 bekommt das erste.\n• VLAN 99 (Rechenzentrum und IT): das komplette private Netz 10.0.0.0/8.\n• Das Standardgateway ist jeweils die letzte mögliche IP-Adresse im Netz.\n\nTrage an jeder VLAN-Schnittstelle die Gateway-Adresse und die Subnetzmaske ein.\n\nServer1 (10.0.0.10) im Rechenzentrum ist schon eingerichtet. Die IT-PCs bekommen von ihm ihre Adresse – mit ihnen kannst du die Gateways testen.",
+        "text": "Die VLANs stehen. Jetzt bekommen sie IP-Netze. Der Core-Switch ist ein Layer-3-Switch und soll für jedes VLAN das Standardgateway sein. Seine VLAN-Schnittstellen Vlan10 … Vlan99 sind schon angelegt, haben aber noch keine Adresse.\n\n• VLAN 10–40: Teile den privaten Bereich 172.16.0.0/12 in vier gleich große Subnetze auf – aufsteigend, VLAN 10 bekommt das erste.\n• VLAN 99 (Rechenzentrum und IT): das komplette private Netz 10.0.0.0/8.\n• Das Standardgateway ist jeweils die letzte mögliche IP-Adresse im Netz.\n\nGib jeder VLAN-Schnittstelle eine IP-Adresse und Subnetzmaske (Core-Switch → Abschnitt „VLAN-Schnittstellen (SVI)“). Diese Adresse ist das Standardgateway für die Geräte im VLAN – die PCs bekommen sie später per DHCP mitgeteilt.\n\nServer1 (10.0.0.10) im Rechenzentrum ist schon eingerichtet. Die IT-PCs bekommen von ihm ihre Adresse – mit ihnen kannst du die Gateways testen.",
         "hGw": "Vier gleich große Netze: Wie viele Bit mehr braucht die Maske? Das Gateway ist die Adresse direkt vor der Broadcast-Adresse des Netzes.",
         "hMask": "Wie viele Einsen hat die neue Maske – und wie sieht das als Dezimalmaske aus?",
         "hGw99": "Welche ist die letzte nutzbare Adresse im Netz 10.0.0.0/8, und wie lautet die Maske dazu?",

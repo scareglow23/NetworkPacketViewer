@@ -351,6 +351,7 @@
     "deleteSubif": "Delete subinterface",
     "colName": "Name",
     "colMask": "Mask",
+    "colGwAddr": "IP address (gateway)",
     "addPort": "+ Interface",
     "addPortTitle": "Add another interface (a slot for a cable)",
     "deletePort": "Remove interface",
@@ -452,11 +453,11 @@
     "secStpOff": "STP off",
     "svis": "VLAN interfaces (SVI)",
     "secNoSvi": "none – no routing",
-    "sviInfo": "One interface with an IP address per VLAN (Cisco: interface Vlan10). The devices in the VLAN use it as their default gateway. It is “up” as soon as at least one connected port carries the VLAN.",
+    "sviInfo": "One interface with its own IP address per VLAN. This address is the default gateway for the devices in the VLAN. It is “up” as soon as at least one connected port carries the VLAN.",
     "addSvi": "+ VLAN interface",
     "deleteSvi": "Delete VLAN interface",
     "routedPort": "Routed",
-    "l3VlanInfo": "Access port: belongs to exactly one VLAN (for end devices). Trunk: carries several VLANs with an 802.1Q tag (to other switches). Routed (Cisco: no switchport): the port is no longer a switch port but a router interface with its own IP – e.g. as the link to the router towards the Internet."
+    "l3VlanInfo": "Access port: belongs to exactly one VLAN (for end devices). Trunk: carries several VLANs with an 802.1Q tag (to other switches). Routed: the port is no longer a switch port but a router interface with its own IP – e.g. as the link to the router towards the Internet."
   },
   "examples": {
     "dnsServerName": "School DNS",
@@ -625,7 +626,7 @@
       },
       "t2": {
         "title": "2 · IP networks and gateways",
-        "text": "The VLANs are in place. Now they get IP networks. The core switch is a layer 3 switch and is to be the default gateway for every VLAN. Its VLAN interfaces Vlan10 … Vlan99 already exist but have no address yet.\n\n• VLAN 10–40: split the private range 172.16.0.0/12 into four subnets of equal size – in ascending order, VLAN 10 gets the first.\n• VLAN 99 (data center and IT): the complete private network 10.0.0.0/8.\n• The default gateway is always the last possible IP address in the network.\n\nEnter the gateway address and the subnet mask on every VLAN interface.\n\nServer1 (10.0.0.10) in the data center is already set up. The IT PCs get their address from it – use them to test the gateways.",
+        "text": "The VLANs are in place. Now they get IP networks. The core switch is a layer 3 switch and is to be the default gateway for every VLAN. Its VLAN interfaces Vlan10 … Vlan99 already exist but have no address yet.\n\n• VLAN 10–40: split the private range 172.16.0.0/12 into four subnets of equal size – in ascending order, VLAN 10 gets the first.\n• VLAN 99 (data center and IT): the complete private network 10.0.0.0/8.\n• The default gateway is always the last possible IP address in the network.\n\nGive every VLAN interface an IP address and subnet mask (core switch → section “VLAN interfaces (SVI)”). This address is the default gateway for the devices in the VLAN – the PCs will later be told it via DHCP.\n\nServer1 (10.0.0.10) in the data center is already set up. The IT PCs get their address from it – use them to test the gateways.",
         "hGw": "Four networks of equal size: how many more bits does the mask need? The gateway is the address directly before the network's broadcast address.",
         "hMask": "How many ones does the new mask have – and what does that look like as a dotted mask?",
         "hGw99": "What is the last usable address in 10.0.0.0/8, and what is its mask?",

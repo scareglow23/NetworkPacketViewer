@@ -976,7 +976,7 @@ export class DeviceDialog {
         ? h(
             'table',
             { class: 'tbl form svi-table' },
-            h('thead', {}, h('tr', {}, h('th', {}, 'VLAN'), h('th', {}, t('dialog.colName')), h('th', {}, t('dialog.ip')), h('th', {}, t('dialog.colMask')), h('th', {}, t('dialog.colMac')), h('th', {}, ''))),
+            h('thead', {}, h('tr', {}, h('th', {}, 'VLAN'), h('th', {}, t('dialog.colName')), h('th', {}, t('dialog.colGwAddr')), h('th', {}, t('dialog.colMask')), h('th', {}, t('dialog.colMac')), h('th', {}, ''))),
             h('tbody', {}, ...rows),
           )
         : null,
@@ -1365,7 +1365,7 @@ export class DeviceDialog {
         ? h(
             'table',
             { class: 'tbl form' },
-            h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colPort')), h('th', {}, 'VLAN'), h('th', {}, t('dialog.colName')), h('th', {}, t('dialog.ip')), h('th', {}, t('dialog.colMask')), h('th', {}, ''))),
+            h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colPort')), h('th', {}, 'VLAN'), h('th', {}, t('dialog.colName')), h('th', {}, t('dialog.colGwAddr')), h('th', {}, t('dialog.colMask')), h('th', {}, ''))),
             h('tbody', {}, ...rows),
           )
         : null,
