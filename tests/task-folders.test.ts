@@ -67,3 +67,57 @@ describe('Longest Prefix Match', () => {
     expect(byLabel('PC B1').ok).toBe(true);
   });
 });
+
+describe('Der Switch – was die Schüler beobachten sollen', () => {
+  it('Aufgabe 3: vor den VLANs erreicht die Verwaltung den Unterricht (gleiches IP-Netz)', async () => {
+    const { vlanBasicsFolder } = await import('../src/task/folders');
+    const ex = vlanBasicsFolder().tasks[2];
+    const [a1, , u1] = ex.task.start.devices.filter((d) => d.type === 'pc');
+    const r = evaluate([{ id: 'x', type: 'ping', from: a1.id, to: u1.id, expect: true, points: 1 }], ex.task.start);
+    expect(r[0].ok).toBe(true);
+  });
+
+  it('Aufgabe 4: Kabel zwischen den Switches als Access-Port reicht nicht, erst der Trunk verbindet VLAN 10', async () => {
+    const { vlanBasicsFolder } = await import('../src/task/folders');
+    const ex = vlanBasicsFolder().tasks[3];
+    const solved = ex.solution();
+    const sws = solved.devices.filter((d) => d.type === 'switch');
+    const [adm1, , adm2] = solved.devices.filter((d) => d.type === 'pc');
+    const ping = (topo: typeof solved) => evaluate([{ id: 'x', type: 'ping', from: adm1.id, to: adm2.id, expect: true, points: 1 }], topo)[0].ok;
+    expect(ping(solved)).toBe(true);
+    const access = structuredClone(solved);
+    for (const s of access.devices.filter((d) => d.type === 'switch')) Object.assign(s.ports[2], { mode: 'access', vlan: 1, allowed: undefined });
+    expect(ping(access)).toBe(false);
+    expect(sws.every((s) => s.ports[2].name === 'Fa0/3')).toBe(true);
+  });
+});
+
+describe('Statisches Routing Schritt für Schritt – was die Schüler beobachten sollen', () => {
+  const pingOk = (topo: import('../src/model/topology').Topology, from: string, to: string) =>
+    evaluate([{ id: 'x', type: 'ping', from, to, expect: true, points: 1 }], topo)[0].ok;
+
+  it('Aufgabe 2: Gateway nur an PC A1 reicht nicht, die Antwort von PC B1 braucht auch eines', async () => {
+    const { routingBasicsFolder } = await import('../src/task/folders');
+    const ex = routingBasicsFolder().tasks[1];
+    const topo = structuredClone(ex.task.start);
+    const pc = (n: string) => topo.devices.find((d) => d.name === n)!;
+    pc('PC A1').gateway = '192.168.1.1';
+    expect(pingOk(topo, pc('PC A1').id, pc('PC B1').id)).toBe(false);
+    pc('PC B1').gateway = '192.168.2.1';
+    expect(pingOk(topo, pc('PC A1').id, pc('PC B1').id)).toBe(true);
+  });
+
+  it('Aufgabe 3: ohne Routen erreicht PC A nur Router A, mit einer Route allein fehlt der Rückweg', async () => {
+    const { routingBasicsFolder } = await import('../src/task/folders');
+    const ex = routingBasicsFolder().tasks[2];
+    const topo = ex.solution();
+    const dev = (n: string) => topo.devices.find((d) => d.name === n)!;
+    dev('Router A').routes = [];
+    dev('Router B').routes = [];
+    const a = dev('PC A').id;
+    expect(pingOk(topo, a, '10.0.0.1')).toBe(true);
+    expect(pingOk(topo, a, '10.0.0.2')).toBe(false);
+    dev('Router A').routes = [{ network: '192.168.2.0', mask: '255.255.255.0', nextHop: '10.0.0.2' }];
+    expect(pingOk(topo, a, dev('PC B').id)).toBe(false);
+  });
+});

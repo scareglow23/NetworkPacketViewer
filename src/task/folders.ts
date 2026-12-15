@@ -1412,10 +1412,355 @@ export function vlanExtensionFolder(): TaskFolder {
   };
 }
 
+// ---------- Der Switch ----------
+// Vier Aufgaben für Einsteiger: Hub, Switch, VLANs an einem Switch, VLANs über zwei Switches (Trunk).
+// Jede Aufgabe hat ihr eigenes Netz. Verbindungen zählen erst, wenn die Schüler sie selbst getestet haben.
+
+export function vlanBasicsFolder(): TaskFolder {
+  const k = (n: number, key: string) => tDyn(`examples.vg.t${n}.${key}`);
+  const make = (n: number, start: Topology, checks: CheckDraft[], solve: (s: Topology) => void, locks: { add: boolean; del: boolean }): ExampleTask => {
+    const task = emptyTask(start);
+    task.title = k(n, 'title');
+    task.text = k(n, 'text');
+    task.checks = checks.map(c);
+    task.locks.allowAdd = locks.add;
+    task.locks.allowDelete = locks.del;
+    task.selfTest = true; // Pings zählen erst nach einem eigenen Test (ping oder Werkzeug „Paket“)
+    return {
+      task,
+      solution: () => {
+        const s = structuredClone(task.start);
+        solve(s);
+        return s;
+      },
+    };
+  };
+  const byId = (topo: Topology, id: string) => topo.devices.find((d) => d.id === id)!;
+  const ping = (from: string, to: string, expect: boolean, points: number, hint: string): CheckDraft => ({ type: 'ping', from, to, expect, points, hint });
+  const ips4 = ['192.168.1.10', '192.168.1.11', '192.168.1.12', '192.168.1.13'];
+
+  // 1: Hub mit vier PCs, noch ohne Kabel und Adressen
+  const hubNet = builder();
+  const hub = hubNet.add('hub', 430, 130);
+  const hubPcs = [0, 1, 2, 3].map((i) => hubNet.pc(130 + i * 200, 360, ''));
+  const wireHub = (s: Topology) => {
+    hubPcs.forEach((p, i) => {
+      byId(s, p.id).ports[0].ip = ips4[i];
+      byId(s, p.id).ports[0].mask = M24;
+      connect(s, { device: p.id, port: 0 }, { device: hub.id, port: i });
+    });
+  };
+  const [p0, p1, p2, p3] = hubPcs.map((p) => p.id);
+  const t1 = make(
+    1,
+    hubNet.topo,
+    [
+      ...hubPcs.map((p): CheckDraft => ({ type: 'link', a: p.id, b: hub.id, points: 1, hint: k(1, 'hLink') })),
+      ping(p0, p1, true, 2, k(1, 'hPing')),
+      ping(p2, p3, true, 2, k(1, 'hPing')),
+      ping(p3, p0, true, 2, k(1, 'hPing')),
+    ],
+    wireHub,
+    { add: false, del: false },
+  );
+
+  // 2: Dasselbe Netz, dazu ein Switch. Der Hub wird durch den Switch ersetzt.
+  const swStart = t1.solution();
+  const sw = createDevice('switch', 700, 130, swStart);
+  swStart.devices.push(sw);
+  const t2 = make(
+    2,
+    swStart,
+    [
+      ...hubPcs.map((p): CheckDraft => ({ type: 'link', a: p.id, b: sw.id, points: 1, hint: k(2, 'hLink') })),
+      ping(p0, p1, true, 2, k(2, 'hPing')),
+      ping(p2, p3, true, 2, k(2, 'hPing')),
+      ping(p1, p2, true, 2, k(2, 'hPing')),
+    ],
+    (s) => {
+      s.devices = s.devices.filter((d) => d.id !== hub.id);
+      s.links = s.links.filter((l) => l.a.device !== hub.id && l.b.device !== hub.id);
+      hubPcs.forEach((p, i) => connect(s, { device: p.id, port: 0 }, { device: sw.id, port: i }));
+    },
+    { add: false, del: true },
+  );
+
+  // 3: Ein Switch, Verwaltung und Unterricht im selben IP-Netz. Trennung nur durch VLANs, danach kommt PC4 dazu.
+  const v = builder();
+  const vsw = v.add('switch', 480, 130);
+  const vpcs = ips4.map((ip, i) => v.pc(150 + i * 220, 370, ip));
+  vpcs.forEach((p, i) => v.link(p, 0, vsw, i));
+  v.topo.notes = [areaAround(vpcs.slice(0, 2), k(3, 'areaAdmin'), 'green'), areaAround(vpcs.slice(2), k(3, 'areaTeach'), 'yellow')];
+  const [a1, a2, u1, u2] = vpcs.map((p) => p.id);
+  const NEW_PC = 'PC4';
+  const t3 = make(
+    3,
+    v.topo,
+    [
+      ...[10, 10, 20, 20].map((vlan, port): CheckDraft => ({ type: 'config', device: vsw.id, field: 'portVlan', port, value: String(vlan), points: 1, hint: k(3, 'hVlan') })),
+      ping(a1, a2, true, 1, k(3, 'hSame')),
+      ping(u1, u2, true, 1, k(3, 'hSame')),
+      ping(a1, u1, false, 2, k(3, 'hSep')),
+      ping(u2, a2, false, 2, k(3, 'hSep')),
+      { type: 'link', a: NEW_PC, b: vsw.id, points: 1, hint: k(3, 'hNew') },
+      { type: 'config', device: vsw.id, field: 'portVlan', port: 4, value: '10', points: 1, hint: k(3, 'hNewVlan') },
+      ping(NEW_PC, a1, true, 2, k(3, 'hNewVlan')),
+      ping(NEW_PC, u1, false, 2, k(3, 'hNewVlan')),
+    ],
+    (s) => {
+      const ssw = byId(s, vsw.id);
+      [10, 10, 20, 20].forEach((vlan, i) => (ssw.ports[i].vlan = vlan));
+      const d = createDevice('pc', 480, 560, s);
+      d.name = NEW_PC;
+      Object.assign(d.ports[0], { ip: '192.168.1.14', mask: M24 });
+      s.devices.push(d);
+      ssw.ports[4].vlan = 10;
+      connect(s, { device: d.id, port: 0 }, { device: vsw.id, port: 4 });
+    },
+    { add: true, del: false },
+  );
+
+  // 4: Zwei Etagen, zwei Netze. Im EG ist alles eingerichtet, im OG fehlen VLANs und Adressen, dazwischen fehlt der Trunk.
+  const e = builder();
+  const swEg = e.add('switch', 260, 150, (d) => {
+    d.name = k(4, 'swEg');
+    d.ports[0].vlan = 10;
+    d.ports[1].vlan = 20;
+  });
+  const swOg = e.add('switch', 700, 150, (d) => (d.name = k(4, 'swOg')));
+  const named4 = (d: DeviceConfig, key: string) => named(d, k(4, key));
+  const admEg = named4(e.pc(150, 380, '192.168.10.11'), 'admin1');
+  const tchEg = named4(e.pc(370, 380, '192.168.20.11'), 'teach1');
+  const admOg = named4(e.pc(590, 380, ''), 'admin2');
+  const tchOg = named4(e.pc(810, 380, ''), 'teach2');
+  e.link(admEg, 0, swEg, 0);
+  e.link(tchEg, 0, swEg, 1);
+  e.link(admOg, 0, swOg, 0);
+  e.link(tchOg, 0, swOg, 1);
+  e.topo.notes = [areaAround([swEg, admEg, tchEg], k(4, 'areaEg'), 'blue'), areaAround([swOg, admOg, tchOg], k(4, 'areaOg'), 'purple')];
+  const TRUNK = 2; // Fa0/3: der erste freie Port, den das Werkzeug „Verbindung“ wählt
+  const t4 = make(
+    4,
+    e.topo,
+    [
+      { type: 'config', device: swOg.id, field: 'portVlan', port: 0, value: '10', points: 1, hint: k(4, 'hAccess') },
+      { type: 'config', device: swOg.id, field: 'portVlan', port: 1, value: '20', points: 1, hint: k(4, 'hAccess') },
+      { type: 'link', a: swEg.id, b: swOg.id, points: 1, hint: k(4, 'hLink') },
+      { type: 'config', device: swEg.id, field: 'portVlan', port: TRUNK, value: 'trunk', points: 1, hint: k(4, 'hTrunk') },
+      { type: 'config', device: swOg.id, field: 'portVlan', port: TRUNK, value: 'trunk', points: 1, hint: k(4, 'hTrunk') },
+      ping(admEg.id, admOg.id, true, 2, k(4, 'hPing')),
+      ping(tchEg.id, tchOg.id, true, 2, k(4, 'hPing')),
+      ping(admOg.id, admEg.id, true, 1, k(4, 'hPing')),
+      { type: 'config', device: swEg.id, field: 'portVlan', port: TRUNK, value: 'trunk 10,20', points: 1, hint: k(4, 'hAllowed') },
+      { type: 'config', device: swOg.id, field: 'portVlan', port: TRUNK, value: 'trunk 10,20', points: 1, hint: k(4, 'hAllowed') },
+    ],
+    (s) => {
+      const og = byId(s, swOg.id);
+      og.ports[0].vlan = 10;
+      og.ports[1].vlan = 20;
+      Object.assign(byId(s, admOg.id).ports[0], { ip: '192.168.10.12', mask: M24 });
+      Object.assign(byId(s, tchOg.id).ports[0], { ip: '192.168.20.12', mask: M24 });
+      for (const id of [swEg.id, swOg.id]) Object.assign(byId(s, id).ports[TRUNK], { mode: 'trunk', allowed: '10,20' });
+      connect(s, { device: swEg.id, port: TRUNK }, { device: swOg.id, port: TRUNK });
+    },
+    { add: false, del: false },
+  );
+
+  return { title: t('examples.vg.title'), text: t('examples.vg.text'), tasks: [t1, t2, t3, t4] };
+}
+
+// ---------- Statisches Routing Schritt für Schritt ----------
+// Vier Aufgaben: Router mit zwei Netzen, Standardgateway, erste statische Route (Hin- und Rückweg),
+// drei Router mit Default-Route. Verbindungen zählen erst nach einem eigenen Test.
+
+export function routingBasicsFolder(): TaskFolder {
+  const k = (n: number, key: string) => tDyn(`examples.rg.t${n}.${key}`);
+  const make = (n: number, start: Topology, checks: CheckDraft[], solve: (s: Topology) => void): ExampleTask => {
+    const task = emptyTask(start);
+    task.title = k(n, 'title');
+    task.text = k(n, 'text');
+    task.checks = checks.map(c);
+    task.locks.allowAdd = false;
+    task.locks.allowDelete = false;
+    task.selfTest = true;
+    return {
+      task,
+      solution: () => {
+        const s = structuredClone(task.start);
+        solve(s);
+        return s;
+      },
+    };
+  };
+  const byId = (topo: Topology, id: string) => topo.devices.find((d) => d.id === id)!;
+  const ping = (from: string, to: string, expect: boolean, points: number, hint: string): CheckDraft => ({ type: 'ping', from, to, expect, points, hint });
+  const ipCheck = (dev: string, port: number, value: string, hint: string, field: 'ip' | 'mask' = 'ip'): CheckDraft => ({ type: 'config', device: dev, field, port, value, points: 1, hint });
+  const netA = t('examples.rg.netA');
+  const netB = t('examples.rg.netB');
+  const netC = t('examples.rg.netC');
+  const rName = (x: string) => `${t('examples.rg.router')} ${x}`;
+
+  // 1 und 2: ein Router zwischen Netz A und Netz B. Am Anfang ohne Kabel, Adressen und Gateways.
+  const one = builder();
+  const router = one.add('router', 470, 110, (d) => (d.name = t('examples.rg.router')));
+  const swA = one.add('switch', 250, 250, (d) => (d.name = 'Switch A'));
+  const swB = one.add('switch', 690, 250, (d) => (d.name = 'Switch B'));
+  const pA1 = named(one.pc(140, 430, '192.168.1.10'), 'PC A1');
+  const pA2 = named(one.pc(360, 430, '192.168.1.11'), 'PC A2');
+  const pB1 = named(one.pc(580, 430, '192.168.2.10'), 'PC B1');
+  const pB2 = named(one.pc(800, 430, '192.168.2.11'), 'PC B2');
+  [pA1, pA2].forEach((d, i) => one.link(d, 0, swA, i));
+  [pB1, pB2].forEach((d, i) => one.link(d, 0, swB, i));
+  one.topo.notes = [areaAround([swA, pA1, pA2], `${netA} 192.168.1.0/24`, 'green', 80), areaAround([swB, pB1, pB2], `${netB} 192.168.2.0/24`, 'purple', 80)];
+  const t1 = make(
+    1,
+    one.topo,
+    [
+      { type: 'link', a: router.id, b: swA.id, points: 1, hint: k(1, 'hLink') },
+      { type: 'link', a: router.id, b: swB.id, points: 1, hint: k(1, 'hLink') },
+      ipCheck(router.id, 0, '192.168.1.1', k(1, 'hIp')),
+      ipCheck(router.id, 0, M24, k(1, 'hIp'), 'mask'),
+      ipCheck(router.id, 1, '192.168.2.1', k(1, 'hIp')),
+      ipCheck(router.id, 1, M24, k(1, 'hIp'), 'mask'),
+      ping(pA1.id, '192.168.1.1', true, 2, k(1, 'hPingRouter')),
+      ping(pB1.id, '192.168.2.1', true, 2, k(1, 'hPingRouter')),
+      ping(pA1.id, '192.168.2.1', false, 1, k(1, 'hPingFar')),
+    ],
+    (s) => {
+      ifc(byId(s, router.id), 0, '192.168.1.1', M24);
+      ifc(byId(s, router.id), 1, '192.168.2.1', M24);
+      connect(s, { device: router.id, port: 0 }, { device: swA.id, port: 2 });
+      connect(s, { device: router.id, port: 1 }, { device: swB.id, port: 2 });
+    },
+  );
+
+  const gws: [DeviceConfig, string][] = [[pA1, '192.168.1.1'], [pA2, '192.168.1.1'], [pB1, '192.168.2.1'], [pB2, '192.168.2.1']];
+  const t2 = make(
+    2,
+    t1.solution(),
+    [
+      ...gws.map(([d, gw]): CheckDraft => ({ type: 'config', device: d.id, field: 'gateway', port: 0, value: gw, points: 1, hint: k(2, 'hGw') })),
+      ping(pA1.id, pB1.id, true, 2, k(2, 'hPing')),
+      ping(pB2.id, pA2.id, true, 2, k(2, 'hPing')),
+      ping(pA2.id, pB1.id, true, 1, k(2, 'hPing')),
+    ],
+    (s) => gws.forEach(([d, gw]) => (byId(s, d.id).gateway = gw)),
+  );
+
+  // 3: zwei Router, dazwischen ein Transfernetz 10.0.0.0/30. Adressen im Transfernetz und Routen fehlen.
+  const two = builder();
+  const ra = two.add('router', 300, 110, (d) => {
+    d.name = rName('A');
+    ifc(d, 0, '192.168.1.1', M24);
+  });
+  const rb = two.add('router', 660, 110, (d) => {
+    d.name = rName('B');
+    ifc(d, 0, '192.168.2.1', M24);
+  });
+  const sA = two.add('switch', 300, 260, (d) => (d.name = 'Switch A'));
+  const sB = two.add('switch', 660, 260, (d) => (d.name = 'Switch B'));
+  const pcA = named(two.pc(300, 430, '192.168.1.10', '192.168.1.1'), 'PC A');
+  const pcB = named(two.pc(660, 430, '192.168.2.10', '192.168.2.1'), 'PC B');
+  two.link(ra, 0, sA, 0);
+  two.link(rb, 0, sB, 0);
+  two.link(pcA, 0, sA, 1);
+  two.link(pcB, 0, sB, 1);
+  two.link(ra, 1, rb, 1);
+  two.topo.notes = [areaAround([sA, pcA], `${netA} 192.168.1.0/24`, 'green', 110), areaAround([sB, pcB], `${netB} 192.168.2.0/24`, 'purple', 110)];
+  const t3 = make(
+    3,
+    two.topo,
+    [
+      ipCheck(ra.id, 1, '10.0.0.1', k(3, 'hTransfer')),
+      ipCheck(ra.id, 1, M30, k(3, 'hTransfer'), 'mask'),
+      ipCheck(rb.id, 1, '10.0.0.2', k(3, 'hTransfer')),
+      ipCheck(rb.id, 1, M30, k(3, 'hTransfer'), 'mask'),
+      ping(pcA.id, '10.0.0.1', true, 1, k(3, 'hTransfer')),
+      { type: 'config', device: ra.id, field: 'staticRoutes', port: 0, value: '192.168.2.0/24 10.0.0.2', points: 2, label: k(3, 'lRouteA'), hint: k(3, 'hRoute') },
+      { type: 'config', device: rb.id, field: 'staticRoutes', port: 0, value: '192.168.1.0/24 10.0.0.1', points: 2, label: k(3, 'lRouteB'), hint: k(3, 'hBack') },
+      ping(pcA.id, pcB.id, true, 2, k(3, 'hBack')),
+      ping(pcB.id, pcA.id, true, 2, k(3, 'hBack')),
+      ping(pcA.id, '10.0.0.2', true, 1, k(3, 'hBack')),
+    ],
+    (s) => {
+      ifc(byId(s, ra.id), 1, '10.0.0.1', M30);
+      ifc(byId(s, rb.id), 1, '10.0.0.2', M30);
+      byId(s, ra.id).routes = [{ network: '192.168.2.0', mask: M24, nextHop: '10.0.0.2' }];
+      byId(s, rb.id).routes = [{ network: '192.168.1.0', mask: M24, nextHop: '10.0.0.1' }];
+    },
+  );
+
+  // 4: drei Router in einer Kette. Router B in der Mitte braucht zwei Routen, die Router am Rand je eine Default-Route.
+  const three = builder();
+  const r1 = three.add('router', 170, 110, (d) => {
+    d.name = rName('A');
+    ifc(d, 0, '192.168.1.1', M24);
+    ifc(d, 1, '10.0.0.1', M30);
+  });
+  const r2 = three.add('router', 480, 110, (d) => {
+    d.name = rName('B');
+    ifc(d, 0, '192.168.2.1', M24);
+    ifc(d, 1, '10.0.0.2', M30);
+    ifc(d, 3, '10.0.0.5', M30);
+  });
+  const r3 = three.add('router', 790, 110, (d) => {
+    d.name = rName('C');
+    ifc(d, 0, '192.168.3.1', M24);
+    ifc(d, 1, '10.0.0.6', M30);
+  });
+  const lan = (r: DeviceConfig, x: number, letter: string, n: number, type: DeviceType = 'pc') => {
+    const sw = three.add('switch', x, 260, (d) => (d.name = `Switch ${letter}`));
+    const h = three.add(type, x, 430, (d) => {
+      d.name = `${type === 'server' ? 'Server' : 'PC'} ${letter}`;
+      ifc(d, 0, `192.168.${n}.10`, M24);
+      d.gateway = `192.168.${n}.1`;
+      d.dhcpClient = false;
+    });
+    three.link(r, 0, sw, 0);
+    three.link(h, 0, sw, 1);
+    return [sw, h] as const;
+  };
+  const [s1, hA] = lan(r1, 170, 'A', 1);
+  const [s2, hB] = lan(r2, 480, 'B', 2, 'server');
+  const [s3, hC] = lan(r3, 790, 'C', 3);
+  three.link(r1, 1, r2, 1);
+  three.link(r2, 3, r3, 1);
+  three.topo.notes = [
+    areaAround([s1, hA], `${netA} 192.168.1.0/24`, 'green', 110),
+    areaAround([s2, hB], `${netB} 192.168.2.0/24`, 'purple', 110),
+    areaAround([s3, hC], `${netC} 192.168.3.0/24`, 'yellow', 110),
+  ];
+  const t4 = make(
+    4,
+    three.topo,
+    [
+      { type: 'config', device: r2.id, field: 'staticRoutes', port: 0, value: '192.168.1.0/24 10.0.0.1; 192.168.3.0/24 10.0.0.6', points: 3, label: k(4, 'lRoutesB'), hint: k(4, 'hRoutesB') },
+      { type: 'config', device: r1.id, field: 'defaultRoute', port: 0, value: '10.0.0.2', points: 2, label: k(4, 'lDefaultA'), hint: k(4, 'hDefault') },
+      { type: 'config', device: r3.id, field: 'defaultRoute', port: 0, value: '10.0.0.5', points: 2, label: k(4, 'lDefaultC'), hint: k(4, 'hDefault') },
+      ping(hA.id, hB.id, true, 2, k(4, 'hPing')),
+      ping(hA.id, hC.id, true, 2, k(4, 'hPing')),
+      ping(hC.id, hB.id, true, 2, k(4, 'hPing')),
+      ping(hA.id, '8.8.8.8', false, 1, k(4, 'hPing')),
+    ],
+    (s) => {
+      byId(s, r2.id).routes = [
+        { network: '192.168.1.0', mask: M24, nextHop: '10.0.0.1' },
+        { network: '192.168.3.0', mask: M24, nextHop: '10.0.0.6' },
+      ];
+      setDefaultRoute(byId(s, r1.id), '10.0.0.2');
+      setDefaultRoute(byId(s, r3.id), '10.0.0.5');
+    },
+  );
+
+  return { title: t('examples.rg.title'), text: t('examples.rg.text'), tasks: [t1, t2, t3, t4] };
+}
+
 export const TASK_FOLDERS: TaskFolder[] = [
   /* @__PURE__ */ beginnerFolder(),
   /* @__PURE__ */ subnettingFolder(),
+  /* @__PURE__ */ routingBasicsFolder(),
   /* @__PURE__ */ routingFolder(),
+  /* @__PURE__ */ vlanBasicsFolder(),
   /* @__PURE__ */ vlanFolder(),
   /* @__PURE__ */ subnetPlanFolder(),
   /* @__PURE__ */ firewallFolder(),

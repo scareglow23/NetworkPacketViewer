@@ -41,3 +41,12 @@ describe('Katalog für Schülerversionen', () => {
     for (const id of ids) expect(id).toMatch(/^[a-z0-9-]+$/);
   });
 });
+
+describe('Themen im Menü „Aufgabe“', () => {
+  it('jede Aufgabe und jede Sammlung steht in genau einem Thema, jedes Thema hat einen Namen', () => {
+    const listed = catalog.topics.flatMap((tp) => [...tp.learn, ...tp.practice, ...tp.fault]);
+    const all = [...catalog.tasks, ...catalog.folders].map((e) => e.id);
+    expect([...listed].sort()).toEqual([...all].sort());
+    for (const tp of catalog.topics) expect(tDyn(`toolbar.topics.${tp.id}`)).not.toBe(`toolbar.topics.${tp.id}`);
+  });
+});

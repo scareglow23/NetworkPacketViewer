@@ -144,6 +144,8 @@ export class Toolbar {
 
   private menu: HTMLElement | null = null;
   private anchor: HTMLElement | null = null;
+  /** Aufgeklapptes Thema im Menü „Aufgabe“ (null = keins, undefined = beim Öffnen bestimmen) */
+  private openTopic: string | null | undefined;
   /** Aktueller Einstellungsknopf (die Leiste wird bei jeder Änderung neu aufgebaut) */
   private settingsBtn: HTMLElement | null = null;
 
@@ -235,21 +237,73 @@ export class Toolbar {
     this.openMenu(anchor, [h('div', { class: 'menu-title' }, t('toolbar.examplesTitle')), ...entries]);
   }
 
+  /** Eintrag einer Aufgabensammlung (eine offene Sammlung ist markiert und behält ihre aktuelle Aufgabe) */
+  private folderItem(fi: number, cls = ''): HTMLElement {
+    const app = this.app;
+    const f = CATALOG_FOLDERS[fi];
+    const open = app.task !== null && app.folder?.folder === fi;
+    const it = this.item(`📁 ${f.title}`, () => (open ? undefined : app.startFolder(fi)), f.text);
+    if (cls) it.classList.add(cls);
+    if (open) it.classList.add('active');
+    return it;
+  }
+
+  /**
+   * Vollversion: Beispielaufgaben und Sammlungen nach Themen (catalog.json „topics“), innerhalb eines Themas
+   * in der Reihenfolge Lernen, Üben, Fehlersuche. Ein Thema ist aufgeklappt; ein Klick auf ein anderes klappt dieses auf.
+   */
+  private topicEntries(rebuild: () => void): HTMLElement[] {
+    const app = this.app;
+    const taskIndex = new Map(catalog.tasks.map((e, i) => [e.id, i]));
+    const folderIndex = new Map(catalog.folders.map((e, i) => [e.id, i]));
+    const ids = (tp: (typeof catalog.topics)[number]) => [...tp.learn, ...tp.practice, ...tp.fault];
+    if (this.openTopic === undefined) {
+      // Beim ersten Öffnen: das Thema der gerade offenen Sammlung
+      const current = app.task !== null && app.folder ? catalog.folders[app.folder.folder]?.id : undefined;
+      this.openTopic = catalog.topics.find((tp) => current && ids(tp).includes(current))?.id ?? null;
+    }
+    const entries: HTMLElement[] = [h('div', { class: 'menu-title' }, t('toolbar.exampleTasks'))];
+    catalog.topics.forEach((tp, n) => {
+      const open = this.openTopic === tp.id;
+      const head = h('button', { class: 'topic-head' + (open ? ' open' : ''), 'aria-expanded': open ? 'true' : 'false' }, `${open ? '▾' : '▸'} ${n + 1} · ${tDyn(`toolbar.topics.${tp.id}`)}`, h('span', { class: 'topic-count' }, String(ids(tp).length)));
+      head.addEventListener('click', () => {
+        this.openTopic = open ? null : tp.id;
+        rebuild();
+      });
+      entries.push(head);
+      if (!open) return;
+      for (const kind of ['learn', 'practice', 'fault'] as const) {
+        if (!tp[kind].length) continue;
+        entries.push(h('div', { class: 'topic-kind' }, t(`toolbar.kinds.${kind}`)));
+        for (const id of tp[kind]) {
+          const ti = taskIndex.get(id);
+          if (ti !== undefined && CATALOG_TASKS[ti]) entries.push(this.item(CATALOG_TASKS[ti].task.title, () => app.loadExampleTask(ti)));
+          const fi = folderIndex.get(id);
+          if (fi !== undefined && CATALOG_FOLDERS[fi]) entries.push(this.folderItem(fi));
+        }
+      }
+    });
+    return entries;
+  }
+
   private toggleTaskMenu(anchor: HTMLElement): void {
     const app = this.app;
     const item = (label: string, onClick: () => void, title = '') => this.item(label, onClick, title);
     const entries: HTMLElement[] = [];
-    if (CATALOG_TASKS.length) entries.push(h('div', { class: 'menu-title' }, UNIT ? t('toolbar.unitTasks') : t('toolbar.exampleTasks')));
-    CATALOG_TASKS.forEach((ex, i) => entries.push(item(ex.task.title, () => app.loadExampleTask(i))));
-    // Aufgabensammlungen: nur die Sammlung selbst – die einzelnen Aufgaben stehen im Aufgabenbereich
-    if (CATALOG_FOLDERS.length) entries.push(h('div', { class: 'menu-title' }, t('toolbar.taskFolders')));
-    CATALOG_FOLDERS.forEach((f, fi) => {
-      // Ist die Sammlung schon offen, bleibt die aktuelle Aufgabe; sonst beginnt sie mit Aufgabe 1
-      const open = app.task !== null && app.folder?.folder === fi;
-      const it = item(`📁 ${f.title}`, () => (open ? undefined : app.startFolder(fi)), f.text);
-      if (open) it.classList.add('active');
-      entries.push(it);
-    });
+    if (UNIT) {
+      // Schülerversion: die Lehrkraft hat schon ausgewählt, die Liste bleibt flach
+      if (CATALOG_TASKS.length) entries.push(h('div', { class: 'menu-title' }, t('toolbar.unitTasks')));
+      CATALOG_TASKS.forEach((ex, i) => entries.push(item(ex.task.title, () => app.loadExampleTask(i))));
+      // Aufgabensammlungen: nur die Sammlung selbst, die einzelnen Aufgaben stehen im Aufgabenbereich
+      if (CATALOG_FOLDERS.length) entries.push(h('div', { class: 'menu-title' }, t('toolbar.taskFolders')));
+      CATALOG_FOLDERS.forEach((_, fi) => entries.push(this.folderItem(fi)));
+    } else {
+      this.openTopic = undefined;
+      const topics = h('div', { class: 'topic-list' });
+      const rebuild = () => topics.replaceChildren(...this.topicEntries(rebuild));
+      rebuild();
+      entries.push(topics);
+    }
     entries.push(h('div', { class: 'menu-title' }, t('toolbar.openTaskTitle')));
     entries.push(item(t('toolbar.openTaskFile'), () => app.openFile()));
     if (!UNIT || UNIT.teacher) {

@@ -679,6 +679,13 @@ button.primary:hover:not(:disabled) { background: #1a5fcc; }
 .dropdown > * { flex-shrink: 0; }
 .dropdown button { text-align: left; border: none; padding: 6px 10px; }
 .dropdown .menu-title { padding: 6px 10px 2px; font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+/* Menü „Aufgabe“: Themen zum Aufklappen, darunter Lernen / Üben / Fehlersuche */
+.dropdown .topic-list { display: flex; flex-direction: column; }
+.dropdown .topic-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.dropdown .topic-head.open { color: var(--accent); }
+.dropdown .topic-count { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted); }
+.dropdown .topic-kind { padding: 4px 10px 1px 26px; font-size: 11px; color: var(--muted); }
+.dropdown .topic-list > button:not(.topic-head) { padding-left: 34px; }
 
 /* ---------- Ein-/Ausklappen ---------- */
 #app.no-toolbar .toolbar { display: none; }

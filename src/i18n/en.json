@@ -897,6 +897,91 @@
         "text": "On the ground floor (bottom, so far office only) IT gets a workplace.\n\nConnect a PC to the switch on the ground floor:\n• Name: “{it}”\n• IP address 192.168.2.11, subnet mask 255.255.255.0, gateway 192.168.2.1\n• Set IT's VLAN on the switch port.\n\nTest with ping: {it} should reach the IT server on the 1st floor and management through the router."
       }
     },
+    "vg": {
+      "title": "The switch",
+      "text": "From the hub to the switch to a VLAN across two switches. Four tasks, each in small steps.\n\nYou build and test everything yourself. A connection only counts in the checklist once you have tested it yourself: with ping in the command prompt or with the “Packet” tool.",
+      "t1": {
+        "title": "1 · The hub",
+        "text": "Four PCs are to be connected via a hub. You look at how a hub passes on data.\n\nStep 1: Cabling\nConnect PC0, PC1, PC2 and PC3 to Hub0. Use the “Connect” tool.\n\nStep 2: IP addresses\nDouble-click each PC and enter (subnet mask 255.255.255.0 each):\n  PC0: 192.168.1.10\n  PC1: 192.168.1.11\n  PC2: 192.168.1.12\n  PC3: 192.168.1.13\n\nStep 3: First test\nOpen the command prompt on PC0 and type: ping 192.168.1.11\n\nStep 4: Prepare the simulation\nSwitch to “Simulation” on the right. Click “None” for the protocols, then only “ICMP”.\n\nStep 5: Observe\nSelect the “Packet” tool. Click PC0 first, then PC1. Click “Play”.\nWatch which PCs the hub passes the packet to.\n\nStep 6: The packet at PC2\nClick the entry for PC2 in the event list and read what PC2 does with the packet.\n\nStep 7: OSI layer of the hub\nClick the entry for Hub0 in the event list and open the “OSI: In/Out” tab. Look at up to which layer the hub unpacks the packet.\n\nStep 8: More tests\nTest with ping: PC2 to PC3 and PC3 to PC0.",
+        "hLink": "“Connect” tool: click the PC first, then Hub0.",
+        "hPing": "Do both PCs have an IP address from 192.168.1.0/24 and the mask 255.255.255.0? Are both connected to the hub?"
+      },
+      "t2": {
+        "title": "2 · The switch",
+        "text": "Now you replace the hub with a switch.\n\nStep 1: Rebuild\nClick Hub0 and delete it with the Del key. Then connect PC0, PC1, PC2 and PC3 to Switch0. The IP addresses stay the same.\n\nStep 2: The empty switch\nSwitch to “Simulation” and click “Reset all”. Double-click Switch0, open the “Status” tab and look at the MAC address table.\n\nStep 3: The first ping\nClick “None” for the protocols, then turn on “ARP” and “ICMP”. Send a ping from PC0 to PC1 with the “Packet” tool and click “Play”.\nWatch which PCs the ARP request goes to. Click it in the event list and look at the destination MAC.\nThen watch which PCs the switch sends the ARP reply and the ping to.\n\nStep 4: OSI layer of the switch\nClick the ping at Switch0 in the event list and open the “OSI: In/Out” tab. Look at up to which layer the switch unpacks the packet. Compare with the hub in task 1.\n\nStep 5: The switch has learned\nLook at the MAC address table of Switch0 again.\n\nStep 6: The second ping\nSend another ping from PC0 to PC1 and watch which PCs it goes to now.\n\nStep 7: More tests\nTest with ping: PC2 to PC3 and PC1 to PC2. Then look at the MAC address table of Switch0.",
+        "hLink": "Is every PC connected to Switch0? A PC has only one port: delete the hub first.",
+        "hPing": "Are both PCs connected to Switch0?"
+      },
+      "t3": {
+        "title": "3 · VLANs on one switch",
+        "text": "All PCs are connected to Switch0. PC0 and PC1 belong to the administration, PC2 and PC3 to teaching. All are in the same IP network 192.168.1.0/24.\nThe administration is to be separated from teaching. No second switch will be bought.\n\nStep 1: Test before\nPing PC2 from PC0: ping 192.168.1.12\n\nStep 2: Set up VLANs\nDouble-click Switch0 and open the “Config” tab. Set:\n  Fa0/1 and Fa0/2 (administration): VLAN 10\n  Fa0/3 and Fa0/4 (teaching): VLAN 20\nAll ports remain access ports.\n\nStep 3: Test after\nTest with ping:\n  PC0 to PC1\n  PC2 to PC3\n  PC0 to PC2\n  PC3 to PC1\n\nStep 4: Observe a broadcast\nSwitch to “Simulation” and click “Reset all”. Turn on only “ARP” and “ICMP” for the protocols. Send a ping from PC0 to PC1 with the “Packet” tool and click “Play”.\nWatch which PCs the switch passes the ARP request to.\n\nStep 5: A new PC for the administration\nPlace a new PC on the canvas. It is automatically called PC4, keep that name.\n  Connect PC4 to Switch0. The cable will then be plugged into port Fa0/5.\n  Give PC4 the IP address 192.168.1.14 and the subnet mask 255.255.255.0.\n  Put port Fa0/5 into the VLAN of the administration.\n\nStep 6: Test the new PC\nTest with ping: PC4 to PC0 (should work) and PC4 to PC2 (should not work).\n\nStep 7: Overview\nDouble-click Switch0, open the “Status” tab and look at which ports belong to VLAN 10 and which to VLAN 20.",
+        "areaAdmin": "Administration",
+        "areaTeach": "Teaching",
+        "hVlan": "Switch0, “Config” tab: administration on Fa0/1 and Fa0/2, teaching on Fa0/3 and Fa0/4.",
+        "hSame": "PCs of the same area must be in the same VLAN.",
+        "hSep": "Administration and teaching must be in different VLANs.",
+        "hNew": "Is the new PC called exactly PC4? Is it connected to Switch0?",
+        "hNewVlan": "Is PC4 plugged into Fa0/5, and is Fa0/5 in the administration VLAN? Does PC4 have the address 192.168.1.14?"
+      },
+      "t4": {
+        "title": "4 · VLANs across two switches",
+        "text": "The school has two floors with one switch each. Administration and teaching exist on both floors. Each VLAN has its own IP network:\n  VLAN 10 administration: 192.168.10.0/24\n  VLAN 20 teaching: 192.168.20.0/24\n\nStep 1: Look at the ground floor\nDouble-click Switch GF, open the “Config” tab and look at which VLAN the ports of Admin1 and Teach1 are in.\n\nStep 2: Set up the upper floor\nOn Switch UF set: Fa0/1 (Admin2) VLAN 10, Fa0/2 (Teach2) VLAN 20.\nGive the PCs on the upper floor their addresses (subnet mask 255.255.255.0 each):\n  Admin2: 192.168.10.12\n  Teach2: 192.168.20.12\n\nStep 3: Connect the floors\nConnect Switch GF to Switch UF. The cable will then be plugged into port Fa0/3 on both switches.\nTest with ping: Admin1 to Admin2.\n\nStep 4: Look at it in the simulation\nSwitch to “Simulation” and send a ping from Admin1 to Admin2 with the “Packet” tool. Watch how far the frame gets.\n\nStep 5: Set up a trunk\nSet port Fa0/3 on both switches to the mode “Trunk”. A trunk carries several VLANs over one cable. So that the other switch knows which VLAN a frame belongs to, the frame gets a marker: the VLAN tag according to IEEE 802.1Q (tagged).\n\nStep 6: Test\nTest with ping:\n  Admin1 to Admin2\n  Teach1 to Teach2\n  Admin2 to Admin1\n\nStep 7: Look at the VLAN tag\nSend a ping from Admin1 to Admin2 in the simulation.\n  Click the frame on the cable between the switches and look at the 802.1Q tag with the VLAN ID.\n  Click the same ping on the cable to Admin2 and compare.\n  Do the same with a ping from Teach1 to Teach2.\n\nStep 8: Only allowed VLANs\nOnly VLAN 10 and VLAN 20 should run on the trunk. On both switches, enter 10,20 under “Allowed VLANs” for Fa0/3.\nThen test both connections from step 6 again.",
+        "swEg": "Switch GF",
+        "swOg": "Switch UF",
+        "admin1": "Admin1",
+        "teach1": "Teach1",
+        "admin2": "Admin2",
+        "teach2": "Teach2",
+        "areaEg": "Ground floor (GF)",
+        "areaOg": "Upper floor (UF)",
+        "hAccess": "Switch UF, “Config” tab: Admin2 on Fa0/1 in VLAN 10, Teach2 on Fa0/2 in VLAN 20.",
+        "hLink": "“Connect” tool: click Switch GF first, then Switch UF.",
+        "hTrunk": "The cable between the switches must carry several VLANs. Is it plugged into Fa0/3, and is Fa0/3 set to “Trunk”?",
+        "hPing": "Are VLAN and IP address on the upper floor correct? Is Fa0/3 a trunk on both switches?",
+        "hAllowed": "Enter exactly 10,20 under “Allowed VLANs” for Fa0/3, on both switches."
+      }
+    },
+    "rg": {
+      "title": "Static routing step by step",
+      "text": "From the first router to the default route. Four tasks, each in small steps.\n\nYou build and test everything yourself. A connection only counts in the checklist once you have tested it yourself: with ping in the command prompt or with the “Packet” tool.\n\nWrite your answers to the questions in your exercise book.",
+      "netA": "Network A",
+      "netB": "Network B",
+      "netC": "Network C",
+      "router": "Router",
+      "t1": {
+        "title": "1 · Two networks, one router",
+        "text": "There are two networks:\n  Network A: 192.168.1.0/24 with PC A1 and PC A2\n  Network B: 192.168.2.0/24 with PC B1 and PC B2\nThe router is to connect the two networks. It is not connected yet.\n\nStep 1: In your own network\nOpen the command prompt on PC A1 and ping PC A2: ping 192.168.1.11\nDoes it work?\n\nStep 2: Into the other network\nPing PC B1 from PC A1: ping 192.168.2.10\nRead the message carefully.\nQuestion 1: Compare the IP addresses of PC A1 and PC B1. The subnet mask is 255.255.255.0. Which part of the address is the network part? How does PC A1 know that PC B1 is in another network?\n\nStep 3: Connect the router\nUse the “Connect” tool.\n  First connect the router to Switch A. The cable is plugged into Gi0/0 on the router.\n  Then connect the router to Switch B. The cable is plugged into Gi0/1 on the router.\n\nStep 4: The router interfaces\nDouble-click the router, “Config” tab. Enter (subnet mask 255.255.255.0 each):\n  Gi0/0 (to network A): 192.168.1.1\n  Gi0/1 (to network B): 192.168.2.1\nQuestion 2: Why does the router need two IP addresses?\n\nStep 5: Reach the router\nTest with ping:\n  PC A1 to 192.168.1.1\n  PC B1 to 192.168.2.1\n\nStep 6: Not quite yet\nFrom PC A1, ping the other address of the router: ping 192.168.2.1\nQuestion 3: The router has this address. Still the ping fails. Read the message: what is PC A1 missing? You will sort that out in the next task.",
+        "hLink": "“Connect” tool: connect the router to Switch A and the router to Switch B.",
+        "hIp": "Router, “Config” tab: Gi0/0 gets 192.168.1.1, Gi0/1 gets 192.168.2.1, both with 255.255.255.0. Is Gi0/0 connected to Switch A?",
+        "hPingRouter": "Is the right cable plugged into the interface, and does the interface have the right address?",
+        "hPingFar": "Test ping 192.168.2.1 on PC A1 yourself. In this task it should not work yet."
+      },
+      "t2": {
+        "title": "2 · The default gateway",
+        "text": "A PC sends everything that is not in its own network to its default gateway. That is the address of the router in its network. So far the PCs have no gateway.\n\nStep 1: Gateway on PC A1\nDouble-click PC A1 and enter 192.168.1.1 as default gateway.\n\nStep 2: The first attempt\nPing PC B1 from PC A1: ping 192.168.2.10\nThen switch to “Simulation”, click “None” for the protocols, then only “ICMP”. Send a ping from PC A1 to PC B1 with the “Packet” tool and click “Play”.\nQuestion 1: Does the request reach PC B1? Why does no reply come back?\n\nStep 3: Gateway on PC B1\nEnter 192.168.2.1 as default gateway on PC B1. Test again: PC A1 to PC B1.\n\nStep 4: The other PCs\nEnter the matching gateway on PC A2 and PC B2 as well.\nTest with ping:\n  PC B2 to PC A2\n  PC A2 to PC B1\n\nStep 5: The routing table\nDouble-click the router, “Status” tab, and look at the routing table.\nQuestion 2: Which networks does the router know? What does the C in front of the entries mean?\nQuestion 3: You have not entered any route. How does the router know the two networks?\n\nStep 6: The path of the packet\nOpen the command prompt on PC A1 and type: tracert 192.168.2.10\nQuestion 4: Which stations does the packet pass?\n\nStep 7: What does the router change?\nSend a ping from PC A1 to PC B1 in the simulation. Click the ping once before the router (between Switch A and the router) and once behind the router (between the router and Switch B).\nQuestion 5: Which addresses change at the router, which stay the same?",
+        "hGw": "The gateway is the address of the router in your own network: 192.168.1.1 for network A, 192.168.2.1 for network B.",
+        "hPing": "Have both PCs entered the gateway of their own network? The reply needs a gateway too."
+      },
+      "t3": {
+        "title": "3 · Two routers and the first static route",
+        "text": "Network A and network B now each have their own router. The two routers are connected by a small network of their own, the transfer network 10.0.0.0/30. The PCs already have their gateway.\n\nStep 1: The transfer network\nEnter on Gi0/1 of both routers (subnet mask 255.255.255.252 each):\n  Router A, Gi0/1: 10.0.0.1\n  Router B, Gi0/1: 10.0.0.2\nQuestion 1: The mask 255.255.255.252 is also called /30. How many addresses does the network 10.0.0.0/30 have? How many of them can be given to devices? Why is that enough here?\n\nStep 2: How far does PC A get?\nTest with ping from PC A:\n  10.0.0.1 (Router A)\n  10.0.0.2 (Router B)\n  192.168.2.10 (PC B)\nWrite down what works.\n\nStep 3: The routing tables\nDouble-click Router A and Router B one after the other, “Status” tab, and look at the routing tables.\nQuestion 2: Which networks does Router A know? Which does Router B know?\nQuestion 3: Which network is Router A missing? Which is Router B missing?\n\nStep 4: The first route\nA router on its own only knows the networks it is directly connected to. You have to tell it about all other networks with a static route. A route says: send packets for this network to this neighbour (next hop).\nDouble-click Router A, “Config” tab. Enter under static routes:\n  192.168.2.0 255.255.255.0 10.0.0.2\nQuestion 4: Why is the next hop 10.0.0.2 and not 192.168.2.1?\n\nStep 5: There, but not back\nPing PC B from PC A. Then switch to “Simulation”, only “ICMP”, and send a ping from PC A to PC B with the “Packet” tool.\nQuestion 5: Does the request reach PC B? Where does the reply get stuck? Read the message in the event list.\n\nStep 6: The way back\nOn Router B, enter the missing route back to network A. Write it yourself following the pattern from step 4.\n\nStep 7: Test\nTest with ping:\n  PC A to PC B\n  PC B to PC A\n  PC A to 10.0.0.2\nOpen the command prompt on PC A and type: tracert 192.168.2.10\nQuestion 6: Which routers does the packet pass?\n\nRemember: every router needs a route for every foreign network. Always think of the way there and the way back.",
+        "hTransfer": "Router A gets 10.0.0.1 on Gi0/1, Router B gets 10.0.0.2, both with 255.255.255.252.",
+        "lRouteA": "Router A: route to network B",
+        "lRouteB": "Router B: route to network A",
+        "hRoute": "Network, mask, next hop: the destination is network B. The next hop is the address of Router B in the transfer network.",
+        "hBack": "Does Router B know the way back to network A (192.168.1.0/24)? The next hop is the address of Router A in the transfer network."
+      },
+      "t4": {
+        "title": "4 · Three routers and the default route",
+        "text": "Three routers are in a row. All addresses are entered, but no router has a route.\n  Network A 192.168.1.0/24 at Router A\n  Network B 192.168.2.0/24 at Router B, with Server B\n  Network C 192.168.3.0/24 at Router C\n  Transfer network A and B: 10.0.0.0/30 (Router A 10.0.0.1, Router B 10.0.0.2)\n  Transfer network B and C: 10.0.0.4/30 (Router B 10.0.0.5, Router C 10.0.0.6)\n\nStep 1: Overview\nLook at the routing table of all three routers in the “Status” tab. Draw a table with three columns in your exercise book (Router A, Router B, Router C).\nQuestion 1: Enter for each router the networks it knows directly.\nQuestion 2: There are five networks. Which ones is each router missing?\n\nStep 2: The router in the middle\nRouter B is missing network A and network C. Enter two static routes on Router B. Work out yourself which next hop fits each.\n\nStep 3: The default route\nRouter A is missing three networks. All three are behind Router B. So instead of three routes, one default route is enough. It applies to all destinations the router does not know. The network 0.0.0.0 with the mask 0.0.0.0 matches every address.\nEnter as a static route on Router A:\n  0.0.0.0 0.0.0.0 10.0.0.2\nQuestion 3: Why does a default route fit Router A, but not Router B?\n\nStep 4: Router C\nEnter a default route on Router C as well. Which next hop is right here?\n\nStep 5: Test\nTest with ping:\n  PC A to Server B\n  PC A to PC C\n  PC C to Server B\nOpen the command prompt on PC A and type: tracert 192.168.3.10\nQuestion 4: How many routers does the packet pass?\n\nStep 6: The routing table with default route\nLook at the routing table of Router A again.\nQuestion 5: Which line is the default route? How do you recognise it?\n\nStep 7: An unknown destination\nPing 8.8.8.8 from PC A. This address does not exist in this network.\nQuestion 6: Router A passes the packet on. Who reports that the destination is unreachable? Why this router?",
+        "lRoutesB": "Router B: routes to network A and network C",
+        "hRoutesB": "Router B needs exactly two routes: 192.168.1.0/24 via Router A and 192.168.3.0/24 via Router C. The next hop is the address of the neighbour in the transfer network.",
+        "lDefaultA": "Router A: default route",
+        "lDefaultC": "Router C: default route",
+        "hDefault": "Default route: 0.0.0.0 0.0.0.0 and as next hop the address of Router B in the shared transfer network.",
+        "hPing": "Use tracert to see how far the packets get. Does every router on the way have a matching route, also for the way back?"
+      }
+    },
     "t12": {
       "title": "Understanding NAT and PAT",
       "text": "Three devices in the LAN (192.168.1.0/24) share one public address of the router: 203.0.113.2.\n\nPreparation\nSwitch to “Simulation” on the right. Click “None” at the protocols, then only “ICMP”.\n\n1. Without NAT\nDouble-click PC0 → command prompt → ping 8.8.8.8, then “Play”. How far does the packet get? Why does no reply come back?\n\n2. Turn on NAT\nDouble-click Router0 → NAT → enable. Ping 8.8.8.8 again.\n\n3. Before – after\nIn the event list, click the ping before Router0 (Switch0 → Router0) and behind it (Router0 → Switch1). What did the router change? What happens to the reply?\n\n4. Three clients, one address\nProtocols: “None”, then only “HTTP”. On PC0, PC1 and Notebook0, open www.wer-bin-ich.example in the browser one after another. Write down the address and port the server shows each time.\n\n5. NAT table\nRouter0 → tab “Status”. All three clients use the same source port inside. For whom did the router change the port – and why?\n\nThink about it: How does the router know which client a reply belongs to? Can someone on the internet reach PC1 on their own?",
@@ -2024,6 +2109,21 @@
     "exFirmennetz": "Company network with layer 3 core",
     "exFirmennetzTitle": "Company network across three floors and a data center, fully configured: VLAN 10/20/30/40 from 172.16.0.0/12 (four /14 networks, gateway = last address), VLAN 99 = 10.0.0.0/8. The core switch (layer 3) routes between the VLANs; ports 1–3 are trunks to the floors, port 7 goes to the data center, port 8 is routed (192.168.250.1/30) to the router with NAT. Server1 hands out addresses for all VLANs via DHCP relay. On the Internet: the company's DNS records with CNAME ftp.firma.example → ftp1.firma.example.",
     "taskFolders": "Task collections",
+    "topics": {
+      "start": "First steps",
+      "switch": "Switch and VLAN",
+      "subnetting": "IP addresses and subnetting",
+      "routing": "Routing",
+      "services": "Services",
+      "security": "Internet and security",
+      "ipv6": "IPv6",
+      "projects": "Complete projects"
+    },
+    "kinds": {
+      "learn": "Learn",
+      "practice": "Practice and projects",
+      "fault": "Troubleshooting"
+    },
     "unitTasks": "Tasks",
     "exNat": "Understanding NAT and PAT",
     "exNatTitle": "Three clients in a private LAN share one public address. The server on the internet shows which address and port the request arrives with. NAT table: Router0 → Status"
