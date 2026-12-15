@@ -20,5 +20,7 @@ export interface UnitInfo {
 export const UNIT: UnitInfo | null = null;
 export const CATALOG_TASKS: ExampleTask[] = EXAMPLE_TASKS;
 export const CATALOG_FOLDERS: TaskFolder[] = TASK_FOLDERS;
+/** Schülerversion: Einzelaufgaben und Sammlungen in der gewählten Reihenfolge; null = Vollversion (Menü nach Themen) */
+export const CATALOG_ORDER: { kind: 'task' | 'folder'; index: number }[] | null = null;
 /** Beispielnetze im Menü „Beispiel“; null = Menü ausblenden */
 export const CATALOG_NETWORKS: Partial<typeof EXAMPLE_NETWORKS> | null = EXAMPLE_NETWORKS;

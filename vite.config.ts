@@ -9,6 +9,8 @@ interface UnitBuild {
   title: string;
   tasks: string[];
   folders: string[];
+  /** Einzelaufgaben und Sammlungen gemischt, in der Reihenfolge fürs Menü (fehlt bei älteren Builds) */
+  order?: string[];
   /** Inhalt eigener .pva-Dateien */
   files: string[];
   /** Kürzel der Beispielnetze; leer = Menü „Beispiel“ ausblenden */
@@ -67,6 +69,10 @@ const own = ${JSON.stringify(unit.files)}.flatMap((text) => {
 });
 export const CATALOG_TASKS = [${tasks.map((e) => `${e.fn}()`).join(', ')}${tasks.length ? ', ' : ''}...own];
 export const CATALOG_FOLDERS = [${folders.map((e) => `${e.fn}()`).join(', ')}];
+// Reihenfolge im Menü: gewählte Aufgaben und Sammlungen wie angegeben, eigene Dateien am Ende
+export const CATALOG_ORDER = [${(unit.order ?? [...unit.tasks, ...unit.folders])
+    .map((id) => (unit.tasks.includes(id) ? `{ kind: 'task', index: ${unit.tasks.indexOf(id)} }` : `{ kind: 'folder', index: ${unit.folders.indexOf(id)} }`))
+    .join(', ')}${unit.tasks.length + unit.folders.length ? ', ' : ''}...own.map((_, k) => ({ kind: 'task', index: ${tasks.length} + k }))];
 export const CATALOG_NETWORKS = ${networks.length ? `{ ${networks.map((e) => `${JSON.stringify(e.id)}: ${e.fn}`).join(', ')} }` : 'null'};
 `;
   return {

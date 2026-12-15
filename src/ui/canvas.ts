@@ -1155,6 +1155,11 @@ export class Canvas {
       if (quick.length) {
         entries.push(btn(quick.length > 1 ? t('canvas.quickIpMany', { n: quick.length, net: QUICK_PREFIX }) : t('canvas.quickIp', { net: QUICK_PREFIX }), () => app.quickIp(ids)));
       }
+      // Alle Endgeräte im Netz ohne Adresse auf einmal (nur, wenn das mehr sind als die gewählten)
+      const noIp = app.noIpTargets();
+      if (noIp.length && noIp.some((d) => !ids.includes(d.id))) {
+        entries.push(btn(t('canvas.quickIpAll', { n: noIp.length }), () => app.quickIp(noIp.map((d) => d.id))));
+      }
       entries.push(
         btn(t('canvas.copy'), () => {
           if (!multi) app.setSelection([devId], false);

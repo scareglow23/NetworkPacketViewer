@@ -152,6 +152,7 @@
     "arrivedAt": "Arrived at {device} – click for details",
     "quickIp": "🔢 Free IP from {net}",
     "quickIpMany": "🔢 Free IPs from {net} ({n} devices)",
+    "quickIpAll": "🔢 Free IP for all without IP ({n})",
     "tunnel": {
       "up": "VPN tunnel {a} ↔ {b}: up (IPsec, encrypted)",
       "building": "VPN tunnel {a} ↔ {b}: being built (IKEv2)",
@@ -2046,7 +2047,7 @@
     "darkMode": "Dark mode",
     "darkModeTitle": "Dark colors – easier on the eyes in dimmed rooms. On first start the operating system setting applies.",
     "present": "Presentation mode (P)",
-    "presentTitle": "For the projector: full screen, no toolbar, larger display. Show the simulation with S; P or Esc ends it.",
+    "presentTitle": "For the projector: full screen, without toolbar, larger display. Show the toolbar with T, the simulation with S; P or Esc ends it.",
     "menuNet": "Network",
     "useIpv6": "Use IPv6",
     "useIpv6Title": "Turn IPv6 on/off for this network (additional fields and protocols)",

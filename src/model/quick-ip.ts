@@ -20,6 +20,15 @@ export function canQuickIp(d: DeviceConfig): boolean {
   return HOST_TYPES.has(d.type) || d.type === 'router';
 }
 
+/**
+ * Statisch eingestelltes Endgerät ohne IPv4-Adresse? Geräte mit DHCP zählen nicht (die holen ihre Adresse selbst),
+ * Router, Switches usw. ebenfalls nicht.
+ */
+export function hasNoIp(d: DeviceConfig): boolean {
+  if (!HOST_TYPES.has(d.type) || d.dhcpClient) return false;
+  return !isValidIp(d.ports[0]?.ip ?? '');
+}
+
 /** Belegte Adressen im Netz: alle Schnittstellen und die Bereiche aktiver DHCP-Server */
 function usedAddresses(topo: Topology): Set<number> {
   const used = new Set<number>();

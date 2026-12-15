@@ -41,8 +41,7 @@ Aufbau einer Einstellungsdatei (Vorlage: `schueler/beispiel.json`):
 ```json
 {
   "titel": "Fehlersuche Klasse 10a",
-  "aufgaben": ["dhcp", "dns"],
-  "sammlungen": ["fehlersuche-1"],
+  "aufgaben": ["fehlersuche-1", "dhcp", "dns"],
   "dateien": ["meine-aufgabe.pva"],
   "beispielnetze": ["dhcp", "hub"],
   "lehrkraft": false,
@@ -51,7 +50,7 @@ Aufbau einer Einstellungsdatei (Vorlage: `schueler/beispiel.json`):
 ```
 
 - `titel`: Dateiname und Titel im Browser (ohne Angabe: PacketViewer)
-- `aufgaben`, `sammlungen`: Kürzel aus `--liste`
+- `aufgaben`: Kürzel aus `--liste`, Einzelaufgaben und Sammlungen gemischt. Im Menü „Aufgabe“ erscheinen sie genau in dieser Reihenfolge, die erste ist bei `"start": "aufgabe"` die Startaufgabe. (Ältere Dateien mit `sammlungen` funktionieren weiter, die Sammlungen stehen dann hinter den Einzelaufgaben.)
 - `dateien`: eigene Aufgaben (exportiert über „Aufgabe → Bearbeiten → Exportieren“), Pfad relativ zur JSON-Datei
 - `beispielnetze`: `false` = Menü „Beispiel“ ausblenden, `true` = alle, oder eine Liste von Kürzeln
 - `lehrkraft`: Bereich „Für Lehrkräfte“ anzeigen?

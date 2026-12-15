@@ -882,7 +882,8 @@ tr.result.fail td:last-child { color: #8a1c1c; }
 :root[data-theme='dark'] .browser-view iframe { border-color: var(--border); }
 
 /* ---------- Präsentationsmodus (Beamer): Vollbild, ohne Werkzeugleiste, alles größer ---------- */
-#app.present .toolbar, #app.present .statusbar { display: none; }
+/* Werkzeugleiste: über die Klasse no-toolbar (im Präsentationsmodus eigene Einstellung, per T einblendbar) */
+#app.present .statusbar { display: none; }
 #app.present .sim, #app.present .task-panel { zoom: 1.25; }
 #app.present .float-bar button { padding: 6px 14px; font-size: 18px; }
 #app.present .dev text.name { font-size: 15px; }

@@ -152,6 +152,7 @@
     "arrivedAt": "Angekommen bei {device} – anklicken für Details",
     "quickIp": "🔢 Freie IP aus {net}",
     "quickIpMany": "🔢 Freie IPs aus {net} ({n} Geräte)",
+    "quickIpAll": "🔢 Freie IP für alle ohne IP ({n})",
     "tunnel": {
       "up": "VPN-Tunnel {a} ↔ {b}: steht (IPsec, verschlüsselt)",
       "building": "VPN-Tunnel {a} ↔ {b}: wird aufgebaut (IKEv2)",
@@ -2046,7 +2047,7 @@
     "darkMode": "Dunkler Modus",
     "darkModeTitle": "Dunkle Farben – angenehmer in abgedunkelten Räumen. Beim ersten Start gilt die Einstellung des Betriebssystems.",
     "present": "Präsentationsmodus (P)",
-    "presentTitle": "Für den Beamer: Vollbild, ohne Werkzeugleiste, größere Darstellung. Simulation per S einblenden; P oder Esc beendet.",
+    "presentTitle": "Für den Beamer: Vollbild, ohne Werkzeugleiste, größere Darstellung. Werkzeugleiste per T, Simulation per S einblenden; P oder Esc beendet.",
     "menuNet": "Netz",
     "useIpv6": "IPv6 verwenden",
     "useIpv6Title": "IPv6 in diesem Netz ein-/ausschalten (zusätzliche Felder und Protokolle)",

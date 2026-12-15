@@ -3,7 +3,7 @@ import type { App, Tool } from './app';
 import { h } from './dom';
 import { deviceIcon, TOOL_ICONS } from './icons';
 import { DEVICE_LABELS, DEVICE_TYPES } from '../model/topology';
-import { CATALOG_FOLDERS, CATALOG_NETWORKS, CATALOG_TASKS, UNIT } from '../task/catalog';
+import { CATALOG_FOLDERS, CATALOG_NETWORKS, CATALOG_ORDER, CATALOG_TASKS, UNIT } from '../task/catalog';
 import { getLang, LANGUAGES, t, tDyn, type Lang } from '../i18n';
 import catalog from '../task/catalog.json';
 import type { ExampleNetwork } from '../model/example';
@@ -322,8 +322,15 @@ export class Toolbar {
     const app = this.app;
     const item = (label: string, onClick: () => void, title = '') => this.item(label, onClick, title);
     const entries: HTMLElement[] = [];
-    if (UNIT) {
-      // Schülerversion: die Lehrkraft hat schon ausgewählt, die Liste bleibt flach
+    if (UNIT && CATALOG_ORDER) {
+      // Schülerversion: eine flache Liste in der Reihenfolge, die die Lehrkraft gewählt hat
+      if (CATALOG_ORDER.length) entries.push(h('div', { class: 'menu-title' }, t('toolbar.unitTasks')));
+      for (const e of CATALOG_ORDER) {
+        if (e.kind === 'folder' && CATALOG_FOLDERS[e.index]) entries.push(this.folderItem(e.index));
+        else if (e.kind === 'task' && CATALOG_TASKS[e.index]) entries.push(item(CATALOG_TASKS[e.index].task.title, () => app.loadExampleTask(e.index)));
+      }
+    } else if (UNIT) {
+      // Ältere Schülerversion ohne Reihenfolge: erst Einzelaufgaben, dann Sammlungen
       if (CATALOG_TASKS.length) entries.push(h('div', { class: 'menu-title' }, t('toolbar.unitTasks')));
       CATALOG_TASKS.forEach((ex, i) => entries.push(item(ex.task.title, () => app.loadExampleTask(i))));
       // Aufgabensammlungen: nur die Sammlung selbst, die einzelnen Aufgaben stehen im Aufgabenbereich

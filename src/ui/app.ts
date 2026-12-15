@@ -51,8 +51,8 @@ import {
   usesSelfTest,
 } from '../model/task';
 import { evaluate, score, summarizeResults } from '../task/checker';
-import { CATALOG_FOLDERS, CATALOG_NETWORKS, CATALOG_TASKS, UNIT } from '../task/catalog';
-import { assignQuickIps, canQuickIp } from '../model/quick-ip';
+import { CATALOG_FOLDERS, CATALOG_NETWORKS, CATALOG_ORDER, CATALOG_TASKS, UNIT } from '../task/catalog';
+import { assignQuickIps, canQuickIp, hasNoIp } from '../model/quick-ip';
 import { getLang, setLang, t, tn, type Lang } from '../i18n';
 
 // Schülerversionen speichern getrennt (sonst sähe eine Einheit den Stand einer anderen Datei im selben Browser)
@@ -119,6 +119,8 @@ export interface ViewOptions {
   showPorts: boolean;
   /** Werkzeugleiste sichtbar */
   toolbar: boolean;
+  /** Werkzeugleiste im Präsentationsmodus sichtbar (getrennt gemerkt, Standard: aus) */
+  presentToolbar?: boolean;
   /** Simulations-Seitenleiste sichtbar */
   sidebar: boolean;
   logOpen: boolean;
@@ -251,8 +253,11 @@ export class App {
     if (UNIT) document.title = UNIT.title === 'PacketViewer' ? UNIT.title : `${UNIT.title} – PacketViewer`;
     if (ex) this.loadTask(structuredClone(ex.task), 'student');
     else if (UNIT?.start === 'task' && firstVisit && !this.task && (CATALOG_FOLDERS[0] || CATALOG_TASKS[0])) {
-      // Schülerversion: beim ersten Öffnen gleich mit der ersten Aufgabe beginnen
-      if (CATALOG_FOLDERS[0]) this.loadTask(structuredClone(CATALOG_FOLDERS[0].tasks[0].task), 'student', undefined, { folder: 0, index: 0 });
+      // Schülerversion: beim ersten Öffnen gleich mit der ersten Aufgabe beginnen (in der gewählten Reihenfolge)
+      const first = CATALOG_ORDER?.[0];
+      if (first?.kind === 'task' && CATALOG_TASKS[first.index]) this.loadTask(structuredClone(CATALOG_TASKS[first.index].task), 'student');
+      else if (first?.kind === 'folder' && CATALOG_FOLDERS[first.index]) this.loadTask(structuredClone(CATALOG_FOLDERS[first.index].tasks[0].task), 'student', undefined, { folder: first.index, index: 0 });
+      else if (CATALOG_FOLDERS[0]) this.loadTask(structuredClone(CATALOG_FOLDERS[0].tasks[0].task), 'student', undefined, { folder: 0, index: 0 });
       else this.loadTask(structuredClone(CATALOG_TASKS[0].task), 'student');
     } else this.startDhcpClients();
     // Beim ersten Besuch das Startnetz mittig zeigen
@@ -313,7 +318,7 @@ export class App {
   }
 
   /**
-   * Präsentationsmodus: Vollbild, Werkzeugleiste aus, Simulationsleiste eingeklappt (per S oder Knopf
+   * Präsentationsmodus: Vollbild, Werkzeugleiste aus (per T oder Knopf einblendbar), Simulationsleiste eingeklappt (per S oder Knopf
    * wieder einblendbar, die Simulation lässt sich auch über die schwebenden Knöpfe bedienen), Netz bildfüllend.
    */
   setPresent(on: boolean): void {
@@ -339,18 +344,15 @@ export class App {
   /** Ein-/Ausklappen von Werkzeugleiste und Seitenleiste inkl. schwebender Bedienknöpfe. */
   private renderLayout(): void {
     const v = this.view;
-    this.root.classList.toggle('no-toolbar', !v.toolbar);
+    // Im Präsentationsmodus gilt eine eigene Einstellung für die Werkzeugleiste
+    const toolbarOn = this.present ? !!v.presentToolbar : v.toolbar;
+    this.root.classList.toggle('no-toolbar', !toolbarOn);
     this.root.classList.toggle('no-sidebar', !v.sidebar);
 
     this.floatLeft.replaceChildren(
       ...[
-        this.present
-          ? h('button', { class: 'active', title: t('app.presentEndTitle'), onClick: () => this.setPresent(false) }, t('app.presentEnd'))
-          : h(
-              'button',
-              { title: v.toolbar ? t('app.hideToolbar') : t('app.showToolbar'), onClick: () => this.setView({ toolbar: !v.toolbar }) },
-              v.toolbar ? t('app.toolbarOpen') : t('app.toolbarClosed'),
-            ),
+        this.present ? h('button', { class: 'active', title: t('app.presentEndTitle'), onClick: () => this.setPresent(false) }, t('app.presentEnd')) : null,
+        h('button', { title: toolbarOn ? t('app.hideToolbar') : t('app.showToolbar'), onClick: () => this.toggleToolbar() }, toolbarOn ? t('app.toolbarOpen') : t('app.toolbarClosed')),
       this.task && !v.taskPanel
         ? h('button', { class: 'active', title: t('app.showTaskPanel'), onClick: () => this.setView({ taskPanel: true }) }, t('app.taskPanelBtn'))
         : null,
@@ -486,7 +488,7 @@ export class App {
     } else if (e.key === 'p' || e.key === 'P') {
       this.setPresent(!this.present);
     } else if (e.key === 't' || e.key === 'T') {
-      this.setView({ toolbar: !this.view.toolbar });
+      this.toggleToolbar();
     } else if (e.key === 's' || e.key === 'S') {
       this.setView({ sidebar: !this.view.sidebar });
     } else if ((e.key === 'a' || e.key === 'A') && this.task) {
@@ -503,13 +505,19 @@ export class App {
     this.renderAll();
   }
 
+  /** Werkzeugleiste ein-/ausblenden – im Präsentationsmodus mit eigener Einstellung */
+  toggleToolbar(): void {
+    if (this.present) this.setView({ presentToolbar: !this.view.presentToolbar });
+    else this.setView({ toolbar: !this.view.toolbar });
+  }
+
   setView(v: Partial<ViewOptions>): void {
-    const sidebarChanged = v.sidebar !== undefined && v.sidebar !== this.view.sidebar;
+    const sidebarChanged = (v.sidebar !== undefined && v.sidebar !== this.view.sidebar) || (v.presentToolbar !== undefined && v.presentToolbar !== this.view.presentToolbar);
     this.view = { ...this.view, ...v };
     storageSet(STORAGE_VIEW, JSON.stringify(this.view));
     this.toolbar.render();
     this.renderAll();
-    // Präsentation: Simulationsleiste ein-/ausgeblendet → Netz wieder bildfüllend einpassen
+    // Präsentation: Simulations- oder Werkzeugleiste ein-/ausgeblendet → Netz wieder bildfüllend einpassen
     if (this.present && sidebarChanged) setTimeout(() => this.canvas.fit(), 50);
   }
 
@@ -1188,6 +1196,11 @@ export class App {
     return ids
       .map((id) => this.topo.devices.find((d) => d.id === id))
       .filter((d): d is DeviceConfig => !!d && canQuickIp(d) && !this.isReadonly(d.id));
+  }
+
+  /** Alle statisch eingestellten Endgeräte im Netz ohne IP-Adresse (kein DHCP, keine Router, gesperrte ausgenommen) */
+  noIpTargets(): DeviceConfig[] {
+    return this.quickIpTargets(this.topo.devices.map((d) => d.id)).filter(hasNoIp);
   }
 
   /** Kontextmenü: freie statische Adressen aus 192.168.1.0/24 vergeben (ein Rückgängig-Schritt) */

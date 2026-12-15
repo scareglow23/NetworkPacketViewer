@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDevice, type DeviceType, type Topology } from '../src/model/topology';
-import { assignQuickIps } from '../src/model/quick-ip';
+import { assignQuickIps, hasNoIp } from '../src/model/quick-ip';
 
 function net(...types: DeviceType[]) {
   const topo: Topology = { devices: [], links: [] };
@@ -55,5 +55,29 @@ describe('Freie IP aus 192.168.1.0/24', () => {
   it('Switches werden ignoriert', () => {
     const { topo, devs } = net('switch');
     expect(assignQuickIps(topo, devs)).toEqual([]);
+  });
+});
+
+describe('Endgeräte ohne IP-Adresse', () => {
+  it('nur statisch eingestellte Endgeräte ohne Adresse zählen; DHCP, feste Adressen (auch aus anderem Netz), Router und Switches nie', () => {
+    const { devs } = net('pc', 'pc', 'pc', 'phone', 'router', 'switch');
+    const [leer, dhcp, fremd, handy, r0, sw] = devs;
+    dhcp.dhcpClient = true;
+    dhcp.ports[0].ip = '169.254.12.34'; // DHCP ohne Server: APIPA
+    fremd.ports[0].ip = '10.0.0.5';
+    handy.dhcpClient = true; // Handys holen ihre Adresse per DHCP
+    expect([leer, dhcp, fremd, handy, r0, sw].map(hasNoIp)).toEqual([true, false, false, false, false, false]);
+  });
+
+  it('alle Endgeräte ohne Adresse auf einmal: ab .10, Gateway ist der Router im Netz, Router und andere bleiben unverändert', () => {
+    const { topo, devs } = net('pc', 'pc', 'router', 'pc', 'router');
+    devs[1].ports[0].ip = '10.0.0.5';
+    devs[2].ports[0].ip = '192.168.1.1';
+    assignQuickIps(topo, topo.devices.filter(hasNoIp));
+    expect(devs[4].ports.every((p) => !p.ip)).toBe(true);
+    expect(devs[0].ports[0].ip).toBe('192.168.1.10');
+    expect(devs[3].ports[0].ip).toBe('192.168.1.11');
+    expect(devs[3].gateway).toBe('192.168.1.1');
+    expect(devs[1].ports[0].ip).toBe('10.0.0.5');
   });
 });

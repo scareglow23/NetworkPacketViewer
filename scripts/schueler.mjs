@@ -37,18 +37,21 @@ function parseNumbers(text, max) {
     const m = /^(\d+)(?:-(\d+))?$/.exec(part);
     if (!m) return null;
     const [from, to] = [Number(m[1]), Number(m[2] ?? m[1])];
-    for (let n = Math.min(from, to); n <= Math.max(from, to); n++) {
+    // Bereich in der angegebenen Richtung („5-3“ = 5, 4, 3)
+    const step = from <= to ? 1 : -1;
+    for (let n = from; n !== to + step; n += step) {
       if (n < 1 || n > max) return null;
       nums.add(n);
     }
   }
-  return [...nums].sort((x, y) => x - y);
+  // Reihenfolge wie eingegeben (doppelte zählen beim ersten Vorkommen)
+  return [...nums];
 }
 
 function printList() {
-  console.log('Einzelne Aufgaben ("aufgaben"):');
+  console.log('Einzelne Aufgaben ("aufgaben", zusammen mit den Sammlungen in der gewünschten Reihenfolge):');
   for (const e of catalog.tasks) console.log(`  ${e.id.padEnd(24)} ${title(e.i18n)}`);
-  console.log('\nAufgabensammlungen ("sammlungen"):');
+  console.log('\nAufgabensammlungen (ebenfalls in "aufgaben"):');
   for (const e of catalog.folders) console.log(`  ${e.id.padEnd(24)} ${title(e.i18n)}`);
   console.log('\nBeispielnetze ("beispielnetze"):');
   for (const e of catalog.networks) console.log(`  ${e.id.padEnd(24)} ${label(e.label)}`);
@@ -114,7 +117,7 @@ async function wizard() {
   });
   let picked = [];
   for (;;) {
-    const nums = parseNumbers(await ask('\nNummern auswählen, z. B. „2,3,13“ oder „1-4“ (leer = keine mitgelieferten):'), all.length);
+    const nums = parseNumbers(await ask('\nNummern in der gewünschten Reihenfolge, z. B. „13,2,3“ oder „1-4“ (leer = keine mitgelieferten):'), all.length);
     if (!nums) {
       console.log(`  Das verstehe ich nicht – bitte Nummern von 1 bis ${all.length}.`);
       continue;
@@ -174,8 +177,8 @@ async function wizard() {
 
   const cfg = {
     titel: unitTitle,
-    aufgaben: picked.filter((e) => e.kind === 'task').map((e) => e.id),
-    sammlungen: picked.filter((e) => e.kind === 'folder').map((e) => e.id),
+    // Einzelaufgaben und Sammlungen gemischt, in der gewählten Reihenfolge
+    aufgaben: picked.map((e) => e.id),
     dateien: files,
     beispielnetze: networks,
     lehrkraft: teacher,
@@ -207,10 +210,12 @@ async function buildUnit(cfgPath) {
   const check = (ids, known, what) => {
     for (const x of ids) if (!known.some((e) => e.id === x)) errors.push(`Unbekannte ${what}: "${x}" (Liste: npm run packagebuild -- --liste)`);
   };
-  const tasks = list(cfg.aufgaben);
-  const folders = [...list(cfg.sammlungen), ...list(cfg.ordner)];
-  check(tasks, catalog.tasks, 'Aufgabe');
-  check(folders, catalog.folders, 'Sammlung');
+  // "aufgaben": Einzelaufgaben und Sammlungen gemischt, in dieser Reihenfolge im Menü.
+  // Ältere Dateien: "sammlungen" bzw. "ordner" kommen dahinter.
+  const order = [...new Set([...list(cfg.aufgaben), ...list(cfg.sammlungen), ...list(cfg.ordner)])];
+  for (const x of order) if (!catalog.tasks.some((e) => e.id === x) && !catalog.folders.some((e) => e.id === x)) errors.push(`Unbekannte Aufgabe oder Sammlung: "${x}" (Liste: npm run packagebuild -- --liste)`);
+  const tasks = order.filter((x) => catalog.tasks.some((e) => e.id === x));
+  const folders = order.filter((x) => catalog.folders.some((e) => e.id === x));
   const nets = cfg.beispielnetze === true ? catalog.networks.map((e) => e.id) : list(cfg.beispielnetze);
   check(nets, catalog.networks, 'Beispielnetz');
   if (cfg.start === 'beispiel' && !nets.length) errors.push('"start": "beispiel" braucht mindestens ein Beispielnetz ("beispielnetze").');
@@ -225,7 +230,7 @@ async function buildUnit(cfgPath) {
     return text;
   });
   if (cfg.start !== undefined && !['aufgabe', 'leer', 'beispiel'].includes(cfg.start)) errors.push(`"start" muss "aufgabe", "leer" oder "beispiel" sein, nicht "${cfg.start}".`);
-  if (!tasks.length && !folders.length && !files.length) errors.push('Keine Aufgaben gewählt ("aufgaben", "sammlungen" oder "dateien").');
+  if (!tasks.length && !folders.length && !files.length) errors.push('Keine Aufgaben gewählt ("aufgaben" oder "dateien").');
   if (errors.length) {
     for (const e of errors) console.error(e);
     process.exit(1);
@@ -236,6 +241,7 @@ async function buildUnit(cfgPath) {
     title: String(cfg.titel || DEFAULT_TITLE),
     tasks,
     folders,
+    order,
     files,
     networks: nets,
     teacher: cfg.lehrkraft === true,

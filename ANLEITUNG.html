@@ -78,8 +78,7 @@
     <b>Einstellungsdatei von Hand bearbeiten</b> (<code>schueler/&lt;name&gt;.json</code>)
 <pre>{
   "titel": "Fehlersuche Klasse 10a",
-  "aufgaben": ["dhcp", "dns"],
-  "sammlungen": ["fehlersuche-1"],
+  "aufgaben": ["fehlersuche-1", "dhcp", "dns"],
   "dateien": ["meine-aufgabe.pva"],
   "beispielnetze": ["dhcp", "hub"],
   "lehrkraft": false,
@@ -87,7 +86,7 @@
 }</pre>
     <table>
       <tr><td>titel</td><td>Dateiname und Titel im Browser (ohne Angabe: PacketViewer)</td></tr>
-      <tr><td>aufgaben, sammlungen</td><td>Kürzel aus <code>npm run packagebuild -- --liste</code></td></tr>
+      <tr><td>aufgaben</td><td>Kürzel aus <code>npm run packagebuild -- --liste</code>, Einzelaufgaben und Sammlungen gemischt. Im Menü „Aufgabe“ erscheinen sie genau in dieser Reihenfolge, die erste ist bei <code>"start": "aufgabe"</code> die Startaufgabe. Ältere Dateien mit <code>sammlungen</code> funktionieren weiter (Sammlungen dann hinter den Einzelaufgaben).</td></tr>
       <tr><td>dateien</td><td>eigene Aufgaben (Aufgabe → Aufgabe bearbeiten → Exportieren), Pfad relativ zur JSON-Datei</td></tr>
       <tr><td>beispielnetze</td><td><code>false</code> = Menü „Beispiel“ ausblenden, <code>true</code> = alle, oder eine Liste von Kürzeln</td></tr>
       <tr><td>lehrkraft</td><td>Bereich „Für Lehrkräfte“ anzeigen? (<code>true</code> / <code>false</code>)</td></tr>

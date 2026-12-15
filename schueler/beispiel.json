@@ -1,7 +1,6 @@
 {
   "titel": "Fehlersuche Einstieg",
-  "aufgaben": [],
-  "ordner": ["fehlersuche-1"],
+  "aufgaben": ["fehlersuche-1"],
   "dateien": [],
   "beispielnetze": false,
   "lehrkraft": false,
