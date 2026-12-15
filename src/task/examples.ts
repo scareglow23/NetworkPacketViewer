@@ -321,43 +321,6 @@ export function stpRedundancy(): ExampleTask {
   };
 }
 
-// ---------- 7: VLANs trennen ----------
-
-export function vlanSeparation(): ExampleTask {
-  const { topo, add, link } = builder();
-  const sw = add('switch', 430, 140);
-  const pcs = [0, 1, 2, 3].map((i) =>
-    add('pc', 160 + i * 180, 380, (d) => {
-      d.ports[0].ip = `192.168.1.${10 + i}`;
-    }),
-  );
-  pcs.forEach((pc, i) => link(pc, 0, sw, i));
-  const task = emptyTask(topo);
-  task.title = t('examples.t7.title');
-  task.text = t('examples.t7.text');
-  task.checks = [
-    c({ type: 'config', device: sw.id, field: 'portVlan', port: 0, value: '10', points: 1 }),
-    c({ type: 'config', device: sw.id, field: 'portVlan', port: 1, value: '10', points: 1 }),
-    c({ type: 'config', device: sw.id, field: 'portVlan', port: 2, value: '20', points: 1 }),
-    c({ type: 'config', device: sw.id, field: 'portVlan', port: 3, value: '20', points: 1 }),
-    c({ type: 'ping', from: pcs[0].id, to: pcs[1].id, expect: true, points: 1 }),
-    c({ type: 'ping', from: pcs[2].id, to: pcs[3].id, expect: true, points: 1 }),
-    c({ type: 'ping', from: pcs[0].id, to: pcs[2].id, expect: false, points: 2, hint: t('examples.t7.h1') }),
-    c({ type: 'ping', from: pcs[3].id, to: pcs[1].id, expect: false, points: 2 }),
-  ];
-  task.locks.allowAdd = false;
-  task.locks.allowDelete = false;
-  return {
-    task,
-    solution: () => {
-      const t = structuredClone(task.start);
-      const s = byType(t, 'switch', 0);
-      [10, 10, 20, 20].forEach((v, i) => (s.ports[i].vlan = v));
-      return t;
-    },
-  };
-}
-
 // ---------- 8: Router-on-a-Stick ----------
 
 export function routerOnAStick(): ExampleTask {
@@ -598,7 +561,6 @@ export const EXAMPLE_TASKS: ExampleTask[] = [
   /* @__PURE__ */ internet(),
   /* @__PURE__ */ dhcpRelay(),
   /* @__PURE__ */ stpRedundancy(),
-  /* @__PURE__ */ vlanSeparation(),
   /* @__PURE__ */ routerOnAStick(),
   /* @__PURE__ */ ipv6Slaac(),
   /* @__PURE__ */ ipv6Dhcp(),

@@ -514,11 +514,6 @@
       "h1": "“Connect” tool: connect Switch0 to Switch2.",
       "h2": "Switch → Config → Spanning Tree active."
     },
-    "t7": {
-      "title": "Separating VLANs",
-      "text": "All four PCs are connected to the same switch and reach each other.\nThe office (PC0, PC1) should be separated from the student network (PC2, PC3) – without a second switch.\n\n1. Switch → Config → VLANs: Fa0/1 and Fa0/2 in VLAN 10, Fa0/3 and Fa0/4 in VLAN 20.\n2. Test with ping: within a VLAN it works, between the VLANs it does not.\n3. In simulation mode, watch to which ports the ARP request is flooded.",
-      "h1": "Office and student network must be in different VLANs."
-    },
     "t8": {
       "title": "Router-on-a-stick",
       "text": "VLAN 10 (192.168.10.0/24) and VLAN 20 (192.168.20.0/24) are already set up on the switch.\nSo that the VLANs can reach each other, the router should route between them over ONE cable.\n\n1. Switch: set port Fa0/8 (towards the router) to trunk.\n2. Router → Config → Subinterfaces: create Gi0/0.10 with 192.168.10.1 and Gi0/0.20 with 192.168.20.1.\n3. Test ping from PC0 (VLAN 10) to PC2 (VLAN 20) and look at the 802.1Q tag on the trunk in the PDU popup.",

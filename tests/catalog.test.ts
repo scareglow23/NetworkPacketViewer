@@ -50,3 +50,10 @@ describe('Themen im Menü „Aufgabe“', () => {
     for (const tp of catalog.topics) expect(tDyn(`toolbar.topics.${tp.id}`)).not.toBe(`toolbar.topics.${tp.id}`);
   });
 });
+
+describe('Themen im Menü „Beispiel“', () => {
+  it('jedes Beispielnetz steht in genau einem Thema', () => {
+    const listed = catalog.topics.flatMap((tp) => tp.networks);
+    expect([...listed].sort()).toEqual(catalog.networks.map((n) => n.id).sort());
+  });
+});

@@ -144,8 +144,8 @@ export class Toolbar {
 
   private menu: HTMLElement | null = null;
   private anchor: HTMLElement | null = null;
-  /** Aufgeklapptes Thema im Menü „Aufgabe“ (null = keins, undefined = beim Öffnen bestimmen) */
-  private openTopic: string | null | undefined;
+  /** Zuletzt aufgeklapptes Thema je Menü (null = keins, undefined = noch nie geöffnet) */
+  private openTopics: Record<'tasks' | 'networks', string | null | undefined> = { tasks: undefined, networks: undefined };
   /** Aktueller Einstellungsknopf (die Leiste wird bei jeder Änderung neu aufgebaut) */
   private settingsBtn: HTMLElement | null = null;
 
@@ -231,10 +231,19 @@ export class Toolbar {
   private toggleExampleMenu(anchor: HTMLElement): void {
     const app = this.app;
     // Reihenfolge und Beschriftung aus catalog.json; Schülerversionen enthalten evtl. nur einen Teil der Netze
-    const entries = catalog.networks
-      .filter((n) => CATALOG_NETWORKS && n.id in CATALOG_NETWORKS)
-      .map((n) => this.item(tDyn(n.label), () => app.loadExample(n.id as ExampleNetwork), tDynOpt(`${n.label}Title`)));
-    this.openMenu(anchor, [h('div', { class: 'menu-title' }, t('toolbar.examplesTitle')), ...entries]);
+    const has = (id: string) => !!CATALOG_NETWORKS && id in CATALOG_NETWORKS;
+    const net = (id: string) => {
+      const n = catalog.networks.find((x) => x.id === id)!;
+      return this.item(tDyn(n.label), () => app.loadExample(n.id as ExampleNetwork), tDynOpt(`${n.label}Title`));
+    };
+    const title = h('div', { class: 'menu-title' }, t('toolbar.examplesTitle'));
+    if (UNIT) {
+      // Schülerversion: nur die gewählten Netze, flach
+      this.openMenu(anchor, [title, ...catalog.networks.filter((n) => has(n.id)).map((n) => net(n.id))]);
+      return;
+    }
+    const sections = catalog.topics.map((tp, n) => ({ id: tp.id, n, ids: tp.networks.filter(has), body: () => tp.networks.filter(has).map(net) }));
+    this.openMenu(anchor, [title, this.topicAccordion('networks', sections, null)]);
   }
 
   /** Eintrag einer Aufgabensammlung (eine offene Sammlung ist markiert und behält ihre aktuelle Aufgabe) */
@@ -249,41 +258,64 @@ export class Toolbar {
   }
 
   /**
-   * Vollversion: Beispielaufgaben und Sammlungen nach Themen (catalog.json „topics“), innerhalb eines Themas
-   * in der Reihenfolge Lernen, Üben, Fehlersuche. Ein Thema ist aufgeklappt; ein Klick auf ein anderes klappt dieses auf.
+   * Themen zum Aufklappen (catalog.json „topics“), gemeinsam für die Menüs „Aufgabe“ und „Beispiel“.
+   * Ein Thema ist aufgeklappt, ein Klick auf ein anderes klappt dieses auf; das Menü bleibt dabei offen.
+   * Themen ohne Einträge fehlen, die Nummern bleiben in beiden Menüs dieselben.
    */
-  private topicEntries(rebuild: () => void): HTMLElement[] {
+  private topicAccordion(menu: 'tasks' | 'networks', sections: { id: string; n: number; ids: string[]; body: () => HTMLElement[] }[], initial: string | null): HTMLElement {
+    const list = h('div', { class: 'topic-list' });
+    let openId = initial;
+    const rebuild = () => {
+      const entries: HTMLElement[] = [];
+      for (const sec of sections) {
+        if (!sec.ids.length) continue;
+        const open = openId === sec.id;
+        const head = h('button', { class: 'topic-head' + (open ? ' open' : ''), 'aria-expanded': open ? 'true' : 'false' }, `${open ? '▾' : '▸'} ${sec.n + 1} · ${tDyn(`toolbar.topics.${sec.id}`)}`, h('span', { class: 'topic-count' }, String(sec.ids.length)));
+        head.addEventListener('click', () => {
+          openId = open ? null : sec.id;
+          this.openTopics[menu] = openId;
+          rebuild();
+        });
+        entries.push(head);
+        if (open) entries.push(...sec.body());
+      }
+      list.replaceChildren(...entries);
+    };
+    // Zuletzt aufgeklapptes Thema dieses Menüs, sonst das vorgegebene
+    if (this.openTopics[menu] !== undefined && initial === null) openId = this.openTopics[menu]!;
+    rebuild();
+    return list;
+  }
+
+  /** Menü „Aufgabe“ (Vollversion): Beispielaufgaben und Sammlungen je Thema in der Reihenfolge Lernen, Üben, Fehlersuche */
+  private taskTopics(): HTMLElement {
     const app = this.app;
     const taskIndex = new Map(catalog.tasks.map((e, i) => [e.id, i]));
     const folderIndex = new Map(catalog.folders.map((e, i) => [e.id, i]));
     const ids = (tp: (typeof catalog.topics)[number]) => [...tp.learn, ...tp.practice, ...tp.fault];
-    if (this.openTopic === undefined) {
-      // Beim ersten Öffnen: das Thema der gerade offenen Sammlung
-      const current = app.task !== null && app.folder ? catalog.folders[app.folder.folder]?.id : undefined;
-      this.openTopic = catalog.topics.find((tp) => current && ids(tp).includes(current))?.id ?? null;
-    }
-    const entries: HTMLElement[] = [h('div', { class: 'menu-title' }, t('toolbar.exampleTasks'))];
-    catalog.topics.forEach((tp, n) => {
-      const open = this.openTopic === tp.id;
-      const head = h('button', { class: 'topic-head' + (open ? ' open' : ''), 'aria-expanded': open ? 'true' : 'false' }, `${open ? '▾' : '▸'} ${n + 1} · ${tDyn(`toolbar.topics.${tp.id}`)}`, h('span', { class: 'topic-count' }, String(ids(tp).length)));
-      head.addEventListener('click', () => {
-        this.openTopic = open ? null : tp.id;
-        rebuild();
-      });
-      entries.push(head);
-      if (!open) return;
-      for (const kind of ['learn', 'practice', 'fault'] as const) {
-        if (!tp[kind].length) continue;
-        entries.push(h('div', { class: 'topic-kind' }, t(`toolbar.kinds.${kind}`)));
-        for (const id of tp[kind]) {
-          const ti = taskIndex.get(id);
-          if (ti !== undefined && CATALOG_TASKS[ti]) entries.push(this.item(CATALOG_TASKS[ti].task.title, () => app.loadExampleTask(ti)));
-          const fi = folderIndex.get(id);
-          if (fi !== undefined && CATALOG_FOLDERS[fi]) entries.push(this.folderItem(fi));
+    // Das Thema der gerade offenen Sammlung ist aufgeklappt
+    const current = app.task !== null && app.folder ? catalog.folders[app.folder.folder]?.id : undefined;
+    const initial = catalog.topics.find((tp) => current && ids(tp).includes(current))?.id ?? null;
+    const sections = catalog.topics.map((tp, n) => ({
+      id: tp.id,
+      n,
+      ids: ids(tp),
+      body: () => {
+        const out: HTMLElement[] = [];
+        for (const kind of ['learn', 'practice', 'fault'] as const) {
+          if (!tp[kind].length) continue;
+          out.push(h('div', { class: 'topic-kind' }, t(`toolbar.kinds.${kind}`)));
+          for (const id of tp[kind]) {
+            const ti = taskIndex.get(id);
+            if (ti !== undefined && CATALOG_TASKS[ti]) out.push(this.item(CATALOG_TASKS[ti].task.title, () => app.loadExampleTask(ti)));
+            const fi = folderIndex.get(id);
+            if (fi !== undefined && CATALOG_FOLDERS[fi]) out.push(this.folderItem(fi));
+          }
         }
-      }
-    });
-    return entries;
+        return out;
+      },
+    }));
+    return this.topicAccordion('tasks', sections, initial);
   }
 
   private toggleTaskMenu(anchor: HTMLElement): void {
@@ -298,11 +330,7 @@ export class Toolbar {
       if (CATALOG_FOLDERS.length) entries.push(h('div', { class: 'menu-title' }, t('toolbar.taskFolders')));
       CATALOG_FOLDERS.forEach((_, fi) => entries.push(this.folderItem(fi)));
     } else {
-      this.openTopic = undefined;
-      const topics = h('div', { class: 'topic-list' });
-      const rebuild = () => topics.replaceChildren(...this.topicEntries(rebuild));
-      rebuild();
-      entries.push(topics);
+      entries.push(h('div', { class: 'menu-title' }, t('toolbar.exampleTasks')), this.taskTopics());
     }
     entries.push(h('div', { class: 'menu-title' }, t('toolbar.openTaskTitle')));
     entries.push(item(t('toolbar.openTaskFile'), () => app.openFile()));

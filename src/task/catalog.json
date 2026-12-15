@@ -6,7 +6,6 @@
     { "id": "internet", "fn": "internet", "i18n": "examples.t4" },
     { "id": "dhcp-relay", "fn": "dhcpRelay", "i18n": "examples.t5" },
     { "id": "stp", "fn": "stpRedundancy", "i18n": "examples.t6" },
-    { "id": "vlan", "fn": "vlanSeparation", "i18n": "examples.t7" },
     { "id": "router-on-a-stick", "fn": "routerOnAStick", "i18n": "examples.t8" },
     { "id": "ipv6-slaac", "fn": "ipv6Slaac", "i18n": "examples.t9" },
     { "id": "ipv6-dhcp", "fn": "ipv6Dhcp", "i18n": "examples.t10" },
@@ -27,14 +26,14 @@
     { "id": "vlan-erweiterung", "fn": "vlanExtensionFolder", "i18n": "examples.ve" }
   ],
   "topics": [
-    { "id": "start", "learn": ["erstes-netz"], "practice": [], "fault": ["fehlersuche-1"] },
-    { "id": "switch", "learn": ["der-switch", "vlan", "stp"], "practice": ["vlan-erweiterung"], "fault": ["fehlersuche-vlan"] },
-    { "id": "subnetting", "learn": [], "practice": ["subnetting-planen"], "fault": ["fehlersuche-subnetting"] },
-    { "id": "routing", "learn": ["routing-schritte", "router-on-a-stick"], "practice": ["filialen-routing"], "fault": ["fehlersuche-routing"] },
-    { "id": "services", "learn": ["dhcp", "dns", "dhcp-relay"], "practice": [], "fault": [] },
-    { "id": "security", "learn": ["internet", "nat-pat", "firewall"], "practice": ["firewall-dmz"], "fault": [] },
-    { "id": "ipv6", "learn": ["ipv6-slaac", "ipv6-dhcp"], "practice": [], "fault": [] },
-    { "id": "projects", "learn": [], "practice": ["firmennetz"], "fault": [] }
+    { "id": "start", "learn": ["erstes-netz"], "practice": [], "fault": ["fehlersuche-1"], "networks": ["klein", "wlan"] },
+    { "id": "switch", "learn": ["der-switch", "stp"], "practice": ["vlan-erweiterung"], "fault": ["fehlersuche-vlan"], "networks": ["hub", "sturm", "vlan"] },
+    { "id": "subnetting", "learn": [], "practice": ["subnetting-planen"], "fault": ["fehlersuche-subnetting"], "networks": ["subnetze"] },
+    { "id": "routing", "learn": ["routing-schritte", "router-on-a-stick"], "practice": ["filialen-routing"], "fault": ["fehlersuche-routing"], "networks": ["routing", "rip", "l3switch"] },
+    { "id": "services", "learn": ["dhcp", "dns", "dhcp-relay"], "practice": [], "fault": [], "networks": ["dhcp", "dns"] },
+    { "id": "security", "learn": ["internet", "nat-pat", "firewall"], "practice": ["firewall-dmz"], "fault": [], "networks": ["nat", "dmz", "dmzNat", "vpn", "vpnRa"] },
+    { "id": "ipv6", "learn": ["ipv6-slaac", "ipv6-dhcp"], "practice": [], "fault": [], "networks": [] },
+    { "id": "projects", "learn": [], "practice": ["firmennetz"], "fault": [], "networks": ["schule", "firmennetz"] }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },
