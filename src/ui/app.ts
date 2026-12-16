@@ -1463,7 +1463,7 @@ export class App {
       if (run) this.canvas.clearSticky();
       if (run && e.nextTime() !== null) {
         // Ausgefilterte Protokolle werden nicht animiert: Solche Schritte laufen sofort durch,
-        // ein "Schritt" endet erst beim nächsten sichtbaren Paket (wie in Packet Tracer).
+        // ein "Schritt" endet erst beim nächsten sichtbaren Paket.
         let guard = 0;
         let ups = e.upcoming().filter((d) => this.visible(d));
         while (ups.length === 0 && e.nextTime() !== null && guard++ < 500) {

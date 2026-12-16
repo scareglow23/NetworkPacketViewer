@@ -1,4 +1,4 @@
-// PDU-Informationen (ähnlich Packet Tracer): Header als Felddiagramme, OSI-Ablauf (Kapselung/Entkapselung), Änderung am Hop.
+// PDU-Informationen: Header als Felddiagramme, OSI-Ablauf (Kapselung/Entkapselung), Änderung am Hop.
 import type { App } from './app';
 import { h, makeResizable, zoomOf } from './dom';
 import type { Endpoint } from '../sim/engine';

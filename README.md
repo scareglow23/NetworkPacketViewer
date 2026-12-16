@@ -1,6 +1,6 @@
 # NetworkPacketViewer
 
-Leichtgewichtiger Netzwerk-Simulator für den Unterricht, angelehnt an die Topologie- und Simulationsansicht von Packet Tracer.
+Leichtgewichtiger Netzwerk-Simulator für den Unterricht.
 Läuft komplett im Browser als **eine einzige HTML-Datei**, ohne Installation und offline.
 
 **Online ausprobieren:** https://scareglow23.github.io/NetworkPacketViewer/

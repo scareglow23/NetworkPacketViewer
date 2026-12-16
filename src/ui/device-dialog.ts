@@ -209,7 +209,7 @@ export class DeviceDialog {
       h('button', { class: 'icon-btn', title: t('common.closeEsc'), onClick: () => this.close() }, '✕'),
     );
     this.box = h('div', { class: 'dialog', role: 'dialog' }, head, this.tabsEl, this.body);
-    // Nicht-modal wie in Packet Tracer: Arbeitsfläche bleibt sichtbar und bedienbar, Fenster ist verschiebbar
+    // Nicht-modal: Arbeitsfläche bleibt sichtbar und bedienbar, Fenster ist verschiebbar
     this.overlay = h('div', { class: 'overlay floating', hidden: true }, this.box);
     makeDraggable(this.box, head);
     root.append(this.overlay);

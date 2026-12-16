@@ -509,7 +509,7 @@ export class Canvas {
     return s;
   }
 
-  /** LED-Farbe am Kabelende: Switch-Ports zeigen den STP-Zustand (wie in Packet Tracer). */
+  /** LED-Farbe am Kabelende: Switch-Ports zeigen den STP-Zustand. */
   private ledClass(deviceId: string, port: number): string {
     const sim = switchPart(this.app.engine.device(deviceId));
     if (!sim) return 'fwd';
@@ -615,7 +615,7 @@ export class Canvas {
         ${envelope(d.frame)}
       </g>`;
     }
-    // Verworfene Pakete: durchgestrichen am Gerät (wie in Packet Tracer)
+    // Verworfene Pakete: durchgestrichen am Gerät
     const now = performance.now();
     this.drops = this.drops.filter((dr) => dr.sticky || now - dr.start < DROP_MS);
     const dropStack = new Map<string, number>();
