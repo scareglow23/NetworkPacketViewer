@@ -649,42 +649,68 @@ export function ipv6BasicsFolder(): TaskFolder {
 
 // ---------- 10: VPN zwischen zwei Standorten ----------
 
+/** VPN-Beispielnetz mit eindeutigen Namen (Teil 1 und 2 der VPN-Sammlung, Challenge „Intranet“) */
+function vpnNet() {
+  const topo = createVpnDemo();
+  const [hq, br] = topo.devices.filter((d) => d.type === 'router');
+  const [pcA, pcB] = topo.devices.filter((d) => d.type === 'pc' || d.type === 'laptop');
+  const [swNet, swHq] = topo.devices.filter((d) => d.type === 'switch');
+  hq.name = tDyn('examples.xvp.rHq');
+  br.name = tDyn('examples.xvp.rBr');
+  pcA.name = tDyn('examples.xvp.pcHq');
+  pcB.name = tDyn('examples.xvp.pcBr');
+  swNet.name = tDyn('examples.xvp.swNet');
+  swHq.name = tDyn('examples.xvp.swHq');
+  const srv = topo.devices.find((d) => d.type === 'server')!;
+  const readonly = topo.devices.filter((d) => d.type !== 'router').map((d) => d.id);
+  return { topo, hq, br, pcA, pcB, srv, swNet, swHq, readonly };
+}
+
+/** Verbindungsregeln im VPN-Netz: Filiale → Intranet (Ping und Webseite), Zentrale → Filiale */
+function vpnChecks(x: ReturnType<typeof vpnNet>, ping: ReturnType<typeof kit>['ping'], hint: string): CheckDraft[] {
+  return [
+    ping(x.pcB.id, x.srv.id, 3, hint),
+    { type: 'http', from: x.pcB.id, url: '192.168.1.20', contains: tDyn('examples.vpnServer'), expect: true, points: 2, hint },
+    ping(x.pcA.id, x.pcB.id, 1, hint),
+  ];
+}
+
 export function vpnFolder(): TaskFolder {
   const { k, make, ping, folder } = kit('xvp');
-  /** VPN-Beispielnetz mit eindeutigen Namen; die Router haben noch kein VPN (t1) bzw. einen Fehler (t2) */
-  const net = () => {
-    const topo = createVpnDemo();
-    const routers = topo.devices.filter((d) => d.type === 'router');
-    const [hq, br] = routers;
-    const hosts = topo.devices.filter((d) => d.type === 'pc' || d.type === 'laptop');
-    const [pcA, pcB] = hosts;
-    pcA.name = tDyn('examples.xvp.pcHq');
-    pcB.name = tDyn('examples.xvp.pcBr');
-    const srv = topo.devices.find((d) => d.type === 'server')!;
-    const readonly = topo.devices.filter((d) => d.type !== 'router').map((d) => d.id);
-    return { topo, hq, br, pcA, pcB, srv, readonly };
-  };
-  const title = tDyn('examples.vpnServer');
-  const checks = (n: number, x: ReturnType<typeof net>): CheckDraft[] => [
-    ping(x.pcB.id, x.srv.id, 3, k(n, 'hint')),
-    { type: 'http', from: x.pcB.id, url: '192.168.1.20', contains: title, expect: true, points: 2, hint: k(n, 'hint') },
-    ping(x.pcA.id, x.pcB.id, 1, k(n, 'hint')),
-  ];
 
-  const n1 = net();
+  // 1: Die Router haben noch kein VPN
+  const n1 = vpnNet();
   const vpnHq = structuredClone(n1.hq.vpn!);
   const vpnBr = structuredClone(n1.br.vpn!);
   n1.hq.vpn = { enabled: false, peer: '', localNet: '', remoteNet: '', psk: '' };
   n1.br.vpn = { enabled: false, peer: '', localNet: '', remoteNet: '', psk: '' };
-  const t1 = make(1, n1.topo, checks(1, n1), (s) => {
+  const t1 = make(1, n1.topo, vpnChecks(n1, ping, k(1, 'hint')), (s) => {
     byId(s, n1.hq.id).vpn = { ...vpnHq, psk: VPN_PSK };
     byId(s, n1.br.id).vpn = { ...vpnBr, psk: VPN_PSK };
   }, { readonly: n1.readonly });
 
-  // 2: In der Filiale ist das entfernte Netz falsch eingetragen
-  const n2 = net();
-  n2.br.vpn!.remoteNet = '192.168.10.0/24';
-  const t2 = make(2, n2.topo, checks(2, n2), (s) => (byId(s, n2.br.id).vpn!.remoteNet = '192.168.1.0/24'), { readonly: n2.readonly });
+  // 2: Fertiger Tunnel; im Simulationsmodus das Paket am PC Filiale (ICMP) und im Internet (ESP) ansehen
+  const n2 = vpnNet();
+  const t2 = make(
+    2,
+    n2.topo,
+    [
+      { type: 'packet', device: n2.pcB.id, proto: 'ICMP', points: 1, hint: k(2, 'hIcmp') },
+      { type: 'packet', device: n2.swNet.id, proto: 'ESP', points: 1, hint: k(2, 'hEsp') },
+      // Wissens-Check: am PC die eigentlichen Adressen, im Internet nur die der Router
+      ...(
+        [
+          ['qPcSrc', '192.168.2.10'],
+          ['qPcDst', '192.168.1.20'],
+          ['qNetSrc', '203.0.113.3'],
+          ['qNetDst', '203.0.113.2'],
+        ] as const
+      ).map(([q, a]): CheckDraft => ({ type: 'answer', question: k(2, q), answers: a, label: k(2, q), points: 1, hint: k(2, 'hAnswer') })),
+    ],
+    () => {},
+    { readonly: n2.topo.devices.map((d) => d.id), observe: true },
+  );
+  t2.task.solvedText = k(2, 'solved');
 
   return folder([t1, t2]);
 }
@@ -747,4 +773,29 @@ export function challengeFolder(): TaskFolder {
   return folder([t1]);
 }
 
-export const TEST_FOLDERS = [ipBasicsFolder, dhcpStepsFolder, dnsWebFolder, serviceFaultFolder, internetFaultFolder, l3SwitchFolder, ripFolder, wlanFolder, ipv6BasicsFolder, vpnFolder, challengeFolder];
+// ---------- Challenge: Filiale erreicht das Intranet nicht (VPN) ----------
+
+export function vpnChallengeFolder(): TaskFolder {
+  const { k, make, ping, folder } = kit('xcv');
+
+  // Router Filiale: entferntes Netz 192.168.10.0/24 statt 192.168.1.0/24 → Pakete ans Intranet gehen nicht in den Tunnel
+  const n1 = vpnNet();
+  n1.br.vpn!.remoteNet = '192.168.10.0/24';
+  const solve1 = (s: Topology) => (byId(s, n1.br.id).vpn!.remoteNet = '192.168.1.0/24');
+  const solved1 = structuredClone(n1.topo);
+  solve1(solved1);
+  const t1 = make(
+    1,
+    n1.topo,
+    [
+      ...vpnChecks(n1, ping, k(1, 'hPing')),
+      { type: 'clean', ...cleanSnapshot(solved1, n1.topo), points: 4, label: k(1, 'lClean'), hint: k(1, 'hClean') },
+    ],
+    solve1,
+  );
+  t1.task.solvedText = k(1, 'solved');
+
+  return folder([t1]);
+}
+
+export const TEST_FOLDERS = [ipBasicsFolder, dhcpStepsFolder, dnsWebFolder, serviceFaultFolder, internetFaultFolder, l3SwitchFolder, ripFolder, wlanFolder, ipv6BasicsFolder, vpnFolder, challengeFolder, vpnChallengeFolder];

@@ -3,6 +3,7 @@ import type { App } from './app';
 import { h, select } from './dom';
 import { openModal } from './modal';
 import {
+  answerKey,
   BOOLEAN_FIELDS,
   CHECK_TYPE_LABELS,
   CONFIG_FIELD_LABELS,
@@ -11,6 +12,7 @@ import {
   newId,
   normalizeRefs,
   passwordHash,
+  type AnswerCheck,
   type Check,
   type CheckType,
   type ConfigField,
@@ -21,6 +23,7 @@ import { DEVICE_LABELS, DEVICE_TYPES, isEndDevice, type DeviceType, type Topolog
 import { applySelfTests, cleanSnapshot, evaluate, score, suggestChecks, type CheckResult } from '../task/checker';
 import { CATALOG_FOLDERS } from '../task/catalog';
 import { t } from '../i18n';
+import { PROTOS } from '../net/packets';
 
 function defaultCheck(type: CheckType, topo: Topology, start?: Topology): Check {
   const hosts = topo.devices.filter((d) => isEndDevice(d.type));
@@ -42,6 +45,10 @@ function defaultCheck(type: CheckType, topo: Topology, start?: Topology): Check 
       return { ...base, type, deviceType: 'pc', min: 1 };
     case 'link':
       return { ...base, type, a: first, b: second };
+    case 'packet':
+      return { ...base, type, device: first, proto: 'ESP' };
+    case 'answer':
+      return { ...base, type, question: '', answers: '' };
     case 'clean':
       // Das Netz auf der Arbeitsfläche (die Lösung der Lehrkraft) ist die saubere Lösung
       return { ...base, type, ...cleanSnapshot(topo, start) };
@@ -268,6 +275,22 @@ export class TaskPanel {
 
   // ---------- Checkliste ----------
 
+  /** Eingabefeld unter einer Antwortfeld-Regel; gespeichert wird beim Verlassen des Felds oder mit Enter */
+  private answerField(c: AnswerCheck): HTMLElement {
+    const key = answerKey(c);
+    const last = [...this.app.userTests].reverse().find((x) => x.kind === 'answer' && x.from === key);
+    const field = h('input', { type: 'text', class: 'answer-input', value: last?.target ?? '', spellcheck: 'false', placeholder: t('taskPanel.answerPlaceholder') }) as HTMLInputElement;
+    const save = () => {
+      if (field.value.trim() === (last?.target ?? '').trim()) return;
+      this.app.engine.userTest({ kind: 'answer', from: key, target: field.value.trim(), ok: true });
+    };
+    field.addEventListener('change', save);
+    field.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') save();
+    });
+    return field;
+  }
+
   private renderChecklist(): void {
     const { task, taskMode } = this.app;
     if (!task) return;
@@ -285,6 +308,7 @@ export class TaskPanel {
           'div',
           { class: 'check-body' },
           h('div', {}, r.label),
+          r.check.type === 'answer' && !author ? this.answerField(r.check) : null,
           h('div', { class: 'muted' }, r.detail),
           !r.ok && !r.untested && r.check.hint && !author ? h('div', { class: 'check-hint' }, `💡 ${r.check.hint}`) : null,
         ),
@@ -445,6 +469,20 @@ export class TaskPanel {
           fields.push(
             row(t('taskPanel.deviceA'), select(deviceOpts(), toId(d.a), (v) => set('a', v))),
             row(t('taskPanel.deviceB'), select(deviceOpts(), toId(d.b), (v) => set('b', v))),
+          );
+          break;
+        case 'answer':
+          fields.push(
+            row(t('taskPanel.question'), input(d.question, (v) => set('question', v))),
+            row(t('taskPanel.answers'), input(d.answers, (v) => set('answers', v))),
+            h('p', { class: 'muted' }, t('taskPanel.answerInfo')),
+          );
+          break;
+        case 'packet':
+          fields.push(
+            row(t('taskPanel.atDevice'), select(deviceOpts(), toId(d.device), (v) => set('device', v))),
+            row(t('taskPanel.protocol'), select(['ESP', ...PROTOS].map((p): [string, string] => [p, p === 'ESP' ? t('taskPanel.espProto') : p]), d.proto, (v) => set('proto', v))),
+            h('p', { class: 'muted' }, t('taskPanel.packetInfo')),
           );
           break;
         case 'clean':

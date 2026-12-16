@@ -733,6 +733,12 @@ export class DeviceDialog {
     }
   })();
 
+  /** Alle Abschnitte einklappen (z. B. beim Start einer neuen Aufgabe) */
+  collapseAll(): void {
+    this.openSections.clear();
+    storageSet(DeviceDialog.STORAGE_SECTIONS, JSON.stringify([]));
+  }
+
   /** Aufklappbarer Abschnitt mit Kurzinfo in der Kopfzeile (z. B. „an“, „2 Routen“) */
   private section(id: string, title: string, info: string, ...children: (HTMLElement | null)[]): HTMLElement {
     const el = h(

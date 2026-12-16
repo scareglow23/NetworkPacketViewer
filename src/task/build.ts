@@ -63,6 +63,8 @@ const DEFAULTS: Record<CheckType, Record<string, unknown>> = {
   devices: { min: 1 },
   link: {},
   clean: {},
+  packet: { proto: 'ESP' },
+  answer: { question: '', answers: '' },
 };
 
 function toCheck(raw: Record<string, unknown>, i: number): Check {
@@ -98,7 +100,7 @@ export function buildTask(input: TaskInput): TaskBuild {
   (input.checks ?? []).forEach((raw, i) => {
     const c = toCheck(raw, i);
     // Gerätenamen prüfen
-    const refs = [c.type === 'ping' || c.type === 'dns' || c.type === 'http' ? c.from : '', c.type === 'dhcp' || c.type === 'config' ? c.device : '', c.type === 'link' ? c.a : '', c.type === 'link' ? c.b : ''];
+    const refs = [c.type === 'ping' || c.type === 'dns' || c.type === 'http' ? c.from : '', c.type === 'dhcp' || c.type === 'config' || c.type === 'packet' ? c.device : '', c.type === 'link' ? c.a : '', c.type === 'link' ? c.b : ''];
     for (const r of refs) if (r && !findRef(refTopo, r) && !findRef(start, r)) warnings.push(`Regel ${i + 1}: Gerät „${r}“ gibt es weder im Start- noch im Lösungsnetz.`);
     // Saubere Lösung: Vergleich mit der Musterlösung
     if (c.type === 'clean') {

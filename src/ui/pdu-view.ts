@@ -504,6 +504,7 @@ export class PduWindow {
     if (this.info?.frame !== info.frame || this.info?.phase !== info.phase) this.shown = 0;
     this.info = info;
     this.pop.hidden = false;
+    this.app.notePacketView(info);
     this.render();
     if (at) this.place(at.x + 18, at.y - 40, true);
     else if (!wasOpen) this.place(window.innerWidth / 2 - (this.pop.offsetWidth * zoomOf(this.pop)) / 2, 80, true);

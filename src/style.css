@@ -630,6 +630,7 @@ th.layer-col, td.layer-col { width: 26px; padding-left: 2px; padding-right: 2px;
 .checklist li.ok { background: #f1faf4; border-color: #bfe3cb; }
 .checklist li.fail { background: #fff7f6; border-color: #f0cdc9; }
 .checklist .mark { font-weight: 700; width: 14px; flex: 0 0 auto; }
+.checklist .answer-input { display: block; width: 100%; max-width: 220px; margin: 4px 0 2px; font-family: var(--mono, monospace); }
 .checklist li.ok .mark { color: #2e9d55; }
 .checklist li.fail .mark { color: var(--danger); }
 .checklist .check-body { flex: 1 1 auto; min-width: 0; }

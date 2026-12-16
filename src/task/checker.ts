@@ -5,7 +5,7 @@ import { SwitchDevice } from '../sim/devices/switch';
 import { L3SwitchDevice } from '../sim/devices/l3switch';
 import { RouterDevice } from '../sim/devices/router';
 import { defaultRouteOf, isEndDevice, isRouting, parseVlanList, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
-import { findRef, newId, describeCheck, type Check, type CleanCheck, type ConfigCheck } from '../model/task';
+import { answerKey, answerOk, findRef, newId, describeCheck, type Check, type CleanCheck, type ConfigCheck } from '../model/task';
 import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask, parseIp } from '../net/addr';
 import { eq6, isValidIp6 } from '../net/ipv6';
 import { t } from '../i18n';
@@ -249,6 +249,14 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
   switch (c.type) {
     case 'clean':
       return runClean(c, topo);
+    case 'answer':
+      // Die Antwort steht nicht im Netz; ob sie stimmt, entscheidet applySelfTests
+      return c.answers.trim() ? { ok: true, detail: '' } : { ok: false, detail: t('checker.answerMissing') };
+    case 'packet': {
+      // Das Netz kann das nicht prüfen; ob das Paket angesehen wurde, entscheidet applySelfTests
+      const d = findRef(topo, c.device);
+      return d ? { ok: true, detail: '' } : { ok: false, detail: t('checker.missing') };
+    }
     case 'devices': {
       const n = topo.devices.filter((d) => d.type === c.deviceType).length;
       return { ok: n >= c.min, detail: t('checker.present', { n }) };
@@ -420,6 +428,19 @@ const urlHost = (url: string) => {
 export function applySelfTests(results: CheckResult[], tests: UserTest[], topo: Topology, all = true): CheckResult[] {
   return results.map((r) => {
     const c = r.check;
+    if (c.type === 'answer') {
+      if (!r.ok) return r;
+      const key = answerKey(c);
+      const last = [...tests].reverse().find((x) => x.kind === 'answer' && x.from === key);
+      if (!last?.target.trim()) return { ...r, ok: false, detail: t('checker.notAnswered'), untested: true };
+      return answerOk(c, last.target) ? { ...r, detail: t('checker.answerRight') } : { ...r, ok: false, detail: t('checker.answerWrong') };
+    }
+    if (c.type === 'packet') {
+      if (!r.ok) return r;
+      const dev = findRef(topo, c.device)?.id ?? c.device;
+      const seen = tests.some((x) => x.kind === 'packet' && x.from === dev && x.target.toUpperCase() === c.proto.trim().toUpperCase());
+      return seen ? { ...r, detail: t('checker.packetSeen') } : { ...r, ok: false, detail: t('checker.packetNotSeen'), untested: true };
+    }
     if (c.type !== 'ping' && c.type !== 'http' && c.type !== 'dns') return r;
     if (!all && !c.selfTest) return r; // nur einzelne Regeln verlangen einen eigenen Test
     const from = findRef(topo, c.from)?.id ?? c.from;

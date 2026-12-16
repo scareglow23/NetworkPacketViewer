@@ -26,7 +26,7 @@ import { freePorts,
 } from '../model/topology';
 import { createStarter, type ExampleNetwork } from '../model/example';
 import { fromJson, toJson } from '../model/serialize';
-import { DEFAULT_FILTERS, FILTER_PROTOS, frameEsp, shownBy, type Frame, type Proto } from '../net/packets';
+import { DEFAULT_FILTERS, FILTER_PROTOS, frameEsp, protoOf, shownBy, type Frame, type Proto } from '../net/packets';
 import { isValidIp } from '../net/addr';
 import { Canvas } from './canvas';
 import { Toolbar } from './toolbar';
@@ -907,6 +907,8 @@ export class App {
     this.taskMode = mode;
     this.userTests = [];
     this.view.taskPanel = true;
+    // Neue Aufgabe: Abschnitte in den Gerätefenstern starten eingeklappt
+    this.dialog.collapseAll();
     this.replaceTopology(work ?? structuredClone(task.start));
     this.saveTaskState();
     this.taskPanel.invalidate();
@@ -1274,7 +1276,7 @@ export class App {
     }
     const from = tool.from;
     const fromName = this.engine.name(from);
-    this.setTool({ kind: 'pdu', v6: tool.v6 }); // nächstes Paket gleich hinterher; Rechtsklick wechselt zur Auswahl
+    this.setTool({ kind: 'select' }); // Paket ist unterwegs: zurück zur Auswahl, damit man den Umschlag gleich anklicken kann
     if (this.terminal(from).busy) {
       this.toast(t('app.busy', { name: fromName }));
       return;
@@ -1334,6 +1336,20 @@ export class App {
     this.renderAll();
     this.startDhcpClients();
     this.toast(t('app.resetDone'));
+  }
+
+  /**
+   * Paket-Popup wurde geöffnet: für Beobachtungsregeln („Paket angesehen“) merken, welches Protokoll
+   * an welchen Geräten angesehen wurde (beide Enden des Kabels bzw. der Absender).
+   */
+  notePacketView(info: { frame: Frame; link?: { from: Endpoint; to: Endpoint }; sender?: string }): void {
+    if (!this.task?.checks.some((c) => c.type === 'packet')) return;
+    const proto = frameEsp(info.frame) ? 'ESP' : protoOf(info.frame);
+    const devs = info.link ? [info.link.from.device, info.link.to.device] : info.sender ? [info.sender] : [];
+    for (const from of devs) {
+      if (this.userTests.some((x) => x.kind === 'packet' && x.from === from && x.target === proto)) continue;
+      this.engine.userTest({ kind: 'packet', from, target: proto, ok: true });
+    }
   }
 
   /** Klick auf einen Umschlag: PDU-Popup neben dem Paket öffnen (Simulation pausiert). */

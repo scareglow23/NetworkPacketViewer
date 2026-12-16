@@ -230,6 +230,12 @@
     "lastTestOk": "dein letzter Test war erfolgreich",
     "lastTestFail": "dein letzter Test war nicht erfolgreich",
     "cleanOk": "sauber gelöst",
+    "packetSeen": "angesehen",
+    "notAnswered": "noch nicht beantwortet",
+    "answerRight": "richtig",
+    "answerWrong": "stimmt noch nicht",
+    "answerMissing": "keine richtige Antwort hinterlegt",
+    "packetNotSeen": "noch nicht angesehen. Klicke im Simulationsmodus auf das Paket.",
     "cleanChanged": "Unnötig verändert: {names}.",
     "cleanCabling": "Die Verkabelung wurde verändert.",
     "cleanOpen": "Noch nicht sauber gelöst."
@@ -1184,16 +1190,27 @@
       "title": "VPN zwischen zwei Standorten",
       "text": "Zentrale (192.168.1.0/24) und Filiale (192.168.2.0/24) sind über das Internet verbunden. Ein VPN-Tunnel verbindet die beiden Netze verschlüsselt.\n\nEine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.",
       "pcHq": "PC Zentrale",
+      "rHq": "Router Zentrale",
+      "rBr": "Router Filiale",
+      "swNet": "Switch Internet",
+      "swHq": "Switch Zentrale",
       "pcBr": "PC Filiale",
       "t1": {
         "title": "1 · Den Tunnel einrichten",
-        "text": "Die Filiale soll das Intranet der Zentrale (192.168.1.20) erreichen.\n\nSchritt 1: Teste an PC Filiale: ping 192.168.1.20\nEs klappt nicht. Private Adressen werden im Internet nicht geroutet.\n\nSchritt 2: Router Zentrale, Reiter „Konfiguration“, Bereich VPN:\n  Gegenstelle 203.0.113.3\n  Eigenes Netz 192.168.1.0/24\n  Entferntes Netz 192.168.2.0/24\n  Schlüssel: denk dir einen aus\n  aktiv einschalten\n\nSchritt 3: Router Filiale genauso, nur spiegelbildlich: Gegenstelle 203.0.113.2, die beiden Netze vertauscht, derselbe Schlüssel.\n\nSchritt 4: Teste an PC Filiale:\n  ping 192.168.1.20\n  Browser: http://192.168.1.20\nTeste an PC Zentrale: ping 192.168.2.10",
+        "text": "Die Filiale soll das Intranet der Zentrale (192.168.1.20) erreichen.\n\nSchritt 1: Teste an PC Filiale: ping 192.168.1.20 (Server Intranet)\nEs klappt nicht. Private Adressen werden im Internet nicht geroutet.\n\nSchritt 2: Router Zentrale, Reiter „Konfiguration“, Bereich VPN:\n  Gegenstelle 203.0.113.3\n  Eigenes Netz 192.168.1.0/24\n  Entferntes Netz 192.168.2.0/24\n  Schlüssel: denk dir einen aus\n  aktiv einschalten\n\nSchritt 3: Router Filiale genauso, nur spiegelbildlich: Gegenstelle 203.0.113.2, die beiden Netze vertauscht, derselbe Schlüssel.\n\nSchritt 4: Teste an PC Filiale:\n  ping 192.168.1.20 (Server Intranet)\n  Browser: http://192.168.1.20\nTeste an PC Zentrale:\n  ping 192.168.2.10",
         "hint": "Beide Router brauchen ein aktives VPN: Gegenstelle ist die WAN-Adresse des anderen Routers, die Netze sind vertauscht, der Schlüssel ist gleich."
       },
       "t2": {
-        "title": "2 · Der Tunnel steht nicht",
-        "text": "Das VPN ist an beiden Routern eingerichtet. Trotzdem erreicht die Filiale die Zentrale nicht.\n\nVergleiche die VPN-Einstellungen der beiden Router und behebe den Fehler. Teste danach wie in Aufgabe 1.",
-        "hint": "Eigenes Netz des einen Routers muss das entfernte Netz des anderen sein, und umgekehrt."
+        "title": "2 · Das verschlüsselte Paket",
+        "text": "Der Tunnel ist fertig eingerichtet. Jetzt schaust du nach, welche IP-Adressen unterwegs zu sehen sind.\n\nSchritt 1: Klicke rechts in der Seitenleiste auf „🔍 Simulation“.\n\nSchritt 2: Klicke in der Ereignisliste darunter auf „Detail“. Schalte dann alle Protokolle aus, außer ICMP. Danach ist nur noch der Knopf „ICMP“ farbig. So siehst du nur den Ping.\n\nSchritt 3: Klicke oben in der Werkzeugleiste auf den Umschlag „Paket“. Klicke dann zuerst auf PC Filiale und danach auf den Server Intranet. PC Filiale schickt jetzt einen Ping an den Server.\n\nSchritt 4: Klicke gleich auf den Umschlag am PC Filiale. Schau dir die Absender-IP-Adresse und die Ziel-IP-Adresse an und trage sie unten in die Checkliste ein.\n\nSchritt 5: Klicke so oft auf „⏭ Schritt“, bis der Umschlag auf dem Switch Internet liegt. Klicke dort wieder auf den Umschlag. Schau dir die beiden IP-Adressen an und trage sie unten in die Checkliste ein.\n\nSchritt 6: Schalte wieder auf „⏱ Echtzeit“ und schau dir die Auswertung an.",
+        "qPcSrc": "Absender-IP-Adresse am PC Filiale",
+        "qPcDst": "Ziel-IP-Adresse am PC Filiale",
+        "qNetSrc": "Absender-IP-Adresse am Switch Internet",
+        "qNetDst": "Ziel-IP-Adresse am Switch Internet",
+        "hAnswer": "Klicke den Umschlag an der genannten Stelle an. Die Adressen stehen im IP-Kopf.",
+        "hIcmp": "Paket am PC Filiale ansehen: Simulation an, nur ICMP einschalten, mit dem Umschlag „Paket“ von PC Filiale zum Server Intranet schicken und gleich auf den Umschlag am PC Filiale klicken.",
+        "hEsp": "Mit „⏭ Schritt“ weiter, bis der Umschlag auf dem Switch Internet liegt, und darauf klicken.",
+        "solved": "Am PC Filiale stehen die eigentlichen Adressen: von PC Filiale (192.168.2.10) an den Server Intranet (192.168.1.20). Im verschlüsselten Tunnel sieht man diese Adressen nicht mehr. Am Switch Internet stehen nur die öffentlichen Adressen der beiden Router: von Router Filiale (203.0.113.3) an Router Zentrale (203.0.113.2). Das eigentliche Paket steckt verschlüsselt darin, unterwegs im Internet kann es niemand lesen. Erst Router Zentrale entschlüsselt es und schickt es an den Server weiter."
       }
     },
     "xch": {
@@ -1207,6 +1224,18 @@
         "lClean": "Saubere Lösung: nichts Unnötiges verändert",
         "hClean": "Vergleiche alle Einstellungen mit der Netzdokumentation. Mach Änderungen rückgängig, die nicht nötig waren.",
         "solved": "Warum? Mit der Maske 255.255.0.0 gehören für den Fileserver alle Adressen 192.168.x.x zu seinem eigenen Netz, also auch die PCs (192.168.10.x, 192.168.20.x). Deshalb versuchte er, seine Antworten direkt an sie zu schicken statt zum Standardgateway. Da die PCs aber gar nicht in seinem Netz sind, kamen die Antworten nie an."
+      }
+    },
+    "xcv": {
+      "title": "Challenge: Intranet nicht erreichbar",
+      "text": "Challenges sind wie echte Supportfälle: ein Ticket, ein Netz, ein Fehler. Mehr Angaben gibt es nicht. Finde die Ursache selbst heraus, zum Beispiel mit ping, tracert und den Einstellungen der Geräte.\n\nGezählt wird nur eine saubere Lösung. Verstellst du Dinge, die gar nicht kaputt waren, gibt es dafür keine Punkte. Eine Verbindung zählt erst, wenn du sie selbst getestet hast.",
+      "t1": {
+        "title": "Ticket #2431 · Intranet nicht erreichbar",
+        "text": "Von: Herr Yilmaz, Filiale (PC Filiale)\n„Seit den Wartungsarbeiten gestern komme ich nicht mehr ins Intranet der Zentrale. Die Kollegen in der Zentrale erreichen meinen PC auch nicht.“\n\nNetzdokumentation:\n  Zentrale 192.168.1.0/24, Router WAN 203.0.113.2, Intranet 192.168.1.20\n  Filiale 192.168.2.0/24, Router WAN 203.0.113.3\n  Beide Standorte sind über einen VPN-Tunnel (IPsec) verbunden.\n  Das Gateway ist in jedem Netz die .1\n\nBehebe den Fehler. Ändere nur, was wirklich kaputt ist.",
+        "hPing": "Welche Pakete schickt ein Router in den Tunnel? Vergleiche die VPN-Einstellungen beider Router mit der Netzdokumentation.",
+        "lClean": "Saubere Lösung: nichts Unnötiges verändert",
+        "hClean": "Vergleiche alle Einstellungen mit der Netzdokumentation. Mach Änderungen rückgängig, die nicht nötig waren.",
+        "solved": "Warum? Ein Router schickt nur Pakete in den Tunnel, deren Ziel im eingetragenen entfernten Netz liegt. Bei Router Filiale stand dort 192.168.10.0/24 statt 192.168.1.0/24. Pakete ans Intranet gingen deshalb unverschlüsselt ins Internet, und dort werden private Adressen nicht geroutet."
       }
     }
   },
@@ -2083,7 +2112,9 @@
       "config": "Konfigurationswert",
       "devices": "Anzahl Geräte",
       "link": "Kabelverbindung",
-      "clean": "Saubere Lösung (wie Musterlösung)"
+      "clean": "Saubere Lösung (wie Musterlösung)",
+      "packet": "Paket angesehen (Simulation)",
+      "answer": "Antwortfeld (Wissensfrage)"
     },
     "newTitle": "Neue Aufgabe",
     "newText": "Beschreibe hier, was die Schülerinnen und Schüler tun sollen.",
@@ -2129,7 +2160,9 @@
       "staticRoutes": "{dev}: statische Routen genau {value}",
       "staticRoutesNone": "{dev}: keine statischen Routen",
       "trunkAllowed": "{dev} {port} ist ein Trunk und erlaubt nur VLAN {list}",
-      "clean": "Saubere Lösung: Netz entspricht der Musterlösung"
+      "clean": "Saubere Lösung: Netz entspricht der Musterlösung",
+      "packet": "{proto}-Paket an {dev} angesehen",
+      "answer": "Frage beantworten"
     },
     "corrupt": "Die Aufgaben-/Abgabedatei ist beschädigt.",
     "ipInNet": "IP-Adresse im Netz {net}"
@@ -2226,6 +2259,14 @@
     "fromPinger": "Von (Endgerät oder Router)",
     "cleanInfo": "Vergleicht das Netz der Schüler mit dem Netz, das jetzt auf der Arbeitsfläche ist (Einstellungen aller Geräte und Verkabelung, ohne Namen und Positionen). Richte also zuerst die Musterlösung ein. Geräte, die nicht repariert werden müssen, nennt die Rückmeldung beim Namen, wenn Schüler sie verstellen.",
     "cleanTake": "Arbeitsfläche als Musterlösung übernehmen",
+    "atDevice": "An Gerät",
+    "question": "Frage",
+    "answers": "Richtige Antwort(en)",
+    "answerInfo": "Die Schüler tippen ihre Antwort in die Checkliste. Mehrere richtige Antworten durch ; trennen. Groß-/Kleinschreibung und Leerzeichen zählen nicht.",
+    "answerPlaceholder": "Antwort",
+    "protocol": "Protokoll",
+    "espProto": "ESP (verschlüsselt, VPN)",
+    "packetInfo": "Erfüllt, sobald die Schüler im Simulationsmodus ein Paket dieses Protokolls auf einem Kabel an diesem Gerät anklicken. Zählt nur bei Schülern.",
     "solvedText": "Erklärung nach dem Lösen",
     "solvedTextPh": "optional: erscheint, sobald alles erfüllt ist, z. B. warum der Fehler auftrat"
   },
@@ -2237,9 +2278,9 @@
     "cable": "Verbindung",
     "cableTitle": "Zwei Geräte verbinden – bleibt aktiv, Rechtsklick: zurück zur Auswahl",
     "pdu": "Paket",
-    "pduTitle": "Einfaches Paket: einzelnen Ping von Quelle zu Ziel senden – bleibt aktiv, Rechtsklick: zurück zur Auswahl",
+    "pduTitle": "Einfaches Paket: einzelnen Ping von Quelle zu Ziel senden. Danach ist wieder die Auswahl aktiv.",
     "pdu6": "Paket IPv6",
-    "pdu6Title": "Einfaches Paket über IPv6: einzelnen Ping von Quelle zu Ziel an deren IPv6-Adresse senden. Bleibt aktiv, Rechtsklick: zurück zur Auswahl",
+    "pdu6Title": "Einfaches Paket über IPv6: einzelnen Ping von Quelle zu Ziel an deren IPv6-Adresse senden. Danach ist wieder die Auswahl aktiv.",
     "undo": "Zurück",
     "undoTitle": "Rückgängig (Strg+Z)",
     "redo": "Vor",

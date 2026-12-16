@@ -48,7 +48,7 @@ interface CheckBase {
 
 /** Müssen die Schüler in dieser Aufgabe (ganz oder bei einzelnen Regeln) selbst testen? */
 export function usesSelfTest(task: Task): boolean {
-  return !!task.selfTest || task.checks.some((c) => c.selfTest);
+  return !!task.selfTest || task.checks.some((c) => c.selfTest || c.type === 'packet' || c.type === 'answer');
 }
 
 /** Gerätereferenzen sind Geräte-IDs (Geräte aus dem Startnetz) oder Gerätenamen (neu hinzugefügte Geräte). */
@@ -120,14 +120,49 @@ export interface CleanCheck extends CheckBase {
   fix: string[];
 }
 
-export type Check = PingCheck | DhcpCheck | DnsCheck | HttpCheck | ConfigCheck | DeviceCountCheck | LinkCheck | CleanCheck;
+/**
+ * Paket angesehen (Beobachtungsaufgabe): Die Schüler müssen im Simulationsmodus ein Paket dieses Protokolls
+ * an diesem Gerät angeklickt haben (z. B. das verschlüsselte ESP-Paket am Internet-Switch).
+ * Zählt nur im Schülermodus; das Netz selbst prüft die Regel nicht.
+ */
+export interface PacketCheck extends CheckBase {
+  type: 'packet';
+  device: string;
+  /** Protokoll wie im Filter (ICMP, ARP, DNS …) oder ESP für verschlüsselte VPN-Pakete */
+  proto: string;
+}
+
+/**
+ * Antwortfeld (Wissens-Check): Die Schüler tippen eine Antwort in die Checkliste, z. B. eine IP-Adresse,
+ * die sie im Simulationsmodus abgelesen haben. Groß-/Kleinschreibung und Leerzeichen zählen nicht.
+ */
+export interface AnswerCheck extends CheckBase {
+  type: 'answer';
+  question: string;
+  /** Richtige Antworten, mehrere durch ; getrennt */
+  answers: string;
+}
+
+/** Schlüssel, unter dem die Antwort der Schüler gespeichert wird (unabhängig von Sprache und Regel-ID) */
+export const answerKey = (c: AnswerCheck): string => `answer:${c.answers.trim().toLowerCase()}`;
+
+/** Antwort vergleichbar machen: ohne Leerzeichen, klein geschrieben */
+export const normAnswer = (s: string): string => s.replace(/\s+/g, '').toLowerCase();
+
+/** Stimmt die Antwort mit einer der richtigen Antworten überein? */
+export function answerOk(c: AnswerCheck, given: string): boolean {
+  const g = normAnswer(given);
+  return !!g && c.answers.split(';').some((a) => normAnswer(a) === g);
+}
+
+export type Check = PingCheck | DhcpCheck | DnsCheck | HttpCheck | ConfigCheck | DeviceCountCheck | LinkCheck | CleanCheck | PacketCheck | AnswerCheck;
 export type CheckType = Check['type'];
 
 type DistOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 /** Regel ohne id (Omit verteilt sich über die Union) */
 export type CheckDraft = DistOmit<Check, 'id'>;
 
-const CHECK_TYPES: CheckType[] = ['ping', 'dhcp', 'dns', 'http', 'config', 'devices', 'link', 'clean'];
+const CHECK_TYPES: CheckType[] = ['ping', 'dhcp', 'dns', 'http', 'config', 'devices', 'link', 'clean', 'packet', 'answer'];
 
 /** Anzeigenamen der Regeltypen (aktuelle Sprache) */
 export const CHECK_TYPE_LABELS: Readonly<Record<CheckType, string>> = new Proxy({} as Record<CheckType, string>, {
@@ -251,6 +286,7 @@ export function normalizeRefs(c: Check, task: Task, topo: Topology): Check {
       return { ...c, from: r(c.from), to: findRef(topo, c.to) ? r(c.to) : c.to.trim() };
     case 'dhcp':
     case 'config':
+    case 'packet':
       return { ...c, device: r(c.device) };
     case 'dns':
     case 'http':
@@ -284,6 +320,10 @@ export function describeCheck(c: Check, topo: Topology): string {
       return t('task.d.link', { a: n(c.a), b: n(c.b) });
     case 'clean':
       return t('task.d.clean');
+    case 'packet':
+      return t('task.d.packet', { proto: c.proto, dev: n(c.device) });
+    case 'answer':
+      return c.question || t('task.d.answer');
     case 'config': {
       const dev = findRef(topo, c.device);
       const dn = n(c.device);

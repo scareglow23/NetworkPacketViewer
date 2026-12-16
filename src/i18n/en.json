@@ -230,6 +230,12 @@
     "lastTestOk": "your last test was successful",
     "lastTestFail": "your last test was not successful",
     "cleanOk": "solved cleanly",
+    "packetSeen": "viewed",
+    "notAnswered": "not answered yet",
+    "answerRight": "correct",
+    "answerWrong": "not correct yet",
+    "answerMissing": "no correct answer stored",
+    "packetNotSeen": "not viewed yet. Click the packet in simulation mode.",
     "cleanChanged": "Changed unnecessarily: {names}.",
     "cleanCabling": "The cabling was changed.",
     "cleanOpen": "Not solved cleanly yet."
@@ -1184,16 +1190,27 @@
       "title": "VPN between two sites",
       "text": "HQ (192.168.1.0/24) and branch (192.168.2.0/24) are connected via the internet. A VPN tunnel connects the two networks with encryption.\n\nA connection only counts once you have tested it yourself: with ping, nslookup or in the browser.",
       "pcHq": "PC HQ",
+      "rHq": "Router HQ",
+      "rBr": "Router Branch",
+      "swNet": "Switch Internet",
+      "swHq": "Switch HQ",
       "pcBr": "PC Branch",
       "t1": {
         "title": "1 · Setting up the tunnel",
-        "text": "The branch should reach the HQ intranet (192.168.1.20).\n\nStep 1: Test on PC Branch: ping 192.168.1.20\nIt fails. Private addresses are not routed on the internet.\n\nStep 2: Router HQ, tab “Config”, section VPN:\n  Peer 203.0.113.3\n  Own network 192.168.1.0/24\n  Remote network 192.168.2.0/24\n  Key: make one up\n  switch active on\n\nStep 3: Router Branch the same way, mirrored: peer 203.0.113.2, the two networks swapped, the same key.\n\nStep 4: Test on PC Branch:\n  ping 192.168.1.20\n  Browser: http://192.168.1.20\nTest on PC HQ: ping 192.168.2.10",
+        "text": "The branch should reach the HQ intranet (192.168.1.20).\n\nStep 1: Test on PC Branch: ping 192.168.1.20 (Intranet server)\nIt fails. Private addresses are not routed on the internet.\n\nStep 2: Router HQ, tab “Config”, section VPN:\n  Peer 203.0.113.3\n  Own network 192.168.1.0/24\n  Remote network 192.168.2.0/24\n  Key: make one up\n  switch active on\n\nStep 3: Router Branch the same way, mirrored: peer 203.0.113.2, the two networks swapped, the same key.\n\nStep 4: Test on PC Branch:\n  ping 192.168.1.20 (Intranet server)\n  Browser: http://192.168.1.20\nTest on PC HQ:\n  ping 192.168.2.10",
         "hint": "Both routers need an active VPN: the peer is the WAN address of the other router, the networks are swapped, the key is the same."
       },
       "t2": {
-        "title": "2 · The tunnel is not up",
-        "text": "The VPN is set up on both routers. Still the branch does not reach HQ.\n\nCompare the VPN settings of the two routers and fix the fault. Then test as in task 1.",
-        "hint": "The own network of one router must be the remote network of the other, and vice versa."
+        "title": "2 · The encrypted packet",
+        "text": "The tunnel is fully set up. Now you look at which IP addresses can be seen along the way.\n\nStep 1: In the sidebar on the right, click “🔍 Simulation”.\n\nStep 2: In the event list below, click “Detail”. Then switch off all protocols except ICMP. Afterwards only the “ICMP” button is coloured. This way you only see the ping.\n\nStep 3: In the toolbar at the top, click the envelope “Packet”. Then click PC Branch first and the Intranet server after that. PC Branch now sends a ping to the server.\n\nStep 4: Click the envelope at PC Branch right away. Look at the source IP address and the destination IP address and enter them in the checklist below.\n\nStep 5: Click “⏭ Step” until the envelope is on Switch Internet. Click the envelope there again. Look at the two IP addresses and enter them in the checklist below.\n\nStep 6: Switch back to “⏱ Realtime” and look at the results.",
+        "qPcSrc": "Source IP address at PC Branch",
+        "qPcDst": "Destination IP address at PC Branch",
+        "qNetSrc": "Source IP address at Switch Internet",
+        "qNetDst": "Destination IP address at Switch Internet",
+        "hAnswer": "Click the envelope at the named place. The addresses are in the IP header.",
+        "hIcmp": "View the packet at PC Branch: simulation on, only ICMP on, send the envelope “Packet” from PC Branch to the Intranet server and click the envelope at PC Branch right away.",
+        "hEsp": "Keep clicking “⏭ Step” until the envelope is on Switch Internet, and click it.",
+        "solved": "At PC Branch you see the real addresses: from PC Branch (192.168.2.10) to the Intranet server (192.168.1.20). Inside the encrypted tunnel you can no longer see these addresses. At Switch Internet there are only the public addresses of the two routers: from Router Branch (203.0.113.3) to Router HQ (203.0.113.2). The real packet is encrypted inside it, nobody on the internet can read it. Only Router HQ decrypts it and forwards it to the server."
       }
     },
     "xch": {
@@ -1207,6 +1224,18 @@
         "lClean": "Clean solution: nothing changed unnecessarily",
         "hClean": "Compare all settings with the network documentation. Undo changes that were not needed.",
         "solved": "Why? With the mask 255.255.0.0, every address 192.168.x.x belongs to the file server's own network, including the PCs (192.168.10.x, 192.168.20.x). So it tried to send its replies directly to them instead of to the default gateway. But since the PCs are not in its network at all, the replies never arrived."
+      }
+    },
+    "xcv": {
+      "title": "Challenge: Intranet not reachable",
+      "text": "Challenges are like real support cases: one ticket, one network, one fault. There is no more information. Find the cause yourself, for example with ping, tracert and the device settings.\n\nOnly a clean solution counts. If you change things that were not broken, you get no points for it. A connection only counts once you have tested it yourself.",
+      "t1": {
+        "title": "Ticket #2431 · Intranet not reachable",
+        "text": "From: Mr Yilmaz, branch (PC Branch)\n“Since the maintenance work yesterday I can no longer reach the HQ intranet. The colleagues in the HQ cannot reach my PC either.”\n\nNetwork documentation:\n  HQ 192.168.1.0/24, router WAN 203.0.113.2, intranet 192.168.1.20\n  Branch 192.168.2.0/24, router WAN 203.0.113.3\n  Both sites are connected by a VPN tunnel (IPsec).\n  The gateway is .1 in every network\n\nFix the fault. Only change what is really broken.",
+        "hPing": "Which packets does a router send into the tunnel? Compare the VPN settings of both routers with the network documentation.",
+        "lClean": "Clean solution: nothing unnecessary changed",
+        "hClean": "Compare all settings with the network documentation. Undo changes that were not necessary.",
+        "solved": "Why? A router only sends packets into the tunnel whose destination lies in the configured remote network. Router Branch had 192.168.10.0/24 there instead of 192.168.1.0/24. Packets to the intranet therefore went unencrypted to the internet, where private addresses are not routed."
       }
     }
   },
@@ -2083,7 +2112,9 @@
       "config": "Configuration value",
       "devices": "Number of devices",
       "link": "Cable connection",
-      "clean": "Clean solution (like model solution)"
+      "clean": "Clean solution (like model solution)",
+      "packet": "Packet viewed (simulation)",
+      "answer": "Answer field (knowledge question)"
     },
     "newTitle": "New task",
     "newText": "Describe here what the students should do.",
@@ -2129,7 +2160,9 @@
       "staticRoutes": "{dev}: static routes exactly {value}",
       "staticRoutesNone": "{dev}: no static routes",
       "trunkAllowed": "{dev} {port} is a trunk and only allows VLAN {list}",
-      "clean": "Clean solution: network matches the model solution"
+      "clean": "Clean solution: network matches the model solution",
+      "packet": "{proto} packet viewed at {dev}",
+      "answer": "Answer the question"
     },
     "corrupt": "The task/submission file is damaged.",
     "ipInNet": "IP address in network {net}"
@@ -2226,6 +2259,14 @@
     "fromPinger": "From (end device or router)",
     "cleanInfo": "Compares the students' network with the network that is on the workspace now (settings of all devices and cabling, without names and positions). So set up the model solution first. Devices that do not need fixing are named in the feedback if students change them.",
     "cleanTake": "Use workspace as model solution",
+    "atDevice": "At device",
+    "question": "Question",
+    "answers": "Correct answer(s)",
+    "answerInfo": "Students type their answer into the checklist. Separate several correct answers with ;. Case and spaces do not matter.",
+    "answerPlaceholder": "Answer",
+    "protocol": "Protocol",
+    "espProto": "ESP (encrypted, VPN)",
+    "packetInfo": "Met as soon as students click a packet of this protocol on a cable at this device in simulation mode. Only counts for students.",
     "solvedText": "Explanation after solving",
     "solvedTextPh": "optional: shown once everything is met, e.g. why the fault happened"
   },
@@ -2237,9 +2278,9 @@
     "cable": "Connect",
     "cableTitle": "Connect two devices – stays active, right-click: back to select",
     "pdu": "Packet",
-    "pduTitle": "Simple packet: send a single ping from source to destination – stays active, right-click: back to select",
+    "pduTitle": "Simple packet: send a single ping from source to destination. Afterwards select is active again.",
     "pdu6": "Packet IPv6",
-    "pdu6Title": "Simple packet over IPv6: send a single ping from source to destination to its IPv6 address. Stays active, right-click: back to select",
+    "pdu6Title": "Simple packet over IPv6: send a single ping from source to destination to its IPv6 address. Afterwards select is active again.",
     "undo": "Undo",
     "undoTitle": "Undo (Ctrl+Z)",
     "redo": "Redo",

@@ -133,6 +133,8 @@ Standardmaske 255.255.255.0.
 - {"type":"devices","deviceType":"pc","min":3}
 - {"type":"link","a":"PC1","b":"Switch1"}
 - {"type":"clean","points":3,"label":"Saubere Lösung"}   // Netz muss genau der "solution" entsprechen (Einstellungen + Kabel, ohne Namen/Positionen) – für Challenges gegen „Unsinn-Lösungen“
+- {"type":"packet","device":"Switch Internet","proto":"ESP"}   // Beobachtung: Schüler müssen im Simulationsmodus ein Paket dieses Protokolls (ICMP, ARP, DNS … oder ESP = verschlüsselt) an diesem Gerät anklicken; zählt nur im Schülermodus
+- {"type":"answer","question":"Ziel-IP am Switch Internet","answers":"203.0.113.2","label":"Ziel-IP am Switch Internet"}   // Wissens-Check: Schüler tippen die Antwort in die Checkliste; mehrere richtige Antworten mit ; trennen; Groß-/Kleinschreibung und Leerzeichen egal
 Funktionstests (ping/dhcp/dns/http) laufen in einer echten Simulation – jede funktionierende Lösung zählt.
 
 # Tipps für gute Aufgaben
