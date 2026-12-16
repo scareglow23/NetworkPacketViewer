@@ -208,9 +208,10 @@ svg.net.panning { cursor: grabbing; }
 }
 .sim h3 { margin: 4px 0 0; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .segmented { display: flex; }
-.segmented button { flex: 1; border-radius: 0; }
+.segmented button { flex: 1; border-radius: 0; position: relative; }
 .segmented button:first-child { border-radius: 6px 0 0 6px; }
-.segmented button:last-child { border-radius: 0 6px 6px 0; border-left: none; }
+.segmented button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.segmented button.active { z-index: 1; }
 .sim-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sim-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .speed { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
