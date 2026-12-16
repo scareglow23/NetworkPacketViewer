@@ -44,8 +44,8 @@
     { "id": "security", "learn": ["internet", "nat-pat", "firewall", "vpn-schritte"], "practice": ["firewall-dmz"], "fault": [], "networks": ["nat", "dmz", "dmzNat", "vpn", "vpnRa"] },
     { "id": "ipv6", "learn": ["ipv6-schritte", "ipv6-slaac", "ipv6-dhcp"], "practice": [], "fault": [], "networks": [] },
     { "id": "projects", "learn": [], "practice": ["firmennetz"], "fault": [], "networks": ["schule", "firmennetz"] },
-    { "id": "challenges", "learn": [], "practice": [], "fault": ["challenge-1"], "networks": [] },
-    { "id": "test", "learn": [], "practice": [], "fault": ["fehlersuche-dienste", "fehlersuche-internet", "challenge-vpn"], "networks": [] }
+    { "id": "challenges", "learn": [], "practice": [], "fault": ["challenge-1", "challenge-vpn"], "networks": [] },
+    { "id": "test", "learn": [], "practice": [], "fault": ["fehlersuche-dienste", "fehlersuche-internet"], "networks": [] }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },

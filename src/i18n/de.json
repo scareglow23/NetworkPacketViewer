@@ -44,6 +44,7 @@
     "wrongPassword": "Falsches Passwort.",
     "studentView": "Schüleransicht (Sperren aktiv). Zurück: Aufgabe-Menü → „Aufgabe bearbeiten“.",
     "confirmCloseTask": "Aufgabe schließen? Das Netz bleibt auf der Arbeitsfläche.",
+    "confirmCloseTaskClear": "Aufgabe schließen?",
     "startTaken": "Startnetz übernommen.",
     "confirmLoadStart": "Startnetz auf die Arbeitsfläche laden? Nicht gespeicherte Änderungen an der Lösung gehen verloren.",
     "confirmRestart": "Mit dem Startnetz von vorn beginnen? Dein bisheriger Stand geht verloren.",
@@ -1231,7 +1232,7 @@
       "text": "Challenges sind wie echte Supportfälle: ein Ticket, ein Netz, ein Fehler. Mehr Angaben gibt es nicht. Finde die Ursache selbst heraus, zum Beispiel mit ping, tracert und den Einstellungen der Geräte.\n\nGezählt wird nur eine saubere Lösung. Verstellst du Dinge, die gar nicht kaputt waren, gibt es dafür keine Punkte. Eine Verbindung zählt erst, wenn du sie selbst getestet hast.",
       "t1": {
         "title": "Ticket #2431 · Intranet nicht erreichbar",
-        "text": "Von: Herr Yilmaz, Filiale (PC Filiale)\n„Seit den Wartungsarbeiten gestern komme ich nicht mehr ins Intranet der Zentrale. Die Kollegen in der Zentrale erreichen meinen PC auch nicht.“\n\nNetzdokumentation:\n  Zentrale 192.168.1.0/24, Router WAN 203.0.113.2, Intranet 192.168.1.20\n  Filiale 192.168.2.0/24, Router WAN 203.0.113.3\n  Beide Standorte sind über einen VPN-Tunnel (IPsec) verbunden.\n  Das Gateway ist in jedem Netz die .1\n\nBehebe den Fehler. Ändere nur, was wirklich kaputt ist.",
+        "text": "Von: Herr Yilmaz, Filiale (PC Filiale)\n„Seit den Wartungsarbeiten gestern komme ich nicht mehr ins Intranet der Zentrale. Die Kollegen in der Zentrale erreichen meinen PC auch nicht.“\n\nNetzdokumentation:\n  Zentrale 192.168.1.0/24\n  Router Zentrale WAN 203.0.113.2\n  Intranet 192.168.1.20\n  Filiale 192.168.2.0/24\n  Router Filiale WAN 203.0.113.3\n  Gateway in jedem Netz: .1\n\nBeide Standorte sind über einen VPN-Tunnel (IPsec) verbunden.\n\nBehebe den Fehler. Ändere nur, was wirklich kaputt ist.",
         "hPing": "Welche Pakete schickt ein Router in den Tunnel? Vergleiche die VPN-Einstellungen beider Router mit der Netzdokumentation.",
         "lClean": "Saubere Lösung: nichts Unnötiges verändert",
         "hClean": "Vergleiche alle Einstellungen mit der Netzdokumentation. Mach Änderungen rückgängig, die nicht nötig waren.",

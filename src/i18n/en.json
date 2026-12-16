@@ -44,6 +44,7 @@
     "wrongPassword": "Wrong password.",
     "studentView": "Student view (locks active). Back: Task menu → “Edit task”.",
     "confirmCloseTask": "Close the task? The network stays on the workspace.",
+    "confirmCloseTaskClear": "Close the task?",
     "startTaken": "Starting network saved.",
     "confirmLoadStart": "Load the starting network onto the workspace? Unsaved changes to the solution will be lost.",
     "confirmRestart": "Start over with the starting network? Your current progress will be lost.",
@@ -1231,7 +1232,7 @@
       "text": "Challenges are like real support cases: one ticket, one network, one fault. There is no more information. Find the cause yourself, for example with ping, tracert and the device settings.\n\nOnly a clean solution counts. If you change things that were not broken, you get no points for it. A connection only counts once you have tested it yourself.",
       "t1": {
         "title": "Ticket #2431 · Intranet not reachable",
-        "text": "From: Mr Yilmaz, branch (PC Branch)\n“Since the maintenance work yesterday I can no longer reach the HQ intranet. The colleagues in the HQ cannot reach my PC either.”\n\nNetwork documentation:\n  HQ 192.168.1.0/24, router WAN 203.0.113.2, intranet 192.168.1.20\n  Branch 192.168.2.0/24, router WAN 203.0.113.3\n  Both sites are connected by a VPN tunnel (IPsec).\n  The gateway is .1 in every network\n\nFix the fault. Only change what is really broken.",
+        "text": "From: Mr Yilmaz, branch (PC Branch)\n“Since the maintenance work yesterday I can no longer reach the HQ intranet. The colleagues in the HQ cannot reach my PC either.”\n\nNetwork documentation:\n  HQ 192.168.1.0/24\n  Router HQ WAN 203.0.113.2\n  Intranet 192.168.1.20\n  Branch 192.168.2.0/24\n  Router Branch WAN 203.0.113.3\n  Gateway in every network: .1\n\nBoth sites are connected by a VPN tunnel (IPsec).\n\nFix the fault. Only change what is really broken.",
         "hPing": "Which packets does a router send into the tunnel? Compare the VPN settings of both routers with the network documentation.",
         "lClean": "Clean solution: nothing unnecessary changed",
         "hClean": "Compare all settings with the network documentation. Undo changes that were not necessary.",

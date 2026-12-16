@@ -1035,7 +1035,9 @@ export class App {
 
   closeTask(): void {
     if (!this.task) return;
-    if (!confirm(t('app.confirmCloseTask'))) return;
+    // Schüler: Das Aufgabennetz verschwindet mit der Aufgabe. Lehrkraft im Editor: Netz bleibt (z. B. zum Speichern)
+    const clear = this.taskMode !== 'author';
+    if (!confirm(t(clear ? 'app.confirmCloseTaskClear' : 'app.confirmCloseTask'))) return;
     this.stashFolderWork();
     this.task = null;
     this.taskMode = null;
@@ -1043,6 +1045,11 @@ export class App {
     this.catalogTask = null;
     this.saveTaskState();
     this.taskPanel.invalidate();
+    if (clear) {
+      // Aufgabe ist zu Ende: weder das Aufgabennetz noch frühere Schritte lassen sich zurückholen
+      this.replaceTopology({ devices: [], links: [] });
+      this.clearHistory();
+    }
     this.toolbar.render();
     this.renderAll();
   }
@@ -1158,6 +1165,13 @@ export class App {
     if (this.history[this.history.length - 1] === snap) return;
     this.history.push(snap);
     if (this.history.length > App.MAX_HISTORY) this.history.shift();
+    this.future = [];
+    this.toolbar?.render();
+  }
+
+  /** Verlauf leeren: Nur der aktuelle Stand bleibt, Rückgängig/Wiederholen sind danach leer */
+  clearHistory(): void {
+    this.history = [toJson(this.topo)];
     this.future = [];
     this.toolbar?.render();
   }
@@ -1669,6 +1683,7 @@ export class App {
       this.saveTaskState();
       this.taskPanel.invalidate();
       this.replaceTopology({ devices: [], links: [] });
+      this.clearHistory();
       this.toolbar.render();
       this.renderAll();
       return;
