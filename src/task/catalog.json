@@ -1,8 +1,6 @@
 {
   "tasks": [
     { "id": "erstes-netz", "fn": "firstNetwork", "i18n": "examples.t1" },
-    { "id": "dhcp", "fn": "dhcp", "i18n": "examples.t2" },
-    { "id": "dns", "fn": "dns", "i18n": "examples.t3" },
     { "id": "internet", "fn": "internet", "i18n": "examples.t4" },
     { "id": "dhcp-relay", "fn": "dhcpRelay", "i18n": "examples.t5" },
     { "id": "stp", "fn": "stpRedundancy", "i18n": "examples.t6" },
@@ -23,17 +21,28 @@
     { "id": "firewall-dmz", "fn": "firewallFolder", "i18n": "examples.fw" },
     { "id": "firmennetz", "fn": "firmennetzFolder", "i18n": "examples.ft" },
     { "id": "filialen-routing", "fn": "branchRoutingFolder", "i18n": "examples.ap" },
-    { "id": "vlan-erweiterung", "fn": "vlanExtensionFolder", "i18n": "examples.ve" }
+    { "id": "vlan-erweiterung", "fn": "vlanExtensionFolder", "i18n": "examples.ve" },
+    { "id": "ip-grundlagen", "fn": "ipBasicsFolder", "i18n": "examples.xip" },
+    { "id": "dhcp-schritte", "fn": "dhcpStepsFolder", "i18n": "examples.xdh" },
+    { "id": "dns-webserver", "fn": "dnsWebFolder", "i18n": "examples.xdn" },
+    { "id": "fehlersuche-dienste", "fn": "serviceFaultFolder", "i18n": "examples.xfd" },
+    { "id": "fehlersuche-internet", "fn": "internetFaultFolder", "i18n": "examples.xfi" },
+    { "id": "l3switch-schritte", "fn": "l3SwitchFolder", "i18n": "examples.xl3" },
+    { "id": "rip-schritte", "fn": "ripFolder", "i18n": "examples.xri" },
+    { "id": "wlan-schritte", "fn": "wlanFolder", "i18n": "examples.xwl" },
+    { "id": "ipv6-schritte", "fn": "ipv6BasicsFolder", "i18n": "examples.xv6" },
+    { "id": "vpn-schritte", "fn": "vpnFolder", "i18n": "examples.xvp" }
   ],
   "topics": [
-    { "id": "start", "learn": ["erstes-netz"], "practice": [], "fault": ["fehlersuche-1"], "networks": ["klein", "wlan"] },
+    { "id": "start", "learn": ["erstes-netz", "ip-grundlagen"], "practice": [], "fault": ["fehlersuche-1"], "networks": ["klein", "wlan"] },
     { "id": "switch", "learn": ["der-switch", "stp"], "practice": ["vlan-erweiterung"], "fault": ["fehlersuche-vlan"], "networks": ["hub", "sturm", "vlan"] },
     { "id": "subnetting", "learn": [], "practice": ["subnetting-planen"], "fault": ["fehlersuche-subnetting"], "networks": ["subnetze"] },
     { "id": "routing", "learn": ["routing-schritte", "router-on-a-stick"], "practice": ["filialen-routing"], "fault": ["fehlersuche-routing"], "networks": ["routing", "rip", "l3switch"] },
-    { "id": "services", "learn": ["dhcp", "dns", "dhcp-relay"], "practice": [], "fault": [], "networks": ["dhcp", "dns"] },
+    { "id": "services", "learn": ["dhcp-schritte", "dns-webserver", "dhcp-relay"], "practice": [], "fault": [], "networks": ["dhcp", "dns"] },
     { "id": "security", "learn": ["internet", "nat-pat", "firewall"], "practice": ["firewall-dmz"], "fault": [], "networks": ["nat", "dmz", "dmzNat", "vpn", "vpnRa"] },
     { "id": "ipv6", "learn": ["ipv6-slaac", "ipv6-dhcp"], "practice": [], "fault": [], "networks": [] },
-    { "id": "projects", "learn": [], "practice": ["firmennetz"], "fault": [], "networks": ["schule", "firmennetz"] }
+    { "id": "projects", "learn": [], "practice": ["firmennetz"], "fault": [], "networks": ["schule", "firmennetz"] },
+    { "id": "test", "learn": ["l3switch-schritte", "rip-schritte", "wlan-schritte", "ipv6-schritte", "vpn-schritte"], "practice": [], "fault": ["fehlersuche-dienste", "fehlersuche-internet"], "networks": [] }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },

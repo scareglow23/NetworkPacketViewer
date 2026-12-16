@@ -1505,7 +1505,7 @@ export class DeviceDialog {
             this.commit();
             this.renderTab();
           },
-          'www.schule.lan 192.168.1.10',
+          'intranet.lan 192.168.1.50',
         ),
         h('p', { class: 'muted' }, t('dialog.dnsForward')),
       ),

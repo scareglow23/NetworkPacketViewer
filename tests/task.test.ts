@@ -3,7 +3,7 @@ import { createExample } from '../src/model/example';
 import { connect, createDevice, type Topology } from '../src/model/topology';
 import { decodeFile, encodeResultFile, encodeTaskFile, emptyTask, resultHash, type Check } from '../src/model/task';
 import { evaluate, score, suggestChecks } from '../src/task/checker';
-import { EXAMPLE_TASKS } from '../src/task/examples';
+import { EXAMPLE_TASKS, internet } from '../src/task/examples';
 import { Engine } from '../src/sim/engine';
 import type { HostDevice } from '../src/sim/devices/host';
 
@@ -155,7 +155,7 @@ describe('Routing über zwei Router', () => {
 describe('Default-Route als statische Route', () => {
   it('„0.0.0.0 0.0.0.0 203.0.113.1“ zählt wie das Feld Default-Route (Aufgabe „Ab ins Internet“)', async () => {
     const { evaluate: ev, score: sc } = await import('../src/task/checker');
-    const ex = EXAMPLE_TASKS[3];
+    const ex = internet();
     const t = structuredClone(ex.task.start);
     const r = t.devices.find((d) => d.type === 'router')!;
     r.ports[2].ip = '203.0.113.2';

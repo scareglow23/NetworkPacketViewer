@@ -478,22 +478,6 @@
       "h2": "Ist PC1 per Kabel mit dem Switch verbunden?",
       "h3": "Liegen beide IP-Adressen im selben Netz? Ist die Subnetzmaske richtig?"
     },
-    "t2": {
-      "title": "DHCP",
-      "text": "PC, Notebook und Handy sollen ihre IP-Adresse automatisch vom Router bekommen.\n\n1. Router → Konfiguration → DHCP: DHCP-Server „aktiv“ einschalten (Start 192.168.1.100, 50 Adressen, Gateway 192.168.1.1).\n2. PC0 ist noch auf feste Adresse eingestellt: Konfiguration → „automatisch (DHCP)“.\n3. Prüfe mit „ipconfig“ in der Eingabeaufforderung, welche Adresse die Geräte bekommen haben (neu anfordern: „ipconfig /renew“).\n4. Teste mit „ping“ vom Notebook zu PC0.",
-      "h1": "Router → Konfiguration → DHCP → „aktiv“",
-      "h2": "Liegt die Start-Adresse des Bereichs im Netz des Routers (192.168.1.x)?",
-      "h3": "PC0 → Konfiguration → IP-Adresse „automatisch (DHCP)“",
-      "h4": "Haben beide Geräte eine Adresse aus 192.168.1.0/24? Mit „ipconfig“ nachsehen."
-    },
-    "t3": {
-      "title": "DNS",
-      "page": "Geschafft – DNS und HTTP funktionieren!",
-      "text": "Notebook und PC sollen den Schulserver über seinen Namen www.schule.lan erreichen. DHCP läuft schon, der Server hat die feste Adresse 192.168.1.10.\n\n1. Server → Dienste → DNS-Server: „aktiv“ einschalten und den Eintrag „www.schule.lan 192.168.1.10“ anlegen.\n2. Router → Konfiguration → DHCP: als DNS-Server 192.168.1.10 eintragen – so bekommt das Notebook ihn automatisch (danach „ipconfig /renew“).\n3. PC0 hat eine feste Adresse: Dort den DNS-Server 192.168.1.10 von Hand eintragen.\n4. Teste mit „nslookup www.schule.lan“ und öffne die Seite im Browser des Notebooks.",
-      "h1": "Server → Dienste → DNS-Server „aktiv“, Eintrag „www.schule.lan 192.168.1.10“",
-      "h2": "Gibt der DHCP-Server des Routers den DNS-Server 192.168.1.10 weiter? Stimmt der DNS-Eintrag?",
-      "h3": "PC0 → Konfiguration → DNS-Server 192.168.1.10"
-    },
     "t4": {
       "title": "Ab ins Internet",
       "text": "Das Schulnetz funktioniert intern, aber niemand kommt ins Internet.\n\nDer Provider hat euch folgende Daten gegeben:\n  WAN-Adresse: 203.0.113.2 / 255.255.255.252 (/30)\n  Gateway des Providers: 203.0.113.1\n\nKonfiguriere den WAN-Port des Routers, die Default-Route und NAT.\nTipp: Eine Default-Route ist eine statische Route ins Netz 0.0.0.0 mit der Maske 0.0.0.0 – sie passt auf jedes Ziel.\nPrüfe mit „tracert www.example.com“, welchen Weg die Pakete nehmen.",
@@ -996,6 +980,220 @@
       "upper": "Obergeschoss",
       "servers": "Servernetz",
       "students": "Schülernetz"
+    },
+    "xip": {
+      "title": "IP-Adresse und Subnetzmaske",
+      "text": "Zwei kurze Aufgaben: Adressen vergeben und verstehen, was die Subnetzmaske macht.\n\nEine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.",
+      "t1": {
+        "title": "1 · Adressen vergeben",
+        "text": "Drei PCs hängen an einem Switch. Sie haben noch keine IP-Adresse.\n\nSchritt 1: Doppelklicke auf PC1, Reiter „Konfiguration“. Trage ein:\n  IP-Adresse 192.168.1.11\n  Subnetzmaske 255.255.255.0\n\nSchritt 2: Gib PC2 die Adresse 192.168.1.12 und PC3 die Adresse 192.168.1.13, jeweils mit derselben Maske.\n\nSchritt 3: Teste in der Eingabeaufforderung von PC1:\n  ping 192.168.1.12\n  ping 192.168.1.13\n\nMerke: Im selben Netz hat jedes Gerät eine eigene Adresse. Der Netzanteil (hier 192.168.1) ist bei allen gleich.",
+        "hIp": "PC1 bekommt 192.168.1.11, PC2 192.168.1.12, PC3 192.168.1.13.",
+        "hPing": "Haben alle drei PCs eine Adresse und die Maske 255.255.255.0? Teste an PC1 mit ping."
+      },
+      "t2": {
+        "title": "2 · Die Subnetzmaske entscheidet",
+        "text": "PC1 hat die Adresse 192.168.1.11, PC2 die Adresse 192.168.2.12. Beide haben die Maske 255.255.255.0 (/24).\n\nSchritt 1: Pinge von PC1 aus PC2 an: ping 192.168.2.12\nEs klappt nicht. Bei /24 bilden die ersten drei Zahlen den Netzanteil. 192.168.1 und 192.168.2 sind also verschiedene Netze, und ohne Router geht nichts von einem Netz ins andere.\n\nSchritt 2: Ändere bei beiden PCs die Subnetzmaske auf 255.255.0.0 (/16). Jetzt bilden nur die ersten zwei Zahlen den Netzanteil.\n\nSchritt 3: Teste noch einmal an PC1: ping 192.168.2.12\n\nMerke: Erst die Maske legt fest, welcher Teil der Adresse das Netz angibt.",
+        "hMask": "Beide PCs brauchen die Maske 255.255.0.0.",
+        "hPing": "Haben beide PCs die Maske 255.255.0.0? Teste an PC1 mit ping 192.168.2.12."
+      }
+    },
+    "xdh": {
+      "title": "DHCP Schritt für Schritt",
+      "text": "Ein Server verteilt die Adressen. Du schaltest ihn ein, erweiterst seinen Bereich und lässt ihn Gateway und DNS-Server mitteilen.\n\nEine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.",
+      "t1": {
+        "title": "1 · Der DHCP-Server",
+        "text": "PC1 und PC2 haben noch keine Adresse. Sie sollen sie automatisch vom DHCP-Server bekommen.\n\nVorab: Stelle oben in der Leiste auf „⏱ Echtzeit“.\n\nSchritt 1: Doppelklicke auf den DHCP-Server und öffne den Reiter „Dienste“. Klappe den Abschnitt „DHCP“ auf. Die Werte sind schon eingetragen (Start-Adresse 192.168.1.100, 50 Adressen). Setze den Haken bei „aktiv“.\n\nSchritt 2: Doppelklicke auf PC1, öffne den Reiter „Konfiguration“ und stelle auf „Automatisch“. Mach dasselbe bei PC2.\n\nSchritt 3: Gib an PC1 in der Eingabeaufforderung ipconfig ein. Du siehst die Adresse, die PC1 bekommen hat.\n\nSchritt 4: Teste an PC1: ping 192.168.1.10",
+        "hServer": "DHCP-Server, Reiter „Dienste“: Haken bei „aktiv“.",
+        "hClient": "Steht der PC auf „Automatisch“? Ist der DHCP-Server aktiv?",
+        "hPing": "Hat PC1 eine Adresse aus 192.168.1.100 bis 192.168.1.149? Teste an PC1 mit ping 192.168.1.10."
+      },
+      "t2": {
+        "title": "2 · Wenn die Adressen ausgehen",
+        "text": "Der DHCP-Server vergibt nur 2 Adressen. PC1 und PC2 haben sie schon. Jetzt kommt PC3 dazu.\n\nSchritt 1: Doppelklicke auf PC3, Reiter „Konfiguration“: „Automatisch“. Gib dann an PC3 ipconfig ein. PC3 hat eine Adresse, die mit 169.254 beginnt (APIPA). Die hat er sich selbst gegeben, weil er vom DHCP-Server keine Adresse bekommen hat. Damit erreicht er niemanden.\n\nSchritt 2: Doppelklicke auf den DHCP-Server, Reiter „Dienste“, Abschnitt „DHCP“ aufklappen. Stelle „Anzahl Adressen“ auf 20.\n\nSchritt 3: Fordere an PC3 eine neue Adresse an: ipconfig /renew\n\nSchritt 4: Teste an PC3: ping 192.168.1.10",
+        "hClient": "PC3, Reiter „Konfiguration“: „Automatisch“ wählen.",
+        "hPool": "Hat der DHCP-Server noch freie Adressen? Erhöhe die Anzahl und gib an PC3 ipconfig /renew ein.",
+        "hPing": "Hat PC3 jetzt eine Adresse aus 192.168.1.0/24? Teste an PC3 mit ping 192.168.1.10."
+      },
+      "t3": {
+        "title": "3 · Gateway und DNS per DHCP",
+        "text": "Die PCs bekommen ihre Adresse vom DHCP-Server, kommen aber nicht ins Internet.\n\nSchritt 1: Gib an PC1 ipconfig ein. Standard-Gateway und DNS-Server sind leer, weil der Server sie nicht mitschickt.\n\nSchritt 2: Doppelklicke auf den DHCP-Server, Reiter „Dienste“, Abschnitt „DHCP“ aufklappen. Trage ein:\n  Gateway 192.168.1.1 (der Router)\n  DNS-Server 8.8.8.8\n\nSchritt 3: Gib an PC1 ipconfig /renew ein und danach ipconfig.\n\nSchritt 4: Teste an PC1: ping 8.8.8.8 (braucht das Gateway)\n\nSchritt 5: Doppelklicke auf PC1, Reiter „Browser“. Tippe www.example.com in die Adresszeile und klicke auf „Öffnen“. Das braucht zusätzlich den DNS-Server.",
+        "hGw": "Schickt der DHCP-Server das Gateway 192.168.1.1 mit? Danach an PC1 ipconfig /renew.",
+        "hDns": "Schickt der DHCP-Server den DNS-Server 8.8.8.8 mit? Danach an PC1 ipconfig /renew und www.example.com im Browser öffnen."
+      }
+    },
+    "xdn": {
+      "title": "DNS und Webserver",
+      "text": "Vom Webserver über einen eigenen Namen bis zu Namen aus dem Internet. Jede Aufgabe baut auf der vorigen auf.\n\nEine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.",
+      "pageTitle": "Schulserver",
+      "pageText": "Diese Seite kommt vom Webserver im Schulnetz.",
+      "t1": {
+        "title": "1 · Eine Webseite im Netz",
+        "text": "Der Webserver hat die Adresse 192.168.1.10. Sein Webserver-Dienst ist noch aus.\n\nSchritt 1: Doppelklicke auf den Webserver, Reiter „Dienste“. Schalte den Webserver ein.\n\nSchritt 2: Öffne an PC1 den Reiter „Browser“ und rufe auf: http://192.168.1.10",
+        "hHttp": "Webserver, Reiter „Dienste“: Webserver (HTTP) aktiv.",
+        "hBrowse": "Ist der Webserver eingeschaltet? Öffne die Seite im Browser von PC1."
+      },
+      "t2": {
+        "title": "2 · Ein Name für den Server",
+        "text": "Statt der Adresse soll man www.schule.lan eintippen können. Dafür braucht es einen DNS-Server. Er übersetzt Namen in IP-Adressen.\n\nSchritt 1: Doppelklicke auf den Webserver, Reiter „Dienste“, Abschnitt „DNS-Server“ aufklappen. Setze den Haken bei „aktiv“ und trage bei den Einträgen ein:\nwww.schule.lan 192.168.1.10\n\nSchritt 2: Doppelklicke auf PC1, Reiter „Konfiguration“: DNS-Server 192.168.1.10\n\nSchritt 3: Teste an PC1:\nReiter „Eingabeaufforderung“: nslookup www.schule.lan\nReiter „Browser“: www.schule.lan in die Adresszeile tippen und auf „Öffnen“ klicken.",
+        "hDns": "Webserver, Reiter „Dienste“: DNS-Server aktiv.",
+        "hRecord": "Eintrag im DNS-Server: www.schule.lan 192.168.1.10",
+        "hPcDns": "PC1 muss wissen, wen er nach Namen fragt: DNS-Server 192.168.1.10.",
+        "hLookup": "DNS-Server aktiv, Eintrag vorhanden, bei PC1 als DNS-Server eingetragen? Teste mit nslookup www.schule.lan."
+      },
+      "t3": {
+        "title": "3 · Namen aus dem Internet",
+        "text": "PC1 fragt jetzt den eigenen Server nach allen Namen. www.schule.lan klappt, www.example.com aber nicht.\n\nSchritt 1: Doppelklicke auf PC1, Reiter „Eingabeaufforderung“: nslookup www.example.com\nDer Server kennt den Namen nicht.\n\nSchritt 2: Doppelklicke auf den Webserver, Reiter „Konfiguration“: DNS-Server 8.8.8.8\nNamen, die er nicht kennt, fragt der Server jetzt dort nach (Weiterleitung).\n\nSchritt 3: Teste an PC1:\nReiter „Eingabeaufforderung“: nslookup www.example.com\nReiter „Browser“: erst www.example.com öffnen, dann www.schule.lan.",
+        "hForward": "Der Webserver braucht selbst einen DNS-Server (8.8.8.8), an den er unbekannte Namen weiterleitet.",
+        "hLocal": "www.schule.lan muss weiter funktionieren. Ist der Eintrag noch da?"
+      },
+      "t4": {
+        "title": "4 · Die DNS-Anfrage beobachten",
+        "text": "Im Simulationsmodus siehst du, welchen Weg die Frage nach www.example.com nimmt.\n\nSchritt 1: Schalte oben auf „🔍 Simulation“. Wähle in der Seitenleiste „Detail“ und schalte bei den Protokollen nur „DNS“ ein, alle anderen aus.\n\nSchritt 2: Doppelklicke auf PC1, Reiter „Eingabeaufforderung“: nslookup www.example.com\nSchließe danach das Fenster von PC1.\n\nSchritt 3: Klicke immer wieder auf „⏭ Schritt“.\nBeobachte: PC1 fragt den Webserver. Der kennt den Namen nicht und fragt 8.8.8.8 im Internet. Die Antwort läuft denselben Weg zurück.\n\nSchritt 4: Schalte wieder auf „⏱ Echtzeit“.",
+        "hint": "Gib an PC1 nslookup www.example.com ein und klicke dich mit „⏭ Schritt“ durch."
+      }
+    },
+    "xfd": {
+      "title": "Fehlersuche: DHCP, DNS und Web",
+      "text": "Der Router verteilt Adressen per DHCP, der Server beantwortet DNS-Anfragen und liefert die Seite www.schule.lan.\n\nJede Aufgabe ist ein eigenes kleines Netz mit genau einem Fehler. Finde ihn mit ipconfig, ping, nslookup und dem Browser und behebe ihn. Eine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.",
+      "t1": {
+        "title": "1 · Name unbekannt",
+        "text": "An PC2 öffnet der Browser http://192.168.1.10, aber nicht www.schule.lan. An PC1 klappt beides.",
+        "hint": "Vergleiche die Konfiguration von PC1 (ipconfig) und PC2. Wen fragt PC2 nach Namen?"
+      },
+      "t2": {
+        "title": "2 · Keine Adresse",
+        "text": "PC1 bekommt keine Adresse vom Router. ipconfig zeigt eine Adresse, die mit 169.254 beginnt.",
+        "hint": "Sieh dir den DHCP-Bereich des Routers genau an. Liegt er im Netz des Routers?"
+      },
+      "t3": {
+        "title": "3 · Die Seite lädt nicht",
+        "text": "ping www.schule.lan klappt an beiden PCs. Im Browser erscheint die Seite aber nicht.",
+        "hint": "Der Name wird aufgelöst und der Server antwortet. Welcher Dienst liefert die Webseite?"
+      },
+      "t4": {
+        "title": "4 · Der Name führt ins Leere",
+        "text": "nslookup www.schule.lan liefert eine Antwort, aber der Browser findet die Seite nicht.",
+        "hint": "Welche Adresse liefert nslookup? Welche Adresse hat der Server?"
+      }
+    },
+    "xfi": {
+      "title": "Fehlersuche: Internetzugang",
+      "text": "PC1 und PC2 sollen über den Router ins Internet. Der Provider hat dem Router die WAN-Adresse 203.0.113.2/30 gegeben, sein Gateway ist 203.0.113.1.\n\nJede Aufgabe ist ein eigenes kleines Netz mit genau einem Fehler. Finde ihn mit ipconfig, ping, nslookup und dem Browser und behebe ihn. Eine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.\nTipp: tracert 8.8.8.8 zeigt, wie weit die Pakete kommen.",
+      "t1": {
+        "title": "1 · Bis zum Router und nicht weiter",
+        "text": "PC1 erreicht den Router, aber keine Adresse im Internet.",
+        "hint": "Die PCs haben private Adressen. Was muss der Router mit ihnen machen, bevor die Pakete ins Internet gehen?"
+      },
+      "t2": {
+        "title": "2 · Der Router weiß nicht wohin",
+        "text": "PC1 erreicht den Router, aber keine Adresse im Internet. tracert endet mit einer Meldung des Routers.",
+        "hint": "Sieh dir die Routingtabelle des Routers an (Reiter „Status“). Kennt er einen Weg für unbekannte Ziele?"
+      },
+      "t3": {
+        "title": "3 · Nur ein PC kommt nicht raus",
+        "text": "PC2 kommt ins Internet, PC1 nicht. Im eigenen Netz erreicht PC1 alle Geräte.",
+        "hint": "Vergleiche ipconfig an PC1 und PC2."
+      },
+      "t4": {
+        "title": "4 · Der Provider antwortet nicht",
+        "text": "Kein PC kommt ins Internet. Der Router hat NAT und eine Default-Route.",
+        "hint": "Vergleiche die WAN-Adresse des Routers mit den Daten des Providers."
+      }
+    },
+    "xl3": {
+      "title": "Routing mit dem Layer-3-Switch",
+      "text": "Ein Layer-3-Switch kann selbst zwischen VLANs routen. Du richtest das Routing ein und schließt einen zweiten Switch an.\n\nEine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.",
+      "t1": {
+        "title": "1 · Routing zwischen VLANs",
+        "text": "Die Ports des L3Switch sind schon den VLANs zugeordnet: PC1 und PC2 in VLAN 10 (192.168.10.0/24), PC3 und PC4 in VLAN 20 (192.168.20.0/24).\n\nSchritt 1: L3Switch, Reiter „Konfiguration“: Lege mit „+ VLAN-Schnittstelle“ zwei Schnittstellen an:\n  VLAN 10: 192.168.10.1 / 255.255.255.0\n  VLAN 20: 192.168.20.1 / 255.255.255.0\n\nSchritt 2: Trage bei jedem PC die Adresse seiner VLAN-Schnittstelle als Standard-Gateway ein.\n\nSchritt 3: Teste:\n  PC1: ping 192.168.10.1\n  PC3: ping 192.168.20.1\n  PC1: ping 192.168.20.11 (PC3)\n  PC4: ping 192.168.10.12 (PC2)\n\nMerke: Jede VLAN-Schnittstelle ist das Gateway ihres VLANs.",
+        "hSvi": "L3Switch: Gibt es die VLAN-Schnittstellen für VLAN 10 (192.168.10.1) und VLAN 20 (192.168.20.1)?",
+        "hGw": "VLAN 10 hat das Gateway 192.168.10.1, VLAN 20 das Gateway 192.168.20.1.",
+        "hPing": "Haben alle PCs das Gateway ihres VLANs? Teste selbst mit ping."
+      },
+      "t2": {
+        "title": "2 · Ein zweiter Switch per Trunk",
+        "text": "Im OG steht Switch-OG mit PC5 (VLAN 10) und PC6 (VLAN 20). Die PCs sind fertig eingerichtet, es fehlt die Verbindung zum L3Switch.\n\nSchritt 1: Verbinde den L3Switch mit Switch-OG. Das Kabel steckt am L3Switch an Gi0/5 und am Switch-OG an Fa0/3.\n\nSchritt 2: Stelle beide Ports auf „Trunk“. Ein Trunk transportiert mehrere VLANs über ein Kabel.\n\nSchritt 3: Teste:\n  PC5: ping 192.168.10.11 (PC1)\n  PC6: ping 192.168.20.11 (PC3)\n  PC5: ping 192.168.20.12 (PC4)",
+        "hLink": "Werkzeug „Verbindung“: L3Switch mit Switch-OG verbinden.",
+        "hTrunk": "Gi0/5 am L3Switch und Fa0/3 am Switch-OG müssen Trunks sein.",
+        "hPing": "Steckt das Kabel an Gi0/5 und Fa0/3, und sind beide Ports Trunks?"
+      }
+    },
+    "xri": {
+      "title": "Dynamisches Routing mit RIP",
+      "text": "Drei Router in einer Reihe, Router A hängt am Internet. Statt Routen von Hand einzutragen, tauschen die Router ihre Netze mit RIP selbst aus. Jede Aufgabe baut auf der vorigen auf.\n\nEine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.",
+      "t1": {
+        "title": "1 · RIP einschalten",
+        "text": "Alle Adressen sind eingetragen, aber kein Router kennt fremde Netze.\n\nSchritt 1: Schalte an Router A und Router B im Reiter „Konfiguration“ „RIP aktiv“ ein.\n\nSchritt 2: Sieh dir an Router A im Reiter „Status“ die Routingtabelle an. Netz 192.168.2.0/24 steht dort mit R. R heißt: von RIP gelernt.\n\nSchritt 3: Teste:\n  PC A: ping 192.168.2.10 (PC B)\n  PC B: ping 192.168.1.10 (PC A)",
+        "hRip": "RIP muss an beiden Routern eingeschaltet sein.",
+        "hPing": "Ist RIP an Router A und Router B aktiv? Teste selbst mit ping."
+      },
+      "t2": {
+        "title": "2 · Ein Router kommt dazu",
+        "text": "Router C ist angeschlossen, aber RIP ist dort noch aus.\n\nSchritt 1: Schalte an Router C RIP ein.\n\nSchritt 2: Sieh dir die Routingtabelle von Router A an. Netz 192.168.3.0/24 ist dazugekommen, ohne dass du an Router A etwas geändert hast.\n\nSchritt 3: Teste:\n  PC A: ping 192.168.3.10 (PC C)\n  PC C: ping 192.168.2.10 (PC B)",
+        "hRip": "Router C, Reiter „Konfiguration“: RIP aktiv.",
+        "hPing": "Ist RIP an Router C aktiv? Teste selbst mit ping."
+      },
+      "t3": {
+        "title": "3 · Der Weg ins Internet",
+        "text": "Router A hat eine Default-Route zum Provider. Router B und Router C kennen den Weg ins Internet noch nicht.\n\nSchritt 1: Schalte an Router A „Eigene Default-Route an die anderen Router weitergeben“ ein.\n\nSchritt 2: Sieh dir die Routingtabelle von Router C an. Die Default-Route 0.0.0.0/0 steht dort mit R.\n\nSchritt 3: Teste:\n  PC C: ping www.example.com\n  PC B: ping 8.8.8.8",
+        "hDefault": "Router A muss seine Default-Route per RIP an die anderen Router weitergeben."
+      }
+    },
+    "xwl": {
+      "title": "WLAN einrichten",
+      "text": "Ein Access Point verbindet WLAN-Geräte mit dem Kabelnetz. Der Router verteilt die Adressen per DHCP.\n\nEine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.",
+      "nb1": "Notebook1",
+      "nb2": "Notebook2",
+      "phone": "Handy1",
+      "room1": "Raum 1",
+      "room2": "Raum 2",
+      "t1": {
+        "title": "1 · Das Funknetz",
+        "text": "AP1 hängt am Switch, hat aber noch kein Funknetz. Notebook1 ist schon auf WLAN gestellt.\n\nSchritt 1: AP1, Reiter „Konfiguration“:\n  SSID Schule\n  Passwort geheim123\n\nSchritt 2: Notebook1, Reiter „Konfiguration“: Trage dieselbe SSID und dasselbe Passwort ein.\n\nSchritt 3: Teste an Notebook1:\n  ipconfig\n  ping 192.168.1.1",
+        "hWlan": "SSID und Passwort müssen an AP1 und Notebook1 genau gleich sein (Groß- und Kleinschreibung beachten)."
+      },
+      "t2": {
+        "title": "2 · Außer Reichweite",
+        "text": "Handy1 ist richtig eingestellt, bekommt aber keine Verbindung.\n\nSchritt 1: Klicke AP1 an. Der Kreis zeigt seine Reichweite.\n\nSchritt 2: Ziehe Handy1 in den Kreis.\n\nSchritt 3: Teste an Handy1:\n  ipconfig\n  ping 192.168.1.1",
+        "hRange": "Steht Handy1 im Kreis um AP1?"
+      },
+      "t3": {
+        "title": "3 · Ein zweiter Access Point",
+        "text": "Notebook2 steht in Raum 2. Das ist zu weit weg für AP1, und das Notebook soll dort bleiben.\n\nSchritt 1: Setze einen neuen Access Point in Raum 2 und verbinde ihn mit dem Switch.\n\nSchritt 2: Gib ihm dieselbe SSID und dasselbe Passwort wie AP1.\n\nSchritt 3: Teste an Notebook2:\n  ipconfig\n  ping 192.168.1.1\n\nMerke: Mehrere Access Points mit gleicher SSID bilden ein gemeinsames Funknetz.",
+        "hAp": "Steht der neue Access Point nah genug an Notebook2, ist er mit dem Switch verbunden, und hat er SSID Schule und Passwort geheim123?"
+      }
+    },
+    "xv6": {
+      "title": "IPv6 Grundlagen",
+      "text": "IPv6-Adressen von Hand vergeben, erst in einem Netz, dann über einen Router.\n\nEine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.",
+      "t1": {
+        "title": "1 · IPv6-Adressen von Hand",
+        "text": "PC1 und PC2 stehen bei IPv6 auf „Statisch“, haben aber noch keine Adresse.\n\nSchritt 1: PC1, Reiter „Konfiguration“, Bereich IPv6:\n  IPv6-Adresse 2001:db8:1::11\n  Präfixlänge 64\n\nSchritt 2: PC2 bekommt 2001:db8:1::12 mit Präfixlänge 64.\n\nSchritt 3: Teste an PC1: ping 2001:db8:1::12\n\nMerke: :: ersetzt eine Folge von Nullblöcken. Die Präfixlänge /64 entspricht der Subnetzmaske. Die ersten 64 Bit (2001:db8:1:0) sind das Netz.",
+        "hAddr": "PC1 bekommt 2001:db8:1::11/64, PC2 2001:db8:1::12/64.",
+        "hPing": "Haben beide PCs ihre Adresse mit Präfixlänge 64? Teste an PC1 mit ping 2001:db8:1::12."
+      },
+      "t2": {
+        "title": "2 · Ein Router für zwei IPv6-Netze",
+        "text": "Netz 2001:db8:1::/64 (PC1, PC2) und Netz 2001:db8:2::/64 (PC3) hängen am Router. Der Router hat noch keine IPv6-Adressen.\n\nSchritt 1: Router, Reiter „Konfiguration“:\n  Gi0/0: 2001:db8:1::1 / 64\n  Gi0/1: 2001:db8:2::1 / 64\n\nSchritt 2: Trage als Standard-Gateway (IPv6) ein:\n  PC1 und PC2: 2001:db8:1::1\n  PC3: 2001:db8:2::1\n\nSchritt 3: Teste:\n  PC1: ping 2001:db8:1::1\n  PC1: ping 2001:db8:2::13 (PC3)\n  PC3: ping 2001:db8:1::12 (PC2)",
+        "hRouter": "Router: Gi0/0 bekommt 2001:db8:1::1/64, Gi0/1 2001:db8:2::1/64.",
+        "hGw": "Haben alle PCs die Router-Adresse ihres Netzes als Standard-Gateway (IPv6)?"
+      }
+    },
+    "xvp": {
+      "title": "VPN zwischen zwei Standorten",
+      "text": "Zentrale (192.168.1.0/24) und Filiale (192.168.2.0/24) sind über das Internet verbunden. Ein VPN-Tunnel verbindet die beiden Netze verschlüsselt.\n\nEine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.",
+      "pcHq": "PC Zentrale",
+      "pcBr": "PC Filiale",
+      "t1": {
+        "title": "1 · Den Tunnel einrichten",
+        "text": "Die Filiale soll das Intranet der Zentrale (192.168.1.20) erreichen.\n\nSchritt 1: Teste an PC Filiale: ping 192.168.1.20\nEs klappt nicht. Private Adressen werden im Internet nicht geroutet.\n\nSchritt 2: Router Zentrale, Reiter „Konfiguration“, Bereich VPN:\n  Gegenstelle 203.0.113.3\n  Eigenes Netz 192.168.1.0/24\n  Entferntes Netz 192.168.2.0/24\n  Schlüssel: denk dir einen aus\n  aktiv einschalten\n\nSchritt 3: Router Filiale genauso, nur spiegelbildlich: Gegenstelle 203.0.113.2, die beiden Netze vertauscht, derselbe Schlüssel.\n\nSchritt 4: Teste an PC Filiale:\n  ping 192.168.1.20\n  Browser: http://192.168.1.20\nTeste an PC Zentrale: ping 192.168.2.10",
+        "hint": "Beide Router brauchen ein aktives VPN: Gegenstelle ist die WAN-Adresse des anderen Routers, die Netze sind vertauscht, der Schlüssel ist gleich."
+      },
+      "t2": {
+        "title": "2 · Der Tunnel steht nicht",
+        "text": "Das VPN ist an beiden Routern eingerichtet. Trotzdem erreicht die Filiale die Zentrale nicht.\n\nVergleiche die VPN-Einstellungen der beiden Router und behebe den Fehler. Teste danach wie in Aufgabe 1.",
+        "hint": "Eigenes Netz des einen Routers muss das entfernte Netz des anderen sein, und umgekehrt."
+      }
     }
   },
   "file": {
@@ -2113,7 +2311,8 @@
       "services": "Dienste",
       "security": "Internet und Sicherheit",
       "ipv6": "IPv6",
-      "projects": "Gesamtprojekte"
+      "projects": "Gesamtprojekte",
+      "test": "Test"
     },
     "kinds": {
       "learn": "Lernen",

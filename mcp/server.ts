@@ -13,7 +13,7 @@ import type { Topology } from '../src/model/topology';
 import { evaluate, score } from '../src/task/checker';
 import { buildTask } from '../src/task/build';
 import { runCommands } from '../src/sim/headless';
-import { EXAMPLE_TASKS } from '../src/task/examples';
+import { EXAMPLE_TASKS, dhcpRelay } from '../src/task/examples';
 
 const BASE_DIR = process.env.PACKETVIEWER_DIR ? resolve(process.env.PACKETVIEWER_DIR) : process.cwd();
 
@@ -151,7 +151,7 @@ async function main(): Promise<void> {
       description: 'Beschreibt das vereinfachte Netz-Format, alle Gerätefelder und Prüfregel-Typen von PacketViewer. Zuerst aufrufen, bevor Netze oder Aufgaben gebaut werden.',
       inputSchema: {},
     },
-    async () => text(FORMAT_DOC + `\n# Beispiel\n${JSON.stringify(topologyToSpec(EXAMPLE_TASKS[4].solution()), null, 1)}`),
+    async () => text(FORMAT_DOC + `\n# Beispiel\n${JSON.stringify(topologyToSpec(dhcpRelay().solution()), null, 1)}`),
   );
 
   server.registerTool(

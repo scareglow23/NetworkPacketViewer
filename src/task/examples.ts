@@ -7,6 +7,8 @@ import { t } from '../i18n';
 export interface ExampleTask {
   task: Task;
   solution: () => Topology;
+  /** Beobachtungsaufgabe: Das Netz ist am Start schon fertig, Punkte gibt es nur für den eigenen Test (task.selfTest) */
+  observe?: boolean;
 }
 
 function builder() {
@@ -57,101 +59,6 @@ export function firstNetwork(): ExampleTask {
       link(a, 0, s, 0);
       link(b, 0, s, 1);
       return topo;
-    },
-  };
-}
-
-// ---------- 2: DHCP ----------
-
-export function dhcp(): ExampleTask {
-  const { topo, add, link } = builder();
-  const r = add('router', 420, 90, (d) => {
-    d.ports[0].ip = '192.168.1.1';
-  });
-  const sw = add('switch', 420, 230);
-  const pc = add('pc', 200, 400);
-  const nb = add('laptop', 420, 420, (d) => {
-    d.dhcpClient = true;
-  });
-  const ph = add('phone', 640, 400, (d) => {
-    d.dhcpClient = true;
-  });
-  link(r, 0, sw, 0);
-  link(sw, 1, pc, 0);
-  link(sw, 2, nb, 0);
-  link(sw, 3, ph, 0);
-
-  const task = emptyTask(topo);
-  task.title = t('examples.t2.title');
-  task.text = t('examples.t2.text');
-  task.checks = [
-    c({ type: 'config', device: r.id, field: 'dhcpServer', port: 0, value: 'true', points: 1, hint: t('examples.t2.h1') }),
-    c({ type: 'dhcp', device: nb.id, network: '192.168.1.0/24', points: 2, hint: t('examples.t2.h2') }),
-    c({ type: 'dhcp', device: ph.id, network: '192.168.1.0/24', points: 1 }),
-    c({ type: 'config', device: pc.id, field: 'dhcpClient', port: 0, value: 'true', points: 1, hint: t('examples.t2.h3') }),
-    c({ type: 'dhcp', device: pc.id, network: '192.168.1.0/24', points: 1 }),
-    c({ type: 'ping', from: nb.id, to: pc.id, expect: true, points: 2, hint: t('examples.t2.h4') }),
-  ];
-  task.locks.allowAdd = false;
-  task.locks.allowDelete = false;
-  return {
-    task,
-    solution: () => {
-      const t = structuredClone(task.start);
-      byType(t, 'router', 0).dhcpPool = { enabled: true, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '' };
-      byType(t, 'pc', 0).dhcpClient = true;
-      return t;
-    },
-  };
-}
-
-// ---------- 3: DNS ----------
-
-export function dns(): ExampleTask {
-  const { topo, add, link } = builder();
-  const r = add('router', 420, 90, (d) => {
-    d.ports[0].ip = '192.168.1.1';
-    d.dhcpPool = { enabled: true, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '' };
-  });
-  const sw = add('switch', 420, 230);
-  const srv = add('server', 700, 380, (d) => {
-    d.ports[0].ip = '192.168.1.10';
-    d.gateway = '192.168.1.1';
-    if (d.services) d.services.http.page = `<!doctype html>\n<html><body style="font-family:sans-serif">\n  <h1>${t('examples.schoolServer')}</h1>\n  <p>${t('examples.t3.page')}</p>\n</body></html>`;
-  });
-  const nb = add('laptop', 420, 420, (d) => {
-    d.dhcpClient = true;
-  });
-  const pc = add('pc', 160, 380, (d) => {
-    d.ports[0].ip = '192.168.1.20';
-    d.gateway = '192.168.1.1';
-  });
-  link(r, 0, sw, 0);
-  link(sw, 1, srv, 0);
-  link(sw, 2, nb, 0);
-  link(sw, 3, pc, 0);
-
-  const task = emptyTask(topo);
-  task.title = t('examples.t3.title');
-  task.text = t('examples.t3.text');
-  task.checks = [
-    c({ type: 'config', device: srv.id, field: 'dnsServer', port: 0, value: 'true', points: 1, hint: t('examples.t3.h1') }),
-    c({ type: 'dns', from: nb.id, name: 'www.schule.lan', expectIp: '192.168.1.10', points: 2, hint: t('examples.t3.h2') }),
-    c({ type: 'config', device: pc.id, field: 'dns', port: 0, value: '192.168.1.10', points: 1, hint: t('examples.t3.h3') }),
-    c({ type: 'dns', from: pc.id, name: 'www.schule.lan', expectIp: '192.168.1.10', points: 1 }),
-    c({ type: 'http', from: nb.id, url: 'www.schule.lan', contains: t('examples.schoolServer'), expect: true, points: 2 }),
-  ];
-  task.locks.allowAdd = false;
-  task.locks.allowDelete = false;
-  return {
-    task,
-    solution: () => {
-      const t = structuredClone(task.start);
-      const s = byType(t, 'server', 0);
-      if (s.services) s.services.dns = { enabled: true, records: [{ name: 'www.schule.lan', ip: '192.168.1.10' }] };
-      byType(t, 'router', 0).dhcpPool!.dns = '192.168.1.10';
-      byType(t, 'pc', 0).dns = '192.168.1.10';
-      return t;
     },
   };
 }
@@ -556,8 +463,6 @@ export function natPat(): ExampleTask {
 // die nicht gewählten Aufgaben beim Build ganz heraus.
 export const EXAMPLE_TASKS: ExampleTask[] = [
   /* @__PURE__ */ firstNetwork(),
-  /* @__PURE__ */ dhcp(),
-  /* @__PURE__ */ dns(),
   /* @__PURE__ */ internet(),
   /* @__PURE__ */ dhcpRelay(),
   /* @__PURE__ */ stpRedundancy(),

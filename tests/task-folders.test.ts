@@ -2,13 +2,18 @@
 // und die nächste Aufgabe beginnt genau mit dieser Lösung.
 import { describe, expect, it } from 'vitest';
 import { TASK_FOLDERS, firmennetzFolder } from '../src/task/folders';
-import { evaluate, score } from '../src/task/checker';
+import { applySelfTests, evaluate, score } from '../src/task/checker';
 
 describe('Aufgabenordner', () => {
   for (const folder of TASK_FOLDERS) {
     folder.tasks.forEach((ex, i) => {
       it(`${folder.title} – ${ex.task.title}`, () => {
-        const start = evaluate(ex.task.checks, ex.task.start);
+        let start = evaluate(ex.task.checks, ex.task.start);
+        // Beobachtungsaufgabe: Das Netz ist schon fertig, ungelöst ist sie nur ohne eigenen Test
+        if (ex.observe) {
+          expect(ex.task.selfTest).toBe(true);
+          start = applySelfTests(start, [], ex.task.start);
+        }
         expect(score(start).points, start.filter((r) => r.ok).map((r) => r.label).join('\n')).toBeLessThan(score(start).max);
         const solved = evaluate(ex.task.checks, ex.solution());
         expect(solved.filter((r) => !r.ok).map((r) => `${r.label}: ${r.detail}`)).toEqual([]);

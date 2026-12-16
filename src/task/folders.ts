@@ -6,6 +6,10 @@ import { areaAround, connect, createDevice, defaultFirewall, setDefaultRoute, sv
 import { randomMac } from '../net/addr';
 import type { ExampleTask } from './examples';
 import { t, tDyn } from '../i18n';
+import { TEST_FOLDERS } from './folders-test';
+
+// Sammlungen der Rubrik „Test“ (zur Durchsicht, noch keinem Thema zugeordnet)
+export * from './folders-test';
 
 export interface TaskFolder {
   title: string;
@@ -1767,4 +1771,5 @@ export const TASK_FOLDERS: TaskFolder[] = [
   /* @__PURE__ */ firmennetzFolder(),
   /* @__PURE__ */ branchRoutingFolder(),
   /* @__PURE__ */ vlanExtensionFolder(),
+  ...TEST_FOLDERS.map((f) => f()),
 ];

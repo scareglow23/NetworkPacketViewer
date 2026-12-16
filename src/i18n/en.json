@@ -478,22 +478,6 @@
       "h2": "Is PC1 connected to the switch with a cable?",
       "h3": "Are both IP addresses in the same network? Is the subnet mask correct?"
     },
-    "t2": {
-      "title": "DHCP",
-      "text": "The PC, laptop and phone should get their IP address automatically from the router.\n\n1. Router → Config → DHCP: switch the DHCP server to “active” (start 192.168.1.100, 50 addresses, gateway 192.168.1.1).\n2. PC0 is still set to a static address: Config → “automatic (DHCP)”.\n3. Use “ipconfig” in the command prompt to check which address the devices received (request a new one: “ipconfig /renew”).\n4. Test with “ping” from the laptop to PC0.",
-      "h1": "Router → Config → DHCP → “active”",
-      "h2": "Is the start address of the range in the router's network (192.168.1.x)?",
-      "h3": "PC0 → Config → IP address “automatic (DHCP)”",
-      "h4": "Do both devices have an address from 192.168.1.0/24? Check with “ipconfig”."
-    },
-    "t3": {
-      "title": "DNS",
-      "page": "Done – DNS and HTTP work!",
-      "text": "The laptop and the PC should reach the school server by its name www.schule.lan. DHCP is already running, the server has the static address 192.168.1.10.\n\n1. Server → Services → DNS server: switch it to “active” and add the record “www.schule.lan 192.168.1.10”.\n2. Router → Config → DHCP: enter 192.168.1.10 as DNS server – this way the laptop gets it automatically (then “ipconfig /renew”).\n3. PC0 has a static address: enter the DNS server 192.168.1.10 there by hand.\n4. Test with “nslookup www.schule.lan” and open the page in the laptop’s browser.",
-      "h1": "Server → Services → DNS server “active”, record “www.schule.lan 192.168.1.10”",
-      "h2": "Does the router's DHCP server pass on the DNS server 192.168.1.10? Is the DNS record correct?",
-      "h3": "PC0 → Config → DNS server 192.168.1.10"
-    },
     "t4": {
       "title": "Off to the Internet",
       "text": "The school network works internally, but nobody gets onto the Internet.\n\nThe provider gave you the following data:\n  WAN address: 203.0.113.2 / 255.255.255.252 (/30)\n  Provider gateway: 203.0.113.1\n\nConfigure the router's WAN port, the default route and NAT.\nTip: a default route is a static route to the network 0.0.0.0 with the mask 0.0.0.0 – it matches every destination.\nUse “tracert www.example.com” to check which path the packets take.",
@@ -996,6 +980,220 @@
       "upper": "Upper floor",
       "servers": "Server network",
       "students": "Student network"
+    },
+    "xip": {
+      "title": "IP address and subnet mask",
+      "text": "Two short tasks: assign addresses and understand what the subnet mask does.\n\nA connection only counts once you have tested it yourself: with ping, nslookup or in the browser.",
+      "t1": {
+        "title": "1 · Assigning addresses",
+        "text": "Three PCs are connected to a switch. They have no IP address yet.\n\nStep 1: Double-click PC1, tab “Config”. Enter:\n  IP address 192.168.1.11\n  Subnet mask 255.255.255.0\n\nStep 2: Give PC2 the address 192.168.1.12 and PC3 the address 192.168.1.13, each with the same mask.\n\nStep 3: Test in the command prompt of PC1:\n  ping 192.168.1.12\n  ping 192.168.1.13\n\nRemember: In the same network every device has its own address. The network part (here 192.168.1) is the same for all.",
+        "hIp": "PC1 gets 192.168.1.11, PC2 192.168.1.12, PC3 192.168.1.13.",
+        "hPing": "Do all three PCs have an address and the mask 255.255.255.0? Test on PC1 with ping."
+      },
+      "t2": {
+        "title": "2 · The subnet mask decides",
+        "text": "PC1 has the address 192.168.1.11, PC2 the address 192.168.2.12. Both have the mask 255.255.255.0 (/24).\n\nStep 1: Ping PC2 from PC1: ping 192.168.2.12\nIt fails. With /24 the first three numbers are the network part. So 192.168.1 and 192.168.2 are different networks, and without a router nothing gets from one network to the other.\n\nStep 2: Change the subnet mask of both PCs to 255.255.0.0 (/16). Now only the first two numbers are the network part.\n\nStep 3: Test again on PC1: ping 192.168.2.12\n\nRemember: Only the mask defines which part of the address names the network.",
+        "hMask": "Both PCs need the mask 255.255.0.0.",
+        "hPing": "Do both PCs have the mask 255.255.0.0? Test on PC1 with ping 192.168.2.12."
+      }
+    },
+    "xdh": {
+      "title": "DHCP step by step",
+      "text": "A server hands out the addresses. You switch it on, enlarge its range and let it tell the clients the gateway and DNS server.\n\nA connection only counts once you have tested it yourself: with ping, nslookup or in the browser.",
+      "t1": {
+        "title": "1 · The DHCP server",
+        "text": "PC1 and PC2 have no address yet. They should get one automatically from the DHCP server.\n\nFirst: Switch the bar at the top to “⏱ Realtime”.\n\nStep 1: Double-click the DHCP server and open the tab “Services”. Expand the section “DHCP”. The values are already filled in (start address 192.168.1.100, 50 addresses). Tick “active”.\n\nStep 2: Double-click PC1, open the tab “Config” and select “Automatic”. Do the same on PC2.\n\nStep 3: Type ipconfig in the command prompt of PC1. You see the address PC1 received.\n\nStep 4: Test on PC1: ping 192.168.1.10",
+        "hServer": "DHCP server, tab “Services”: tick “active”.",
+        "hClient": "Is the PC set to “Automatic”? Is the DHCP server active?",
+        "hPing": "Does PC1 have an address from 192.168.1.100 to 192.168.1.149? Test on PC1 with ping 192.168.1.10."
+      },
+      "t2": {
+        "title": "2 · When the addresses run out",
+        "text": "The DHCP server hands out only 2 addresses. PC1 and PC2 already have them. Now PC3 joins.\n\nStep 1: Double-click PC3, tab “Config”: “Automatic”. Then type ipconfig on PC3. PC3 has an address starting with 169.254 (APIPA). It gave itself this address because it got none from the DHCP server. With it, it cannot reach anyone.\n\nStep 2: Double-click the DHCP server, tab “Services”, expand the section “DHCP”. Set “Number of addresses” to 20.\n\nStep 3: Request a new address on PC3: ipconfig /renew\n\nStep 4: Test on PC3: ping 192.168.1.10",
+        "hClient": "PC3, tab “Config”: choose “Automatic”.",
+        "hPool": "Does the DHCP server have free addresses left? Increase the number and type ipconfig /renew on PC3.",
+        "hPing": "Does PC3 now have an address from 192.168.1.0/24? Test on PC3 with ping 192.168.1.10."
+      },
+      "t3": {
+        "title": "3 · Gateway and DNS via DHCP",
+        "text": "The PCs get their address from the DHCP server but cannot reach the internet.\n\nStep 1: Type ipconfig on PC1. Default gateway and DNS server are empty because the server does not send them.\n\nStep 2: Double-click the DHCP server, tab “Services”, expand the section “DHCP”. Enter:\n  Gateway 192.168.1.1 (the router)\n  DNS server 8.8.8.8\n\nStep 3: Type ipconfig /renew on PC1 and then ipconfig.\n\nStep 4: Test on PC1: ping 8.8.8.8 (needs the gateway)\n\nStep 5: Double-click PC1, tab “Browser”. Type www.example.com into the address bar and click “Open”. This also needs the DNS server.",
+        "hGw": "Does the DHCP server send the gateway 192.168.1.1? Then type ipconfig /renew on PC1.",
+        "hDns": "Does the DHCP server send the DNS server 8.8.8.8? Then type ipconfig /renew on PC1 and open www.example.com in the browser."
+      }
+    },
+    "xdn": {
+      "title": "DNS and web server",
+      "text": "From the web server to a name of your own to names from the internet. Each task builds on the previous one.\n\nA connection only counts once you have tested it yourself: with ping, nslookup or in the browser.",
+      "pageTitle": "School server",
+      "pageText": "This page comes from the web server in the school network.",
+      "t1": {
+        "title": "1 · A web page in the network",
+        "text": "The web server has the address 192.168.1.10. Its web server service is still off.\n\nStep 1: Double-click the web server, tab “Services”. Switch the web server on.\n\nStep 2: On PC1 open the tab “Browser” and go to: http://192.168.1.10",
+        "hHttp": "Web server, tab “Services”: web server (HTTP) active.",
+        "hBrowse": "Is the web server switched on? Open the page in the browser of PC1."
+      },
+      "t2": {
+        "title": "2 · A name for the server",
+        "text": "Instead of the address, people should be able to type www.schule.lan. This needs a DNS server. It translates names into IP addresses.\n\nStep 1: Double-click the web server, tab “Services”, expand the section “DNS server”. Tick “active” and add this entry:\nwww.schule.lan 192.168.1.10\n\nStep 2: Double-click PC1, tab “Config”: DNS server 192.168.1.10\n\nStep 3: Test on PC1:\nTab “Command Prompt”: nslookup www.schule.lan\nTab “Browser”: type www.schule.lan into the address bar and click “Open”.",
+        "hDns": "Web server, tab “Services”: DNS server active.",
+        "hRecord": "Entry in the DNS server: www.schule.lan 192.168.1.10",
+        "hPcDns": "PC1 must know whom to ask for names: DNS server 192.168.1.10.",
+        "hLookup": "DNS server active, entry present, set as DNS server on PC1? Test with nslookup www.schule.lan."
+      },
+      "t3": {
+        "title": "3 · Names from the internet",
+        "text": "PC1 now asks its own server for all names. www.schule.lan works, but www.example.com does not.\n\nStep 1: Double-click PC1, tab “Command Prompt”: nslookup www.example.com\nThe server does not know the name.\n\nStep 2: Double-click the web server, tab “Config”: DNS server 8.8.8.8\nThe server now forwards names it does not know to this server.\n\nStep 3: Test on PC1:\nTab “Command Prompt”: nslookup www.example.com\nTab “Browser”: open www.example.com first, then www.schule.lan.",
+        "hForward": "The web server itself needs a DNS server (8.8.8.8) to forward unknown names to.",
+        "hLocal": "www.schule.lan must keep working. Is the entry still there?"
+      },
+      "t4": {
+        "title": "4 · Watching the DNS query",
+        "text": "In simulation mode you can see which way the question for www.example.com takes.\n\nStep 1: Switch the bar at the top to “🔍 Simulation”. In the sidebar choose “Detail” and switch on only “DNS” for the protocols, all others off.\n\nStep 2: Double-click PC1, tab “Command Prompt”: nslookup www.example.com\nThen close the window of PC1.\n\nStep 3: Click “⏭ Step” again and again.\nWatch: PC1 asks the web server. It does not know the name and asks 8.8.8.8 on the internet. The answer travels back the same way.\n\nStep 4: Switch back to “⏱ Realtime”.",
+        "hint": "Type nslookup www.example.com on PC1 and click through with “⏭ Step”."
+      }
+    },
+    "xfd": {
+      "title": "Troubleshooting: DHCP, DNS and web",
+      "text": "The router hands out addresses via DHCP, the server answers DNS queries and serves the page www.schule.lan.\n\nEach task is a small network of its own with exactly one fault. Find it with ipconfig, ping, nslookup and the browser and fix it. A connection only counts once you have tested it yourself: with ping, nslookup or in the browser.",
+      "t1": {
+        "title": "1 · Unknown name",
+        "text": "On PC2 the browser opens http://192.168.1.10 but not www.schule.lan. On PC1 both work.",
+        "hint": "Compare the configuration of PC1 (ipconfig) and PC2. Whom does PC2 ask for names?"
+      },
+      "t2": {
+        "title": "2 · No address",
+        "text": "PC1 gets no address from the router. ipconfig shows an address starting with 169.254.",
+        "hint": "Look closely at the router's DHCP range. Is it in the router's network?"
+      },
+      "t3": {
+        "title": "3 · The page does not load",
+        "text": "ping www.schule.lan works on both PCs. But the page does not appear in the browser.",
+        "hint": "The name is resolved and the server answers. Which service delivers the web page?"
+      },
+      "t4": {
+        "title": "4 · The name leads nowhere",
+        "text": "nslookup www.schule.lan returns an answer, but the browser does not find the page.",
+        "hint": "Which address does nslookup return? Which address does the server have?"
+      }
+    },
+    "xfi": {
+      "title": "Troubleshooting: internet access",
+      "text": "PC1 and PC2 should reach the internet through the router. The provider gave the router the WAN address 203.0.113.2/30, its gateway is 203.0.113.1.\n\nEach task is a small network of its own with exactly one fault. Find it with ipconfig, ping, nslookup and the browser and fix it. A connection only counts once you have tested it yourself: with ping, nslookup or in the browser.\nTip: tracert 8.8.8.8 shows how far the packets get.",
+      "t1": {
+        "title": "1 · Up to the router and no further",
+        "text": "PC1 reaches the router but no address on the internet.",
+        "hint": "The PCs have private addresses. What must the router do with them before the packets go to the internet?"
+      },
+      "t2": {
+        "title": "2 · The router does not know where to go",
+        "text": "PC1 reaches the router but no address on the internet. tracert ends with a message from the router.",
+        "hint": "Look at the router's routing table (tab “Status”). Does it know a way for unknown destinations?"
+      },
+      "t3": {
+        "title": "3 · Only one PC cannot get out",
+        "text": "PC2 reaches the internet, PC1 does not. In its own network PC1 reaches all devices.",
+        "hint": "Compare ipconfig on PC1 and PC2."
+      },
+      "t4": {
+        "title": "4 · The provider does not answer",
+        "text": "No PC reaches the internet. The router has NAT and a default route.",
+        "hint": "Compare the router's WAN address with the provider's data."
+      }
+    },
+    "xl3": {
+      "title": "Routing with the layer 3 switch",
+      "text": "A layer 3 switch can route between VLANs itself. You set up the routing and connect a second switch.\n\nA connection only counts once you have tested it yourself: with ping, nslookup or in the browser.",
+      "t1": {
+        "title": "1 · Routing between VLANs",
+        "text": "The ports of the L3Switch are already assigned to the VLANs: PC1 and PC2 in VLAN 10 (192.168.10.0/24), PC3 and PC4 in VLAN 20 (192.168.20.0/24).\n\nStep 1: L3Switch, tab “Config”: add two interfaces with “+ VLAN interface”:\n  VLAN 10: 192.168.10.1 / 255.255.255.0\n  VLAN 20: 192.168.20.1 / 255.255.255.0\n\nStep 2: On every PC enter the address of its VLAN interface as default gateway.\n\nStep 3: Test:\n  PC1: ping 192.168.10.1\n  PC3: ping 192.168.20.1\n  PC1: ping 192.168.20.11 (PC3)\n  PC4: ping 192.168.10.12 (PC2)\n\nRemember: Each VLAN interface is the gateway of its VLAN.",
+        "hSvi": "L3Switch: Are there VLAN interfaces for VLAN 10 (192.168.10.1) and VLAN 20 (192.168.20.1)?",
+        "hGw": "VLAN 10 has the gateway 192.168.10.1, VLAN 20 the gateway 192.168.20.1.",
+        "hPing": "Do all PCs have the gateway of their VLAN? Test yourself with ping."
+      },
+      "t2": {
+        "title": "2 · A second switch via trunk",
+        "text": "Upstairs there is Switch-OG with PC5 (VLAN 10) and PC6 (VLAN 20). The PCs are set up, only the connection to the L3Switch is missing.\n\nStep 1: Connect the L3Switch to Switch-OG. The cable goes into Gi0/5 on the L3Switch and Fa0/3 on Switch-OG.\n\nStep 2: Set both ports to “Trunk”. A trunk carries several VLANs over one cable.\n\nStep 3: Test:\n  PC5: ping 192.168.10.11 (PC1)\n  PC6: ping 192.168.20.11 (PC3)\n  PC5: ping 192.168.20.12 (PC4)",
+        "hLink": "Tool “Connection”: connect the L3Switch to Switch-OG.",
+        "hTrunk": "Gi0/5 on the L3Switch and Fa0/3 on Switch-OG must be trunks.",
+        "hPing": "Is the cable in Gi0/5 and Fa0/3, and are both ports trunks?"
+      }
+    },
+    "xri": {
+      "title": "Dynamic routing with RIP",
+      "text": "Three routers in a row, Router A is connected to the internet. Instead of entering routes by hand, the routers exchange their networks with RIP. Each task builds on the previous one.\n\nA connection only counts once you have tested it yourself: with ping, nslookup or in the browser.",
+      "t1": {
+        "title": "1 · Switching RIP on",
+        "text": "All addresses are set, but no router knows other networks.\n\nStep 1: On Router A and Router B, tab “Config”, switch on “RIP active”.\n\nStep 2: Look at the routing table of Router A in the tab “Status”. Network 192.168.2.0/24 appears with R. R means: learned via RIP.\n\nStep 3: Test:\n  PC A: ping 192.168.2.10 (PC B)\n  PC B: ping 192.168.1.10 (PC A)",
+        "hRip": "RIP must be switched on at both routers.",
+        "hPing": "Is RIP active on Router A and Router B? Test yourself with ping."
+      },
+      "t2": {
+        "title": "2 · Another router joins",
+        "text": "Router C is connected, but RIP is still off there.\n\nStep 1: Switch RIP on at Router C.\n\nStep 2: Look at the routing table of Router A. Network 192.168.3.0/24 has appeared without you changing anything on Router A.\n\nStep 3: Test:\n  PC A: ping 192.168.3.10 (PC C)\n  PC C: ping 192.168.2.10 (PC B)",
+        "hRip": "Router C, tab “Config”: RIP active.",
+        "hPing": "Is RIP active on Router C? Test yourself with ping."
+      },
+      "t3": {
+        "title": "3 · The way to the internet",
+        "text": "Router A has a default route to the provider. Router B and Router C do not know the way to the internet yet.\n\nStep 1: On Router A switch on “Pass on own default route to the other routers”.\n\nStep 2: Look at the routing table of Router C. The default route 0.0.0.0/0 appears with R.\n\nStep 3: Test:\n  PC C: ping www.example.com\n  PC B: ping 8.8.8.8",
+        "hDefault": "Router A must pass on its default route to the other routers via RIP."
+      }
+    },
+    "xwl": {
+      "title": "Setting up WLAN",
+      "text": "An access point connects WLAN devices to the cable network. The router hands out addresses via DHCP.\n\nA connection only counts once you have tested it yourself: with ping, nslookup or in the browser.",
+      "nb1": "Laptop1",
+      "nb2": "Laptop2",
+      "phone": "Phone1",
+      "room1": "Room 1",
+      "room2": "Room 2",
+      "t1": {
+        "title": "1 · The wireless network",
+        "text": "AP1 is connected to the switch but has no wireless network yet. Laptop1 is already set to WLAN.\n\nStep 1: AP1, tab “Config”:\n  SSID Schule\n  Password geheim123\n\nStep 2: Laptop1, tab “Config”: enter the same SSID and the same password.\n\nStep 3: Test on Laptop1:\n  ipconfig\n  ping 192.168.1.1",
+        "hWlan": "SSID and password must be exactly the same on AP1 and Laptop1 (mind upper and lower case)."
+      },
+      "t2": {
+        "title": "2 · Out of range",
+        "text": "Phone1 is set up correctly but gets no connection.\n\nStep 1: Click AP1. The circle shows its range.\n\nStep 2: Drag Phone1 into the circle.\n\nStep 3: Test on Phone1:\n  ipconfig\n  ping 192.168.1.1",
+        "hRange": "Is Phone1 inside the circle around AP1?"
+      },
+      "t3": {
+        "title": "3 · A second access point",
+        "text": "Laptop2 is in room 2. That is too far for AP1, and the laptop should stay there.\n\nStep 1: Place a new access point in room 2 and connect it to the switch.\n\nStep 2: Give it the same SSID and the same password as AP1.\n\nStep 3: Test on Laptop2:\n  ipconfig\n  ping 192.168.1.1\n\nRemember: Several access points with the same SSID form one common wireless network.",
+        "hAp": "Is the new access point close enough to Laptop2, connected to the switch, and does it have SSID Schule and password geheim123?"
+      }
+    },
+    "xv6": {
+      "title": "IPv6 basics",
+      "text": "Assign IPv6 addresses by hand, first in one network, then across a router.\n\nA connection only counts once you have tested it yourself: with ping, nslookup or in the browser.",
+      "t1": {
+        "title": "1 · IPv6 addresses by hand",
+        "text": "PC1 and PC2 are set to “Static” for IPv6 but have no address yet.\n\nStep 1: PC1, tab “Config”, section IPv6:\n  IPv6 address 2001:db8:1::11\n  Prefix length 64\n\nStep 2: PC2 gets 2001:db8:1::12 with prefix length 64.\n\nStep 3: Test on PC1: ping 2001:db8:1::12\n\nRemember: :: replaces a run of zero blocks. The prefix length /64 corresponds to the subnet mask. The first 64 bits (2001:db8:1:0) are the network.",
+        "hAddr": "PC1 gets 2001:db8:1::11/64, PC2 2001:db8:1::12/64.",
+        "hPing": "Do both PCs have their address with prefix length 64? Test on PC1 with ping 2001:db8:1::12."
+      },
+      "t2": {
+        "title": "2 · A router for two IPv6 networks",
+        "text": "Network 2001:db8:1::/64 (PC1, PC2) and network 2001:db8:2::/64 (PC3) are connected to the router. The router has no IPv6 addresses yet.\n\nStep 1: Router, tab “Config”:\n  Gi0/0: 2001:db8:1::1 / 64\n  Gi0/1: 2001:db8:2::1 / 64\n\nStep 2: Enter as default gateway (IPv6):\n  PC1 and PC2: 2001:db8:1::1\n  PC3: 2001:db8:2::1\n\nStep 3: Test:\n  PC1: ping 2001:db8:1::1\n  PC1: ping 2001:db8:2::13 (PC3)\n  PC3: ping 2001:db8:1::12 (PC2)",
+        "hRouter": "Router: Gi0/0 gets 2001:db8:1::1/64, Gi0/1 2001:db8:2::1/64.",
+        "hGw": "Do all PCs have the router address of their network as default gateway (IPv6)?"
+      }
+    },
+    "xvp": {
+      "title": "VPN between two sites",
+      "text": "HQ (192.168.1.0/24) and branch (192.168.2.0/24) are connected via the internet. A VPN tunnel connects the two networks with encryption.\n\nA connection only counts once you have tested it yourself: with ping, nslookup or in the browser.",
+      "pcHq": "PC HQ",
+      "pcBr": "PC Branch",
+      "t1": {
+        "title": "1 · Setting up the tunnel",
+        "text": "The branch should reach the HQ intranet (192.168.1.20).\n\nStep 1: Test on PC Branch: ping 192.168.1.20\nIt fails. Private addresses are not routed on the internet.\n\nStep 2: Router HQ, tab “Config”, section VPN:\n  Peer 203.0.113.3\n  Own network 192.168.1.0/24\n  Remote network 192.168.2.0/24\n  Key: make one up\n  switch active on\n\nStep 3: Router Branch the same way, mirrored: peer 203.0.113.2, the two networks swapped, the same key.\n\nStep 4: Test on PC Branch:\n  ping 192.168.1.20\n  Browser: http://192.168.1.20\nTest on PC HQ: ping 192.168.2.10",
+        "hint": "Both routers need an active VPN: the peer is the WAN address of the other router, the networks are swapped, the key is the same."
+      },
+      "t2": {
+        "title": "2 · The tunnel is not up",
+        "text": "The VPN is set up on both routers. Still the branch does not reach HQ.\n\nCompare the VPN settings of the two routers and fix the fault. Then test as in task 1.",
+        "hint": "The own network of one router must be the remote network of the other, and vice versa."
+      }
     }
   },
   "file": {
@@ -2113,7 +2311,8 @@
       "services": "Services",
       "security": "Internet and security",
       "ipv6": "IPv6",
-      "projects": "Complete projects"
+      "projects": "Complete projects",
+      "test": "Test"
     },
     "kinds": {
       "learn": "Learn",
