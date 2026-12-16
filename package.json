@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "Leichtgewichtiger Netzwerk-Simulator für den Unterricht (ähnlich Packet Tracer)",
-  "license": "Unlicense",
+  "license": "AGPL-3.0-or-later",
   "repository": {
     "type": "git",
     "url": "https://github.com/scareglow23/NetworkPacketViewer.git"

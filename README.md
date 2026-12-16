@@ -172,5 +172,8 @@ tests/        Szenario-Tests
 
 ## Lizenz
 
-Dieses Projekt ist **gemeinfrei** (Public Domain) unter [The Unlicense](LICENSE).
-Du darfst es ohne jede Bedingung nutzen, verändern, weitergeben und verkaufen – auch ohne Namensnennung.
+Dieses Projekt steht unter der [GNU Affero General Public License v3.0 oder später](LICENSE) (AGPL-3.0-or-later).
+
+Du darfst es nutzen, verändern und weitergeben. Wer eine veränderte Fassung weitergibt oder als Website für andere betreibt, muss den Quellcode dazu ebenfalls unter der AGPL offenlegen.
+
+Stände bis einschließlich Commit `7d6e4ef` wurden unter [The Unlicense](https://unlicense.org) veröffentlicht und bleiben gemeinfrei.
