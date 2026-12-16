@@ -1112,9 +1112,9 @@
       },
       "t2": {
         "title": "2 · A second switch via trunk",
-        "text": "Upstairs there is Switch-OG with PC5 (VLAN 10) and PC6 (VLAN 20). The PCs are set up, only the connection to the L3Switch is missing.\n\nStep 1: Connect the L3Switch to Switch-OG. The cable goes into Gi0/5 on the L3Switch and Fa0/3 on Switch-OG.\n\nStep 2: Set both ports to “Trunk”. A trunk carries several VLANs over one cable.\n\nStep 3: Test:\n  PC5: ping 192.168.10.11 (PC1)\n  PC6: ping 192.168.20.11 (PC3)\n  PC5: ping 192.168.20.12 (PC4)",
-        "hLink": "Tool “Connection”: connect the L3Switch to Switch-OG.",
-        "hTrunk": "Gi0/5 on the L3Switch and Fa0/3 on Switch-OG must be trunks.",
+        "text": "In the basement (UG) there is Switch-UG with PC5 (VLAN 10) and PC6 (VLAN 20). The PCs are set up, only the connection to the L3Switch is missing.\n\nStep 1: Connect the L3Switch to Switch-UG. The cable goes into Gi0/5 on the L3Switch and Fa0/3 on Switch-UG.\n\nStep 2: Set both ports to “Trunk”. A trunk carries several VLANs over one cable.\n\nStep 3: Test:\n  PC5: ping 192.168.10.11 (PC1)\n  PC6: ping 192.168.20.11 (PC3)\n  PC5: ping 192.168.20.12 (PC4)",
+        "hLink": "Tool “Connection”: connect the L3Switch to Switch-UG.",
+        "hTrunk": "Gi0/5 on the L3Switch and Fa0/3 on Switch-UG must be trunks.",
         "hPing": "Is the cable in Gi0/5 and Fa0/3, and are both ports trunks?"
       }
     },
@@ -2313,11 +2313,6 @@
       "ipv6": "IPv6",
       "projects": "Complete projects",
       "test": "Test"
-    },
-    "kinds": {
-      "learn": "Learn",
-      "practice": "Practice and projects",
-      "fault": "Troubleshooting"
     },
     "unitTasks": "Tasks",
     "exNat": "Understanding NAT and PAT",

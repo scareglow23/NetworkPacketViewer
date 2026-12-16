@@ -410,3 +410,20 @@ export function decodeFile(text: string): DecodedFile {
   }
   return { kind: 'other' };
 }
+
+/**
+ * Texte einer gespeicherten Aufgabe aus der mitgelieferten Fassung übernehmen (aktuelle Sprache).
+ * Nur wenn die Regeln noch zusammenpassen (gleiche Anzahl und Art), sonst bleibt alles, wie es ist.
+ */
+export function retranslateTask(saved: Task, fresh: Task): void {
+  if (saved.checks.length !== fresh.checks.length || saved.checks.some((c, i) => c.type !== fresh.checks[i].type)) return;
+  saved.title = fresh.title;
+  saved.text = fresh.text;
+  saved.checks.forEach((c, i) => {
+    const f = fresh.checks[i];
+    if (f.hint === undefined) delete c.hint;
+    else c.hint = f.hint;
+    if (f.label === undefined) delete c.label;
+    else c.label = f.label;
+  });
+}

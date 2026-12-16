@@ -1112,9 +1112,9 @@
       },
       "t2": {
         "title": "2 · Ein zweiter Switch per Trunk",
-        "text": "Im OG steht Switch-OG mit PC5 (VLAN 10) und PC6 (VLAN 20). Die PCs sind fertig eingerichtet, es fehlt die Verbindung zum L3Switch.\n\nSchritt 1: Verbinde den L3Switch mit Switch-OG. Das Kabel steckt am L3Switch an Gi0/5 und am Switch-OG an Fa0/3.\n\nSchritt 2: Stelle beide Ports auf „Trunk“. Ein Trunk transportiert mehrere VLANs über ein Kabel.\n\nSchritt 3: Teste:\n  PC5: ping 192.168.10.11 (PC1)\n  PC6: ping 192.168.20.11 (PC3)\n  PC5: ping 192.168.20.12 (PC4)",
-        "hLink": "Werkzeug „Verbindung“: L3Switch mit Switch-OG verbinden.",
-        "hTrunk": "Gi0/5 am L3Switch und Fa0/3 am Switch-OG müssen Trunks sein.",
+        "text": "Im UG (Untergeschoss) steht Switch-UG mit PC5 (VLAN 10) und PC6 (VLAN 20). Die PCs sind fertig eingerichtet, es fehlt die Verbindung zum L3Switch.\n\nSchritt 1: Verbinde den L3Switch mit Switch-UG. Das Kabel steckt am L3Switch an Gi0/5 und am Switch-UG an Fa0/3.\n\nSchritt 2: Stelle beide Ports auf „Trunk“. Ein Trunk transportiert mehrere VLANs über ein Kabel.\n\nSchritt 3: Teste:\n  PC5: ping 192.168.10.11 (PC1)\n  PC6: ping 192.168.20.11 (PC3)\n  PC5: ping 192.168.20.12 (PC4)",
+        "hLink": "Werkzeug „Verbindung“: L3Switch mit Switch-UG verbinden.",
+        "hTrunk": "Gi0/5 am L3Switch und Fa0/3 am Switch-UG müssen Trunks sein.",
         "hPing": "Steckt das Kabel an Gi0/5 und Fa0/3, und sind beide Ports Trunks?"
       }
     },
@@ -2313,11 +2313,6 @@
       "ipv6": "IPv6",
       "projects": "Gesamtprojekte",
       "test": "Test"
-    },
-    "kinds": {
-      "learn": "Lernen",
-      "practice": "Üben und Projekte",
-      "fault": "Fehlersuche"
     },
     "unitTasks": "Aufgaben",
     "exNat": "NAT und PAT nachvollziehen",

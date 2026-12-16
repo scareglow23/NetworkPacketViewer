@@ -408,10 +408,10 @@ export function l3SwitchFolder(): TaskFolder {
     },
   );
 
-  // 2: Ein Access-Switch im OG kommt dazu, noch ohne Kabel zum L3Switch
+  // 2: Ein Access-Switch im UG (unter dem L3Switch) kommt dazu, noch ohne Kabel zum L3Switch
   const start2 = t1.solution();
   const og = createDevice('switch', 450, 560, start2);
-  og.name = 'Switch-OG';
+  og.name = 'Switch-UG';
   og.ports[0].vlan = 10;
   og.ports[1].vlan = 20;
   start2.devices.push(og);
@@ -425,24 +425,27 @@ export function l3SwitchFolder(): TaskFolder {
   };
   const pc5 = add2('PC5', 300, '192.168.10.13', 0);
   const pc6 = add2('PC6', 600, '192.168.20.13', 1);
-  start2.notes = [...(start2.notes ?? []), areaAround([og, pc5, pc6], 'OG', 'blue')];
+  // UG als Rahmen, darin die VLANs in denselben Farben wie oben
+  const ug = areaAround([og, pc5, pc6], 'UG', 'blue', 140);
+  ug.h = (ug.h ?? 0) + 25;
+  start2.notes = [...(start2.notes ?? []), ug, areaAround([pc5], 'VLAN 10', 'green'), areaAround([pc6], 'VLAN 20', 'yellow')];
   const L3_PORT = 4; // Gi0/5: der erste freie Port am L3Switch
-  const OG_PORT = 2; // Fa0/3: der erste freie Port am Switch-OG
+  const UG_PORT = 2; // Fa0/3: der erste freie Port am Switch-UG
   const t2 = make(
     2,
     start2,
     [
       { type: 'link', a: l3.id, b: og.id, points: 1, hint: k(2, 'hLink') },
       { type: 'config', device: l3.id, field: 'portVlan', port: L3_PORT, value: 'trunk', points: 1, hint: k(2, 'hTrunk') },
-      { type: 'config', device: og.id, field: 'portVlan', port: OG_PORT, value: 'trunk', points: 1, hint: k(2, 'hTrunk') },
+      { type: 'config', device: og.id, field: 'portVlan', port: UG_PORT, value: 'trunk', points: 1, hint: k(2, 'hTrunk') },
       ping(pc5.id, pcs[0].id, 2, k(2, 'hPing')),
       ping(pc6.id, pcs[2].id, 2, k(2, 'hPing')),
       ping(pc5.id, pcs[3].id, 1, k(2, 'hPing')),
     ],
     (s) => {
       byId(s, l3.id).ports[L3_PORT].mode = 'trunk';
-      byId(s, og.id).ports[OG_PORT].mode = 'trunk';
-      connect(s, { device: l3.id, port: L3_PORT }, { device: og.id, port: OG_PORT });
+      byId(s, og.id).ports[UG_PORT].mode = 'trunk';
+      connect(s, { device: l3.id, port: L3_PORT }, { device: og.id, port: UG_PORT });
     },
   );
 

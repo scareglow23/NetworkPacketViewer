@@ -44,6 +44,7 @@ import {
   encodeResultFile,
   encodeTaskFile,
   normalizeTask,
+  retranslateTask,
   passwordHash,
   resultHash,
   type ResultFile,
@@ -152,6 +153,8 @@ export class App {
   taskMode: TaskMode | null = null;
   /** Aufgabe aus einem Aufgabenordner: welcher Ordner, welche Aufgabe darin */
   folder: { folder: number; index: number } | null = null;
+  /** Mitgelieferte Einzelaufgabe: Index in CATALOG_TASKS (damit die Texte beim Sprachwechsel neu kommen) */
+  catalogTask: number | null = null;
   /** Selbst ausgeführte Tests der Schüler (für Aufgaben mit „selbst testen“) */
   userTests: UserTest[] = [];
   /** Arbeitsstände der Teilaufgaben, Schlüssel siehe folderWorkKey() */
@@ -783,19 +786,28 @@ export class App {
   // ---------- Aufgaben ----------
 
   saveTaskState(): void {
-    storageSet(STORAGE_TASK, this.task ? JSON.stringify({ task: this.task, mode: this.taskMode, folder: this.folder, tests: this.userTests }) : '');
+    storageSet(
+      STORAGE_TASK,
+      this.task ? JSON.stringify({ task: this.task, mode: this.taskMode, folder: this.folder, catalog: this.catalogTask, tests: this.userTests }) : '',
+    );
   }
 
   private loadTaskState(): void {
     const raw = storageGet(STORAGE_TASK);
     if (!raw) return;
     try {
-      const s = JSON.parse(raw) as { task?: Task; mode?: TaskMode; folder?: { folder: number; index: number } | null; tests?: UserTest[] };
+      const s = JSON.parse(raw) as { task?: Task; mode?: TaskMode; folder?: { folder: number; index: number } | null; catalog?: number | null; tests?: UserTest[] };
       if (s.task && (s.mode === 'student' || s.mode === 'author')) {
         this.task = normalizeTask(s.task);
         this.taskMode = s.mode;
         this.folder = s.folder && CATALOG_FOLDERS[s.folder.folder]?.tasks[s.folder.index] ? s.folder : null;
+        this.catalogTask = !this.folder && typeof s.catalog === 'number' && CATALOG_TASKS[s.catalog] ? s.catalog : null;
         this.userTests = Array.isArray(s.tests) ? s.tests : [];
+        // Mitgelieferte Aufgabe: Texte in der aktuellen Sprache (z. B. nach dem Sprachwechsel)
+        if (s.mode === 'student') {
+          const fresh = this.folder ? CATALOG_FOLDERS[this.folder.folder].tasks[this.folder.index].task : this.catalogTask !== null ? CATALOG_TASKS[this.catalogTask].task : null;
+          if (fresh) retranslateTask(this.task, fresh);
+        }
       }
     } catch {
       /* ignorieren */
@@ -888,6 +900,9 @@ export class App {
     if (!(folder && this.folder && folder.folder === this.folder.folder && folder.index === this.folder.index)) this.stashFolderWork();
     this.task = normalizeTask(task);
     this.folder = folder;
+    // Stammt die Aufgabe aus dem Menü (gleiche Prüfsummen-Basis), merken welche
+    const idx = folder || mode !== 'student' ? -1 : CATALOG_TASKS.findIndex((ex) => ex.task.salt === task.salt);
+    this.catalogTask = idx >= 0 ? idx : null;
     this.taskMode = mode;
     this.userTests = [];
     this.view.taskPanel = true;
@@ -1022,6 +1037,7 @@ export class App {
     this.task = null;
     this.taskMode = null;
     this.folder = null;
+    this.catalogTask = null;
     this.saveTaskState();
     this.taskPanel.invalidate();
     this.toolbar.render();
@@ -1628,6 +1644,7 @@ export class App {
       this.task = null;
       this.taskMode = null;
       this.folder = null;
+      this.catalogTask = null;
       this.saveTaskState();
       this.taskPanel.invalidate();
       this.replaceTopology({ devices: [], links: [] });
@@ -1649,6 +1666,7 @@ export class App {
       this.task = null;
       this.taskMode = null;
       this.folder = null;
+      this.catalogTask = null;
       this.saveTaskState();
       this.taskPanel.invalidate();
     } else if (this.topo.devices.length && !confirm(t('app.confirmReplaceExample'))) {
@@ -1681,6 +1699,7 @@ export class App {
             this.task = null;
             this.taskMode = null;
             this.folder = null;
+            this.catalogTask = null;
             this.saveTaskState();
             this.taskPanel.invalidate();
           }

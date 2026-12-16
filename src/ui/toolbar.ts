@@ -170,6 +170,13 @@ export class Toolbar {
     );
   }
 
+  /** Eintrag einer Einzelaufgabe: kleines blaues Kästchen vor dem Titel (Sammlungen haben 📚) */
+  private taskItem(label: string, onClick: () => void): HTMLElement {
+    const it = this.item(label, onClick);
+    it.prepend(h('span', { class: 'task-icon', 'aria-hidden': 'true' }));
+    return it;
+  }
+
   /** Klappt ein Menü unter dem Knopf auf (zweiter Klick schließt es wieder). */
   private openMenu(anchor: HTMLElement, entries: HTMLElement[]): void {
     const wasSame = this.anchor === anchor && this.menu;
@@ -251,7 +258,7 @@ export class Toolbar {
     const app = this.app;
     const f = CATALOG_FOLDERS[fi];
     const open = app.task !== null && app.folder?.folder === fi;
-    const it = this.item(`📁 ${f.title}`, () => (open ? undefined : app.startFolder(fi)), f.text);
+    const it = this.item(`📚 ${f.title}`, () => (open ? undefined : app.startFolder(fi)), f.text);
     if (cls) it.classList.add(cls);
     if (open) it.classList.add('active');
     return it;
@@ -303,11 +310,9 @@ export class Toolbar {
       body: () => {
         const out: HTMLElement[] = [];
         for (const kind of ['learn', 'practice', 'fault'] as const) {
-          if (!tp[kind].length) continue;
-          out.push(h('div', { class: 'topic-kind' }, t(`toolbar.kinds.${kind}`)));
           for (const id of tp[kind]) {
             const ti = taskIndex.get(id);
-            if (ti !== undefined && CATALOG_TASKS[ti]) out.push(this.item(CATALOG_TASKS[ti].task.title, () => app.loadExampleTask(ti)));
+            if (ti !== undefined && CATALOG_TASKS[ti]) out.push(this.taskItem(CATALOG_TASKS[ti].task.title, () => app.loadExampleTask(ti)));
             const fi = folderIndex.get(id);
             if (fi !== undefined && CATALOG_FOLDERS[fi]) out.push(this.folderItem(fi));
           }
@@ -327,12 +332,12 @@ export class Toolbar {
       if (CATALOG_ORDER.length) entries.push(h('div', { class: 'menu-title' }, t('toolbar.unitTasks')));
       for (const e of CATALOG_ORDER) {
         if (e.kind === 'folder' && CATALOG_FOLDERS[e.index]) entries.push(this.folderItem(e.index));
-        else if (e.kind === 'task' && CATALOG_TASKS[e.index]) entries.push(item(CATALOG_TASKS[e.index].task.title, () => app.loadExampleTask(e.index)));
+        else if (e.kind === 'task' && CATALOG_TASKS[e.index]) entries.push(this.taskItem(CATALOG_TASKS[e.index].task.title, () => app.loadExampleTask(e.index)));
       }
     } else if (UNIT) {
       // Ältere Schülerversion ohne Reihenfolge: erst Einzelaufgaben, dann Sammlungen
       if (CATALOG_TASKS.length) entries.push(h('div', { class: 'menu-title' }, t('toolbar.unitTasks')));
-      CATALOG_TASKS.forEach((ex, i) => entries.push(item(ex.task.title, () => app.loadExampleTask(i))));
+      CATALOG_TASKS.forEach((ex, i) => entries.push(this.taskItem(ex.task.title, () => app.loadExampleTask(i))));
       // Aufgabensammlungen: nur die Sammlung selbst, die einzelnen Aufgaben stehen im Aufgabenbereich
       if (CATALOG_FOLDERS.length) entries.push(h('div', { class: 'menu-title' }, t('toolbar.taskFolders')));
       CATALOG_FOLDERS.forEach((_, fi) => entries.push(this.folderItem(fi)));

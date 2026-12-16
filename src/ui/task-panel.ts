@@ -148,7 +148,7 @@ export class TaskPanel {
     return h(
       'div',
       { class: 'task-folder' },
-      h('div', { class: 'task-folder-title' }, `📁 ${folder.title}`, h('span', { class: 'muted' }, t('taskPanel.folderPos', { n: pos.index + 1, total: folder.tasks.length }))),
+      h('div', { class: 'task-folder-title' }, `📚 ${folder.title}`, h('span', { class: 'muted' }, t('taskPanel.folderPos', { n: pos.index + 1, total: folder.tasks.length }))),
       h(
         'ol',
         { class: 'task-steps' },
