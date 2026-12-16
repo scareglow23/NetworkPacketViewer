@@ -55,6 +55,8 @@ export const TOOL_ICONS = {
   cable: `<path d="M-20 12 C -8 -22, 8 22, 20 -12" fill="none" stroke="var(--wire)" stroke-width="3" stroke-linecap="round"/>`,
   delete: `<path d="M-12 -10 H12 M-4 -10 V-14 H4 V-10 M-9 -10 L-7 14 H7 L9 -10" ${L}/>`,
   pdu: `<rect x="-15" y="-10" width="30" height="20" rx="2" fill="#d63384" stroke="#fff"/><path d="M-15 -10 L0 2 L15 -10" fill="none" stroke="#fff" stroke-width="2"/>`,
+  pdu6: `<rect x="-15" y="-10" width="30" height="20" rx="2" fill="#6f42c1" stroke="#fff"/><path d="M-15 -10 L0 2 L15 -10" fill="none" stroke="#fff" stroke-width="2"/>
+         <circle cx="12" cy="9" r="8" fill="#fff" stroke="#6f42c1" stroke-width="1.5"/><text x="12" y="13" text-anchor="middle" font-size="12" font-weight="700" fill="#6f42c1" font-family="sans-serif">6</text>`,
   new: `<path d="M-11 -17 H4 L11 -10 V15 H-11 Z" ${S}/><path d="M4 -17 V-10 H11" ${L}/>
         <path d="M0 -3 V9 M-6 3 H6" stroke="#2e9d55" stroke-width="2.5" stroke-linecap="round"/>`,
   open: `<path d="M-17 -12 H-5 L-1 -8 H15 V13 H-17 Z" ${S}/><path d="M-17 13 L-11 -2 H20 L15 13" ${S}/>`,

@@ -405,14 +405,14 @@ export class TaskPanel {
         case 'dns':
           fields.push(
             row(t('taskPanel.fromHost'), select(hostOpts(), toId(d.from), (v) => set('from', v))),
-            row(t('taskPanel.name'), input(d.name, (v) => set('name', v.trim()), 'www.schule.lan')),
+            row(t('taskPanel.name'), input(d.name, (v) => set('name', v.trim()))),
             row(t('taskPanel.expectedIp'), input(d.expectIp, (v) => set('expectIp', v.trim()))),
           );
           break;
         case 'http':
           fields.push(
             row(t('taskPanel.fromHost'), select(hostOpts(), toId(d.from), (v) => set('from', v))),
-            row(t('taskPanel.address'), input(d.url, (v) => set('url', v.trim()), 'www.schule.lan')),
+            row(t('taskPanel.address'), input(d.url, (v) => set('url', v.trim()))),
             row(t('taskPanel.mustContain'), input(d.contains, (v) => set('contains', v))),
             row(t('taskPanel.expectation'), expectSel(d.expect, t('taskPanel.loads'), t('taskPanel.notLoads'))),
           );

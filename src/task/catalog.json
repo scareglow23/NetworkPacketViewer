@@ -41,10 +41,10 @@
     { "id": "routing", "learn": ["routing-schritte", "router-on-a-stick", "l3switch-schritte", "rip-schritte"], "practice": ["filialen-routing"], "fault": ["fehlersuche-routing"], "networks": ["routing", "rip", "l3switch"] },
     { "id": "services", "learn": ["dhcp-schritte", "dns-webserver", "dhcp-relay"], "practice": [], "fault": [], "networks": ["dhcp", "dns"] },
     { "id": "security", "learn": ["internet", "nat-pat", "firewall"], "practice": ["firewall-dmz"], "fault": [], "networks": ["nat", "dmz", "dmzNat", "vpn", "vpnRa"] },
-    { "id": "ipv6", "learn": ["ipv6-slaac", "ipv6-dhcp"], "practice": [], "fault": [], "networks": [] },
+    { "id": "ipv6", "learn": ["ipv6-schritte", "ipv6-slaac", "ipv6-dhcp"], "practice": [], "fault": [], "networks": [] },
     { "id": "projects", "learn": [], "practice": ["firmennetz"], "fault": [], "networks": ["schule", "firmennetz"] },
     { "id": "challenges", "learn": [], "practice": [], "fault": ["challenge-1"], "networks": [] },
-    { "id": "test", "learn": ["ipv6-schritte", "vpn-schritte"], "practice": [], "fault": ["fehlersuche-dienste", "fehlersuche-internet"], "networks": [] }
+    { "id": "test", "learn": ["vpn-schritte"], "practice": [], "fault": ["fehlersuche-dienste", "fehlersuche-internet"], "networks": [] }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },

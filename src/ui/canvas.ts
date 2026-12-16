@@ -795,7 +795,7 @@ export class Canvas {
         return;
       case 'pdu':
         if (devId) this.app.pduClick(devId);
-        else if (tool.from) this.app.setTool({ kind: 'pdu' });
+        else if (tool.from) this.app.setTool({ kind: 'pdu', v6: tool.v6 });
         return;
       case 'select': {
         // Bereich an der Ecke aufziehen

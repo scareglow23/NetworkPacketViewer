@@ -431,7 +431,7 @@ export class DeviceDialog {
       h(
         'div',
         { class: 'grid2' },
-        textField('SSID', w.ssid, (v) => ((w.ssid = v), this.commit()), { placeholder: t('dialog.egIp', { ip: 'Schule' }) }),
+        textField('SSID', w.ssid, (v) => ((w.ssid = v), this.commit())),
         textField(t('dialog.wlanKey'), w.key, (v) => ((w.key = v), this.commit()), { placeholder: t('dialog.wlanOpen') }),
       ),
       h('p', { class: 'muted' }, w.key ? t('dialog.wlanWpa2') : t('dialog.wlanOpenInfo')),
@@ -507,10 +507,10 @@ export class DeviceDialog {
       h(
         'div',
         { class: 'grid2' },
-        textField(t('dialog.ip'), p.ip, (v) => ((p.ip = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: t('dialog.egIp', { ip: '192.168.1.20' }) }),
-        textField(t('dialog.mask'), p.mask, (v) => ((p.mask = v), this.commit()), { validate: isValidMask, disabled: dis, placeholder: '255.255.255.0' }),
-        textField(t('dialog.gateway'), cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: t('dialog.egIp', { ip: '192.168.1.1' }) }),
-        textField(t('dialog.dns'), cfg.dns, (v) => ((cfg.dns = v), this.commit()), { validate: isValidIp, disabled: dis, placeholder: t('dialog.egIp', { ip: '192.168.1.10' }) }),
+        textField(t('dialog.ip'), p.ip, (v) => ((p.ip = v), this.commit()), { validate: isValidIp, disabled: dis }),
+        textField(t('dialog.mask'), p.mask, (v) => ((p.mask = v), this.commit()), { validate: isValidMask, disabled: dis }),
+        textField(t('dialog.gateway'), cfg.gateway, (v) => ((cfg.gateway = v), this.commit()), { validate: isValidIp, disabled: dis }),
+        textField(t('dialog.dns'), cfg.dns, (v) => ((cfg.dns = v), this.commit()), { validate: isValidIp, disabled: dis }),
       ),
       dis ? h('p', { class: 'muted' }, t('dialog.viaDhcp')) : null,
       this.ipv6HostFields(cfg),
@@ -551,8 +551,8 @@ export class DeviceDialog {
             h(
               'div',
               { class: 'grid2' },
-              textField(t('dialog.vpnGateway'), prof.gateway, set('gateway'), { validate: isValidIp, placeholder: '203.0.113.2' }),
-              textField(t('dialog.raUser'), prof.user, set('user'), { placeholder: 'anna' }),
+              textField(t('dialog.vpnGateway'), prof.gateway, set('gateway'), { validate: isValidIp }),
+              textField(t('dialog.raUser'), prof.user, set('user')),
               textField(t('dialog.raPassword'), prof.password, set('password')),
             ),
             h(
@@ -608,15 +608,14 @@ export class DeviceDialog {
         : h(
             'div',
             { class: 'grid2' },
-            textField(t('dialog.ip6'), p.ip6 ?? '', (v) => ((p.ip6 = v), this.commit()), { validate: isValidIp6, placeholder: t('dialog.egIp', { ip: '2001:db8:1::10' }) }),
+            textField(t('dialog.ip6'), p.ip6 ?? '', (v) => ((p.ip6 = v), this.commit()), { validate: isValidIp6 }),
             textField(t('dialog.prefixLen'), String(p.prefix6 ?? 64), (v) => ((p.prefix6 = Math.max(0, Math.min(128, parseInt(v, 10) || 64))), this.commit()), {
               validate: (v) => isValidPrefixLen(Number(v)),
             }),
             textField(t('dialog.gateway6'), cfg.gateway6 ?? '', (v) => ((cfg.gateway6 = v), this.commit()), {
               validate: isValidIp6,
-              placeholder: t('dialog.egGw6'),
             }),
-            textField(t('dialog.dns6'), cfg.dns6 ?? '', (v) => ((cfg.dns6 = v), this.commit()), { validate: isValidIp6, placeholder: t('dialog.egIp', { ip: '2001:db8:1::10' }) }),
+            textField(t('dialog.dns6'), cfg.dns6 ?? '', (v) => ((cfg.dns6 = v), this.commit()), { validate: isValidIp6 }),
           ),
     );
   }
@@ -648,7 +647,7 @@ export class DeviceDialog {
         'tr',
         {},
         h('td', {}, h('b', {}, p.name), h('div', { class: 'muted mono small' }, linkLocal(p.mac))),
-        h('td', {}, inlineInput(p.ip6 ?? '', (v) => ((p.ip6 = v), this.commit()), isValidIp6, '2001:db8:1::1')),
+        h('td', {}, inlineInput(p.ip6 ?? '', (v) => ((p.ip6 = v), this.commit()), isValidIp6)),
         h('td', {}, pre),
         h('td', {}, ra),
       );
@@ -704,18 +703,17 @@ export class DeviceDialog {
         ? h(
             'div',
             { class: 'grid2' },
-            textField(t('dialog.prefix'), pool.prefix, (v) => ((pool.prefix = v), this.commit()), { validate: isValidIp6, placeholder: '2001:db8:1::' }),
+            textField(t('dialog.prefix'), pool.prefix, (v) => ((pool.prefix = v), this.commit()), { validate: isValidIp6 }),
             textField(t('dialog.prefixLen'), String(pool.len), (v) => ((pool.len = Math.max(0, Math.min(128, parseInt(v, 10) || 64))), this.commit()), {
               validate: (v) => isValidPrefixLen(Number(v)),
             }),
             textField(t('dialog.firstHex'), pool.start, (v) => ((pool.start = v), this.commit()), {
               validate: (v) => /^[0-9a-fA-F]{1,4}$/.test(v),
-              placeholder: '100',
             }),
             textField(t('dialog.count'), String(pool.count), (v) => ((pool.count = Math.max(1, Math.min(1000, parseInt(v, 10) || 1))), this.commit()), {
               validate: (v) => /^\d+$/.test(v),
             }),
-            textField(t('dialog.dns6'), pool.dns, (v) => ((pool.dns = v), this.commit()), { validate: isValidIp6, placeholder: '2001:db8:1::10' }),
+            textField(t('dialog.dns6'), pool.dns, (v) => ((pool.dns = v), this.commit()), { validate: isValidIp6 }),
           )
         : null,
       pool.enabled ? h('p', { class: 'muted' }, note) : null,
@@ -790,7 +788,7 @@ export class DeviceDialog {
           {},
           h('td', {}, h('b', {}, p.name), i === 2 ? h('div', { class: 'muted' }, t('dialog.outside')) : h('div', { class: 'muted' }, t('dialog.inside'))),
           h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'))),
-          h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0')),
+          h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask)),
           h('td', { class: 'mono muted small' }, p.mac),
           h('td', {}, i >= ROUTER_BASE_PORTS ? this.removePortButton(cfg, i) : null),
         ),
@@ -953,7 +951,7 @@ export class DeviceDialog {
           h('td', {}, vlanIn),
           h('td', {}, h('b', {}, p.name)),
           h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'))),
-          h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0')),
+          h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask)),
           h('td', { class: 'mono muted small' }, p.mac),
           h('td', {}, h('button', { class: 'icon-btn', title: t('dialog.deleteSvi'), onClick: () => (cfg.ports.splice(i, 1), redraw()) }, '🗑')),
         );
@@ -1013,10 +1011,10 @@ export class DeviceDialog {
             h(
               'div',
               { class: 'grid2' },
-              textField(t('dialog.vpnPeer'), v.peer, set('peer'), { validate: isValidIp, placeholder: '203.0.113.3' }),
+              textField(t('dialog.vpnPeer'), v.peer, set('peer'), { validate: isValidIp }),
               textField(t('dialog.vpnPsk'), v.psk, set('psk'), { placeholder: t('dialog.vpnPskHint') }),
-              textField(t('dialog.vpnLocal'), v.localNet, set('localNet'), { validate: isValidNet, placeholder: '192.168.1.0/24' }),
-              textField(t('dialog.vpnRemote'), v.remoteNet, set('remoteNet'), { validate: isValidNet, placeholder: '192.168.2.0/24' }),
+              textField(t('dialog.vpnLocal'), v.localNet, set('localNet'), { validate: isValidNet }),
+              textField(t('dialog.vpnRemote'), v.remoteNet, set('remoteNet'), { validate: isValidNet }),
             ),
           )
         : null,
@@ -1043,7 +1041,7 @@ export class DeviceDialog {
       h(
         'tr',
         {},
-        h('td', {}, inlineInput(u.user, (x) => ((u.user = x.trim()), this.commit()), (x) => x.trim() !== '', 'anna')),
+        h('td', {}, inlineInput(u.user, (x) => ((u.user = x.trim()), this.commit()), (x) => x.trim() !== '')),
         h('td', {}, inlineInput(u.password, (x) => ((u.password = x), this.commit()), undefined, t('dialog.raPassword'))),
         h('td', {}, h('button', { class: 'mini-btn', title: t('dialog.raDelete'), onClick: () => (users.splice(i, 1), redraw()) }, '✕')),
       ),
@@ -1065,8 +1063,8 @@ export class DeviceDialog {
             h(
               'div',
               { class: 'grid2' },
-              textField(t('dialog.raPool'), ra.pool, (x) => ((ra.pool = x.trim()), this.commit()), { validate: isValidNet, placeholder: '10.10.10.0/24' }),
-              textField(t('dialog.raNets'), ra.nets, (x) => ((ra.nets = x.trim()), this.commit()), { validate: isValidNet, placeholder: '192.168.1.0/24' }),
+              textField(t('dialog.raPool'), ra.pool, (x) => ((ra.pool = x.trim()), this.commit()), { validate: isValidNet }),
+              textField(t('dialog.raNets'), ra.nets, (x) => ((ra.nets = x.trim()), this.commit()), { validate: isValidNet }),
             ),
             h(
               'table',
@@ -1100,7 +1098,7 @@ export class DeviceDialog {
         h('td', {}, select([['tcp', 'TCP'], ['udp', 'UDP']], f.proto, (v) => ((f.proto = v === 'udp' ? 'udp' : 'tcp'), this.commit()))),
         h('td', { class: 'nowrap' }, h('span', { class: 'mono muted small' }, `${wan}:`), portInput(f.port, (n) => (f.port = n))),
         h('td', { class: 'muted' }, '→'),
-        h('td', {}, inlineInput(f.insideIp, (v) => ((f.insideIp = v.trim()), this.commit()), isValidIp, '172.16.0.10')),
+        h('td', {}, inlineInput(f.insideIp, (v) => ((f.insideIp = v.trim()), this.commit()), isValidIp)),
         h('td', {}, portInput(f.insidePort, (n) => (f.insidePort = n))),
         h('td', {}, h('button', { class: 'mini-btn', title: t('dialog.fwdDelete'), onClick: () => (list.splice(i, 1), redraw()) }, '✕')),
       ),
@@ -1229,7 +1227,7 @@ export class DeviceDialog {
       );
       if (routed) {
         const ip = inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'));
-        const mask = inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0');
+        const mask = inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask);
         return h('tr', { class: linked(i) ? '' : 'unlinked' }, h('td', {}, h('b', {}, p.name)), h('td', {}, mode), h('td', { colspan: 3 }, h('div', { class: 'routed-ip' }, ip, mask)));
       }
       return h(
@@ -1321,7 +1319,7 @@ export class DeviceDialog {
         ),
         h('td', {}, h('b', {}, p.name)),
         h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'))),
-        h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask, '255.255.255.0')),
+        h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask)),
         h(
           'td',
           {},
@@ -1445,12 +1443,12 @@ export class DeviceDialog {
         this.commit();
       }),
       opts.named
-        ? textField(t('dialog.rangeName'), pool.name ?? '', (v) => ((pool.name = v), this.commit()), { placeholder: t('dialog.egRangeName') })
+        ? textField(t('dialog.rangeName'), pool.name ?? '', (v) => ((pool.name = v), this.commit()))
         : null,
       h(
         'div',
         { class: 'grid2' },
-        textField(t('dialog.start'), pool.start, (v) => ((pool.start = v), this.commit()), { validate: isValidIp, placeholder: '192.168.1.100' }),
+        textField(t('dialog.start'), pool.start, (v) => ((pool.start = v), this.commit()), { validate: isValidIp }),
         textField(t('dialog.count'), String(pool.count), (v) => {
           pool.count = Math.max(1, Math.min(1000, parseInt(v, 10) || 1));
           this.commit();
@@ -1627,7 +1625,7 @@ export class DeviceDialog {
 
   private browserTab(cfg: DeviceConfig): (HTMLElement | null)[] {
     const st = this.app.browser(cfg.id);
-    const url = h('input', { type: 'text', class: 'url', value: st.url, placeholder: t('dialog.egUrl'), spellcheck: 'false' });
+    const url = h('input', { type: 'text', class: 'url', value: st.url, spellcheck: 'false' });
     const go = () => this.app.browse(cfg.id, url.value);
     url.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') go();

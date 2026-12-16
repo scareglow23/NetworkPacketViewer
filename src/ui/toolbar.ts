@@ -99,8 +99,10 @@ export class Toolbar {
     const tools = [
       iconButton(TOOL_ICONS.select, t('toolbar.select'), is('select'), t('toolbar.selectTitle'), () => app.setTool({ kind: 'select' })),
       iconButton(TOOL_ICONS.cable, t('toolbar.cable'), is('cable'), t('toolbar.cableTitle'), () => app.setTool({ kind: 'cable' })),
-      iconButton(TOOL_ICONS.pdu, t('toolbar.pdu'), is('pdu'), t('toolbar.pduTitle'), () => app.setTool({ kind: 'pdu' })),
+      iconButton(TOOL_ICONS.pdu, t('toolbar.pdu'), tool.kind === 'pdu' && !tool.v6, t('toolbar.pduTitle'), () => app.setTool({ kind: 'pdu' })),
     ];
+    // Mit IPv6 im Netz: eigener Umschlag für einen Ping über IPv6
+    if (app.topo.ipv6) tools.push(iconButton(TOOL_ICONS.pdu6, t('toolbar.pdu6'), tool.kind === 'pdu' && !!tool.v6, t('toolbar.pdu6Title'), () => app.setTool({ kind: 'pdu', v6: true })));
     const undo = iconButton(TOOL_ICONS.undo, t('toolbar.undo'), false, t('toolbar.undoTitle'), () => app.undo());
     undo.disabled = !app.canUndo();
     const redo = iconButton(TOOL_ICONS.redo, t('toolbar.redo'), false, t('toolbar.redoTitle'), () => app.redo());

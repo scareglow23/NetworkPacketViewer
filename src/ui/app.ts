@@ -94,7 +94,8 @@ export type Tool =
   | { kind: 'place'; type: DeviceType }
   | { kind: 'cable'; first?: LinkEnd & { auto?: boolean } }
   | { kind: 'delete' }
-  | { kind: 'pdu'; from?: string };
+  /** v6: Ping über IPv6 (nur wenn IPv6 im Netz eingeschaltet ist) */
+  | { kind: 'pdu'; from?: string; v6?: boolean };
 
 export interface TerminalState {
   lines: string[];
@@ -1248,28 +1249,32 @@ export class App {
     const tool = this.tool;
     if (tool.kind !== 'pdu') return;
     const dev = this.engine.device(id);
+    const v6 = !!tool.v6 && !!this.topo.ipv6;
+    /** Erste globale IPv6-Adresse eines Geräts (oder null) */
+    const ip6Of = (x: unknown) => (x instanceof L3Device ? x.cfg.ports.map((_, i) => x.global6(i)).find((a): a is string => !!a) ?? null : null);
     if (!tool.from) {
       if (!(dev instanceof HostDevice || dev instanceof RouterDevice)) {
         this.toast(t('app.pduSourceHost'));
         return;
       }
-      if (dev instanceof HostDevice ? !dev.hasIp() : !dev.cfg.ports.some((p) => isValidIp(p.ip))) {
-        this.toast(t('app.noIp', { name: dev.cfg.name }));
+      const noIp = v6 ? !ip6Of(dev) : dev instanceof HostDevice ? !dev.hasIp() : !dev.cfg.ports.some((p) => isValidIp(p.ip));
+      if (noIp) {
+        this.toast(t(v6 ? 'app.noIp6' : 'app.noIp', { name: dev.cfg.name }));
         return;
       }
-      this.setTool({ kind: 'pdu', from: id });
+      this.setTool({ kind: 'pdu', from: id, v6: tool.v6 });
       return;
     }
     if (id === tool.from) return;
     const target = this.topo.devices.find((d) => d.id === id);
-    const ip = target?.ports.find((p) => isValidIp(p.ip))?.ip;
+    const ip = v6 ? ip6Of(this.engine.device(id)) : target?.ports.find((p) => isValidIp(p.ip))?.ip;
     if (!target || !ip) {
-      this.toast(t('app.noIp', { name: target?.name ?? t('app.target') }));
+      this.toast(t(v6 ? 'app.noIp6' : 'app.noIp', { name: target?.name ?? t('app.target') }));
       return;
     }
     const from = tool.from;
     const fromName = this.engine.name(from);
-    this.setTool({ kind: 'pdu' }); // nächstes Paket gleich hinterher; Rechtsklick wechselt zur Auswahl
+    this.setTool({ kind: 'pdu', v6: tool.v6 }); // nächstes Paket gleich hinterher; Rechtsklick wechselt zur Auswahl
     if (this.terminal(from).busy) {
       this.toast(t('app.busy', { name: fromName }));
       return;
