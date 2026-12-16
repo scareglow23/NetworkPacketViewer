@@ -18,11 +18,11 @@ import {
   usesSelfTest,
 } from '../model/task';
 import { DEVICE_LABELS, DEVICE_TYPES, isEndDevice, type DeviceType, type Topology } from '../model/topology';
-import { applySelfTests, evaluate, score, suggestChecks, type CheckResult } from '../task/checker';
+import { applySelfTests, cleanSnapshot, evaluate, score, suggestChecks, type CheckResult } from '../task/checker';
 import { CATALOG_FOLDERS } from '../task/catalog';
 import { t } from '../i18n';
 
-function defaultCheck(type: CheckType, topo: Topology): Check {
+function defaultCheck(type: CheckType, topo: Topology, start?: Topology): Check {
   const hosts = topo.devices.filter((d) => isEndDevice(d.type));
   const first = hosts[0]?.id ?? topo.devices[0]?.id ?? '';
   const second = hosts[1]?.id ?? topo.devices[1]?.id ?? first;
@@ -42,6 +42,9 @@ function defaultCheck(type: CheckType, topo: Topology): Check {
       return { ...base, type, deviceType: 'pc', min: 1 };
     case 'link':
       return { ...base, type, a: first, b: second };
+    case 'clean':
+      // Das Netz auf der Arbeitsfläche (die Lösung der Lehrkraft) ist die saubere Lösung
+      return { ...base, type, ...cleanSnapshot(topo, start) };
   }
 }
 
@@ -181,6 +184,12 @@ export class TaskPanel {
       task.text = text.value;
       app.saveTaskState();
     });
+    const solved = h('textarea', { rows: '3', spellcheck: 'true', placeholder: t('taskPanel.solvedTextPh') });
+    solved.value = task.solvedText ?? '';
+    solved.addEventListener('input', () => {
+      task.solvedText = solved.value.trim() ? solved.value : undefined;
+      app.saveTaskState();
+    });
 
     const locks = task.locks;
     const lockCheck = (label: string, checked: boolean, onChange: (v: boolean) => void) => {
@@ -210,6 +219,7 @@ export class TaskPanel {
     return [
       row(t('taskPanel.title'), title),
       row(t('taskPanel.text'), text),
+      row(t('taskPanel.solvedText'), solved),
       h(
         'fieldset',
         {},
@@ -308,9 +318,10 @@ export class TaskPanel {
             'div',
             { class: 'task-done' },
             h('div', {}, t('taskPanel.allDone')),
+            task.solvedText?.trim() ? h('div', { class: 'task-explain' }, task.solvedText.trim()) : null,
             next
               ? h('button', { class: 'primary', onClick: () => this.app.loadFolderTask(next.folder, next.index) }, t('taskPanel.nextTask', { title: next.title }))
-              : this.app.folder
+              : this.app.folder && CATALOG_FOLDERS[this.app.folder.folder]?.tasks.length > 1
                 ? h('div', { class: 'muted' }, t('taskPanel.folderDone'))
                 : null,
           )
@@ -367,7 +378,7 @@ export class TaskPanel {
             (Object.keys(CHECK_TYPE_LABELS) as CheckType[]).map((ct) => [ct, CHECK_TYPE_LABELS[ct]]),
             d.type,
             (v) => {
-              draft = { ...defaultCheck(v as CheckType, topo), points: d.points, hint: d.hint, label: d.label };
+              draft = { ...defaultCheck(v as CheckType, topo, task.start), points: d.points, hint: d.hint, label: d.label };
               build();
             },
           ),
@@ -434,6 +445,12 @@ export class TaskPanel {
           fields.push(
             row(t('taskPanel.deviceA'), select(deviceOpts(), toId(d.a), (v) => set('a', v))),
             row(t('taskPanel.deviceB'), select(deviceOpts(), toId(d.b), (v) => set('b', v))),
+          );
+          break;
+        case 'clean':
+          fields.push(
+            h('p', { class: 'muted' }, t('taskPanel.cleanInfo')),
+            h('button', { type: 'button', onClick: () => { Object.assign(d, cleanSnapshot(topo, task.start)); updatePreview(); } }, t('taskPanel.cleanTake')),
           );
           break;
       }

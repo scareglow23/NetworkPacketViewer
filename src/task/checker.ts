@@ -5,10 +5,11 @@ import { SwitchDevice } from '../sim/devices/switch';
 import { L3SwitchDevice } from '../sim/devices/l3switch';
 import { RouterDevice } from '../sim/devices/router';
 import { defaultRouteOf, isEndDevice, isRouting, parseVlanList, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
-import { findRef, newId, describeCheck, type Check, type ConfigCheck } from '../model/task';
+import { findRef, newId, describeCheck, type Check, type CleanCheck, type ConfigCheck } from '../model/task';
 import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask, parseIp } from '../net/addr';
 import { eq6, isValidIp6 } from '../net/ipv6';
 import { t } from '../i18n';
+import { builtinPageKey } from '../model/localize';
 
 export interface CheckResult {
   check: Check;
@@ -150,8 +151,104 @@ function configValue(d: DeviceConfig, c: ConfigCheck): string {
   }
 }
 
+// ---------- Saubere Lösung ----------
+
+/** Standardwerte, die gleichbedeutend mit „nicht gesetzt“ sind (ein Dialog darf sie ausdrücklich eintragen) */
+const DEFAULTS: Record<string, unknown> = { stp: true, stpPriority: 32768, mode: 'access', vlan: 1, native: 1, prefix6: 64, ip6Mode: 'slaac', allowed: 'all' };
+
+/** Leere, ausgeschaltete und Standardwerte weglassen, Schlüssel sortieren */
+function prune(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(prune);
+  if (v && typeof v === 'object') {
+    // Ausgeschaltete Bereiche (DHCP-Pool, VPN, Firewall …) wirken nicht; der Dialog legt sie beim Öffnen leer an
+    if ((v as { enabled?: unknown }).enabled === false) return undefined;
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(v).sort()) {
+      const x = prune((v as Record<string, unknown>)[k]);
+      if (x === undefined || x === null || x === false || x === '' || DEFAULTS[k] === x) continue;
+      if (Array.isArray(x) && x.length === 0) continue;
+      if (typeof x === 'object' && !Array.isArray(x) && Object.keys(x as object).length === 0) continue;
+      out[k] = x;
+    }
+    return out;
+  }
+  return typeof v === 'string' ? v.trim() : v;
+}
+
+/**
+ * Einstellungen eines Geräts in vergleichbarer Form: ohne ID, Name und Position und ohne das,
+ * was das Gerät im Betrieb selbst lernt (Adressen per DHCP bzw. SLAAC).
+ */
+export function canonDevice(d: DeviceConfig): string {
+  const c = structuredClone(d) as Partial<DeviceConfig>;
+  delete c.id;
+  delete c.name;
+  delete c.x;
+  delete c.y;
+  // Mitgelieferte Webseiten übersetzt PacketViewer beim Sprachwechsel, das ist keine Änderung
+  const http = c.services?.http;
+  if (http) http.page = builtinPageKey(http.page) ?? http.page;
+  if (isEndDevice(d.type)) {
+    if (d.dhcpClient) {
+      c.gateway = '';
+      c.dns = '';
+      for (const p of c.ports ?? []) Object.assign(p, { ip: '', mask: '' });
+    }
+    if (d.ip6Mode !== 'static') {
+      delete c.gateway6;
+      delete c.dns6;
+      for (const p of c.ports ?? []) {
+        delete p.ip6;
+        delete p.prefix6;
+      }
+    }
+  }
+  return JSON.stringify(prune(c));
+}
+
+function linkKeys(topo: Topology): string[] {
+  return topo.links.map((l) => [`${l.a.device}:${l.a.port}`, `${l.b.device}:${l.b.port}`].sort().join('|')).sort();
+}
+
+/** Musterlösung für die Regel „Saubere Lösung“; mit Startnetz werden die Geräte gemerkt, an denen sich etwas ändern muss. */
+export function cleanSnapshot(solution: Topology, start?: Topology): Pick<CleanCheck, 'devices' | 'links' | 'fix'> {
+  const devices: Record<string, string> = {};
+  for (const d of solution.devices) devices[d.id] = canonDevice(d);
+  const fix = start ? solution.devices.filter((d) => {
+    const s = start.devices.find((x) => x.id === d.id);
+    return !s || canonDevice(s) !== devices[d.id];
+  }).map((d) => d.id) : [];
+  return { devices, links: linkKeys(solution), fix };
+}
+
+function runClean(c: CleanCheck, topo: Topology): { ok: boolean; detail: string } {
+  const name = (id: string) => topo.devices.find((d) => d.id === id)?.name ?? id;
+  // Unnötig verändert: Geräte, die schon richtig waren (die zu reparierenden nennen wir nicht, das verriete die Lösung)
+  const changed = new Set<string>();
+  let open = false;
+  for (const [id, want] of Object.entries(c.devices)) {
+    const d = topo.devices.find((x) => x.id === id);
+    const differs = !d || canonDevice(d) !== want;
+    if (!differs) continue;
+    if (c.fix.includes(id) || !d) open = true;
+    else changed.add(name(id));
+  }
+  const extra = topo.devices.filter((d) => !(d.id in c.devices));
+  for (const d of extra) changed.add(d.name);
+  const have = linkKeys(topo);
+  const cabling = have.length !== c.links.length || have.some((k, i) => k !== c.links[i]);
+  if (!changed.size && !cabling && !open) return { ok: true, detail: t('checker.cleanOk') };
+  const parts: string[] = [];
+  if (changed.size) parts.push(t('checker.cleanChanged', { names: [...changed].join(', ') }));
+  if (cabling) parts.push(t('checker.cleanCabling'));
+  if (!parts.length) parts.push(t('checker.cleanOpen'));
+  return { ok: false, detail: parts.join(' ') };
+}
+
 function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; detail: string } {
   switch (c.type) {
+    case 'clean':
+      return runClean(c, topo);
     case 'devices': {
       const n = topo.devices.filter((d) => d.type === c.deviceType).length;
       return { ok: n >= c.min, detail: t('checker.present', { n }) };

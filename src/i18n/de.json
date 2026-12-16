@@ -227,7 +227,11 @@
     "allowed": "erlaubt: {list}",
     "notTested": "noch nicht selbst getestet",
     "lastTestOk": "dein letzter Test war erfolgreich",
-    "lastTestFail": "dein letzter Test war nicht erfolgreich"
+    "lastTestFail": "dein letzter Test war nicht erfolgreich",
+    "cleanOk": "sauber gelöst",
+    "cleanChanged": "Unnötig verändert: {names}.",
+    "cleanCabling": "Die Verkabelung wurde verändert.",
+    "cleanOpen": "Noch nicht sauber gelöst."
   },
   "common": {
     "dragToMove": "Zum Verschieben ziehen",
@@ -1194,6 +1198,19 @@
         "text": "Das VPN ist an beiden Routern eingerichtet. Trotzdem erreicht die Filiale die Zentrale nicht.\n\nVergleiche die VPN-Einstellungen der beiden Router und behebe den Fehler. Teste danach wie in Aufgabe 1.",
         "hint": "Eigenes Netz des einen Routers muss das entfernte Netz des anderen sein, und umgekehrt."
       }
+    },
+    "xch": {
+      "title": "Challenge: Fileserver nicht erreichbar",
+      "text": "Challenges sind wie echte Supportfälle: ein Ticket, ein Netz, ein Fehler. Mehr Angaben gibt es nicht. Finde die Ursache selbst heraus, zum Beispiel mit ipconfig, ping und tracert.\n\nGezählt wird nur eine saubere Lösung. Verstellst du Dinge, die gar nicht kaputt waren, gibt es dafür keine Punkte. Eine Verbindung zählt erst, wenn du sie selbst getestet hast.",
+      "t1": {
+        "title": "Ticket #2417 · Fileserver nicht erreichbar",
+        "text": "Von: Frau Weber, Buchhaltung (PC-B2)\n„Seit heute Morgen komme ich nicht mehr auf den Fileserver. Gestern ging noch alles. Drucken klappt aber. Die Kollegen aus dem Vertrieb sagen, bei ihnen geht es auch nicht.“\n\nNetzdokumentation:\n  Buchhaltung 192.168.10.0/24\n  Vertrieb 192.168.20.0/24\n  Server 192.168.100.0/24 (Fileserver .10, Druckserver .20)\n  Das Gateway ist in jedem Netz die .1\n\nBehebe den Fehler. Ändere nur, was wirklich kaputt ist.",
+        "hPing": "Wie weit kommen die Pakete? tracert hilft. Und denk daran: Auch die Antwort muss den Weg zurück finden.",
+        "hPrint": "Der Druckserver ging schon vorher. Was hast du dort verändert?",
+        "lClean": "Saubere Lösung: nichts Unnötiges verändert",
+        "hClean": "Vergleiche alle Einstellungen mit der Netzdokumentation. Mach Änderungen rückgängig, die nicht nötig waren.",
+        "solved": "Warum? Mit der Maske 255.255.0.0 gehören für den Fileserver alle Adressen 192.168.x.x zu seinem eigenen Netz, also auch die PCs (192.168.10.x, 192.168.20.x). Deshalb versuchte er, seine Antworten direkt an sie zu schicken statt zum Standardgateway. Da die PCs aber gar nicht in seinem Netz sind, kamen die Antworten nie an."
+      }
     }
   },
   "file": {
@@ -2068,7 +2085,8 @@
       "http": "Webseite abrufbar (HTTP)",
       "config": "Konfigurationswert",
       "devices": "Anzahl Geräte",
-      "link": "Kabelverbindung"
+      "link": "Kabelverbindung",
+      "clean": "Saubere Lösung (wie Musterlösung)"
     },
     "newTitle": "Neue Aufgabe",
     "newText": "Beschreibe hier, was die Schülerinnen und Schüler tun sollen.",
@@ -2113,7 +2131,8 @@
       "ripNo": "{dev}: RIP aus",
       "staticRoutes": "{dev}: statische Routen genau {value}",
       "staticRoutesNone": "{dev}: keine statischen Routen",
-      "trunkAllowed": "{dev} {port} ist ein Trunk und erlaubt nur VLAN {list}"
+      "trunkAllowed": "{dev} {port} ist ein Trunk und erlaubt nur VLAN {list}",
+      "clean": "Saubere Lösung: Netz entspricht der Musterlösung"
     },
     "corrupt": "Die Aufgaben-/Abgabedatei ist beschädigt.",
     "ipInNet": "IP-Adresse im Netz {net}"
@@ -2207,7 +2226,11 @@
     "checkSelfTest": "Schüler müssen das selbst testen (zählt erst nach eigenem Ping bzw. Aufruf im Browser)",
     "selfTestNote": "Selbst testen: Eine Verbindung zählt erst, wenn du sie selbst getestet hast – mit ping in der Eingabeaufforderung, dem Werkzeug „Paket“, im Browser oder mit nslookup. Nach einer Änderung erneut testen.",
     "selfTestAuthor": "Für Schüler zählen Verbindungen erst nach einem eigenen Test. Hier siehst du das automatische Ergebnis.",
-    "fromPinger": "Von (Endgerät oder Router)"
+    "fromPinger": "Von (Endgerät oder Router)",
+    "cleanInfo": "Vergleicht das Netz der Schüler mit dem Netz, das jetzt auf der Arbeitsfläche ist (Einstellungen aller Geräte und Verkabelung, ohne Namen und Positionen). Richte also zuerst die Musterlösung ein. Geräte, die nicht repariert werden müssen, nennt die Rückmeldung beim Namen, wenn Schüler sie verstellen.",
+    "cleanTake": "Arbeitsfläche als Musterlösung übernehmen",
+    "solvedText": "Erklärung nach dem Lösen",
+    "solvedTextPh": "optional: erscheint, sobald alles erfüllt ist, z. B. warum der Fehler auftrat"
   },
   "toolbar": {
     "more": "Weitere Funktionen",
@@ -2312,6 +2335,7 @@
       "security": "Internet und Sicherheit",
       "ipv6": "IPv6",
       "projects": "Gesamtprojekte",
+      "challenges": "Challenges",
       "test": "Test"
     },
     "unitTasks": "Aufgaben",

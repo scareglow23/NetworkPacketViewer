@@ -31,18 +31,20 @@
     { "id": "rip-schritte", "fn": "ripFolder", "i18n": "examples.xri" },
     { "id": "wlan-schritte", "fn": "wlanFolder", "i18n": "examples.xwl" },
     { "id": "ipv6-schritte", "fn": "ipv6BasicsFolder", "i18n": "examples.xv6" },
-    { "id": "vpn-schritte", "fn": "vpnFolder", "i18n": "examples.xvp" }
+    { "id": "vpn-schritte", "fn": "vpnFolder", "i18n": "examples.xvp" },
+    { "id": "challenge-1", "fn": "challengeFolder", "i18n": "examples.xch" }
   ],
   "topics": [
-    { "id": "start", "learn": ["erstes-netz", "ip-grundlagen"], "practice": [], "fault": ["fehlersuche-1"], "networks": ["klein", "wlan"] },
+    { "id": "start", "learn": ["erstes-netz", "ip-grundlagen", "wlan-schritte"], "practice": [], "fault": ["fehlersuche-1"], "networks": ["klein", "wlan"] },
     { "id": "switch", "learn": ["der-switch", "stp"], "practice": ["vlan-erweiterung"], "fault": ["fehlersuche-vlan"], "networks": ["hub", "sturm", "vlan"] },
     { "id": "subnetting", "learn": [], "practice": ["subnetting-planen"], "fault": ["fehlersuche-subnetting"], "networks": ["subnetze"] },
-    { "id": "routing", "learn": ["routing-schritte", "router-on-a-stick", "l3switch-schritte"], "practice": ["filialen-routing"], "fault": ["fehlersuche-routing"], "networks": ["routing", "rip", "l3switch"] },
+    { "id": "routing", "learn": ["routing-schritte", "router-on-a-stick", "l3switch-schritte", "rip-schritte"], "practice": ["filialen-routing"], "fault": ["fehlersuche-routing"], "networks": ["routing", "rip", "l3switch"] },
     { "id": "services", "learn": ["dhcp-schritte", "dns-webserver", "dhcp-relay"], "practice": [], "fault": [], "networks": ["dhcp", "dns"] },
     { "id": "security", "learn": ["internet", "nat-pat", "firewall"], "practice": ["firewall-dmz"], "fault": [], "networks": ["nat", "dmz", "dmzNat", "vpn", "vpnRa"] },
     { "id": "ipv6", "learn": ["ipv6-slaac", "ipv6-dhcp"], "practice": [], "fault": [], "networks": [] },
     { "id": "projects", "learn": [], "practice": ["firmennetz"], "fault": [], "networks": ["schule", "firmennetz"] },
-    { "id": "test", "learn": ["rip-schritte", "wlan-schritte", "ipv6-schritte", "vpn-schritte"], "practice": [], "fault": ["fehlersuche-dienste", "fehlersuche-internet"], "networks": [] }
+    { "id": "challenges", "learn": [], "practice": [], "fault": ["challenge-1"], "networks": [] },
+    { "id": "test", "learn": ["ipv6-schritte", "vpn-schritte"], "practice": [], "fault": ["fehlersuche-dienste", "fehlersuche-internet"], "networks": [] }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },

@@ -105,14 +105,29 @@ export interface LinkCheck extends CheckBase {
   b: string;
 }
 
-export type Check = PingCheck | DhcpCheck | DnsCheck | HttpCheck | ConfigCheck | DeviceCountCheck | LinkCheck;
+/**
+ * Saubere Lösung (für Challenges): Das Netz muss genau der Musterlösung entsprechen.
+ * Verglichen werden die Einstellungen aller Geräte (ohne Name und Position) und die Verkabelung.
+ * So zählt eine Lösung nur, wenn nichts Unnötiges verstellt wurde.
+ */
+export interface CleanCheck extends CheckBase {
+  type: 'clean';
+  /** Geräte-ID → Einstellungen der Musterlösung (vereinheitlicht, siehe cleanSnapshot) */
+  devices: Record<string, string>;
+  /** Kabel der Musterlösung als „ID:Port|ID:Port“, sortiert */
+  links: string[];
+  /** Geräte, an denen die Musterlösung etwas gegenüber dem Startnetz ändert (werden in Meldungen nicht genannt) */
+  fix: string[];
+}
+
+export type Check = PingCheck | DhcpCheck | DnsCheck | HttpCheck | ConfigCheck | DeviceCountCheck | LinkCheck | CleanCheck;
 export type CheckType = Check['type'];
 
 type DistOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 /** Regel ohne id (Omit verteilt sich über die Union) */
 export type CheckDraft = DistOmit<Check, 'id'>;
 
-const CHECK_TYPES: CheckType[] = ['ping', 'dhcp', 'dns', 'http', 'config', 'devices', 'link'];
+const CHECK_TYPES: CheckType[] = ['ping', 'dhcp', 'dns', 'http', 'config', 'devices', 'link', 'clean'];
 
 /** Anzeigenamen der Regeltypen (aktuelle Sprache) */
 export const CHECK_TYPE_LABELS: Readonly<Record<CheckType, string>> = new Proxy({} as Record<CheckType, string>, {
@@ -143,6 +158,8 @@ export interface Task {
   salt: string;
   /** Verbindungsregeln (Ping, Webseite, DNS) zählen erst, wenn die Schüler sie selbst getestet haben */
   selfTest?: boolean;
+  /** Kurze Erklärung, die erscheint, sobald alle Regeln erfüllt sind (z. B. warum der Fehler auftrat) */
+  solvedText?: string;
 }
 
 export interface TaskFile {
@@ -265,6 +282,8 @@ export function describeCheck(c: Check, topo: Topology): string {
       return t('task.d.devices', { min: c.min, type: DEVICE_LABELS[c.deviceType] });
     case 'link':
       return t('task.d.link', { a: n(c.a), b: n(c.b) });
+    case 'clean':
+      return t('task.d.clean');
     case 'config': {
       const dev = findRef(topo, c.device);
       const dn = n(c.device);
@@ -419,6 +438,8 @@ export function retranslateTask(saved: Task, fresh: Task): void {
   if (saved.checks.length !== fresh.checks.length || saved.checks.some((c, i) => c.type !== fresh.checks[i].type)) return;
   saved.title = fresh.title;
   saved.text = fresh.text;
+  if (fresh.solvedText === undefined) delete saved.solvedText;
+  else saved.solvedText = fresh.solvedText;
   saved.checks.forEach((c, i) => {
     const f = fresh.checks[i];
     if (f.hint === undefined) delete c.hint;

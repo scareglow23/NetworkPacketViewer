@@ -9,6 +9,20 @@ import { dmzNatPage, dmzPage, schoolPage, vpnPage } from './example';
 /** Webseiten, die PacketViewer selbst erzeugt */
 const PAGES: (() => string)[] = [defaultPage, schoolPage, dmzPage, dmzNatPage, vpnPage];
 
+let pageKeys: Map<string, string> | null = null;
+
+/**
+ * Mitgelieferte Standardseite (in irgendeiner Sprache) → sprachunabhängiger Schlüssel, sonst null.
+ * Für Vergleiche, die ein Sprachwechsel nicht stören soll (Regel „Saubere Lösung“).
+ */
+export function builtinPageKey(page: string): string | null {
+  if (!pageKeys) {
+    pageKeys = new Map();
+    for (const lang of Object.keys(LANGUAGES) as Lang[]) PAGES.forEach((gen, i) => pageKeys!.set(inLang(lang, gen), `builtin:${i}`));
+  }
+  return pageKeys.get(page) ?? null;
+}
+
 /** Gibt true zurück, wenn etwas übersetzt wurde. */
 export function localizeDefaults(topo: Topology): boolean {
   let changed = false;

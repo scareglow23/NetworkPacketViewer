@@ -132,6 +132,7 @@ Standardmaske 255.255.255.0.
      stpRoot: "true" = dieser Switch muss STP-Root-Bridge sein; portVlan: Switch-Port (port = Index, 0 = Fa0/1) hat VLAN "10" bzw. ist "trunk" (oder "trunk 10,20": Trunk, der genau diese VLANs erlaubt))
 - {"type":"devices","deviceType":"pc","min":3}
 - {"type":"link","a":"PC1","b":"Switch1"}
+- {"type":"clean","points":3,"label":"Saubere Lösung"}   // Netz muss genau der "solution" entsprechen (Einstellungen + Kabel, ohne Namen/Positionen) – für Challenges gegen „Unsinn-Lösungen“
 Funktionstests (ping/dhcp/dns/http) laufen in einer echten Simulation – jede funktionierende Lösung zählt.
 
 # Tipps für gute Aufgaben
@@ -217,6 +218,7 @@ async function main(): Promise<void> {
       inputSchema: {
         title: z.string(),
         text: z.string().describe('Aufgabentext für Schüler (Zeilenumbrüche erlaubt)'),
+        solvedText: z.string().optional().describe('Kurze Erklärung, die nach dem Lösen erscheint (z. B. warum der Fehler auftrat)'),
         start: z.any().describe('Startnetz (Format siehe packetviewer_format)'),
         solution: z.any().optional().describe('Musterlösung – gleiche Gerätenamen wie im Startnetz'),
         checks: z.array(z.record(z.string(), z.any())).optional().describe('Prüfregeln, Geräte per Name'),
@@ -238,6 +240,7 @@ async function main(): Promise<void> {
         const b = buildTask({
           title: args.title,
           text: args.text,
+          solvedText: args.solvedText,
           start: args.start as NetworkSpec,
           solution: args.solution as NetworkSpec | undefined,
           checks: args.checks,

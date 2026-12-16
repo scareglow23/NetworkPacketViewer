@@ -12,11 +12,13 @@ import {
   type Task,
 } from '../model/task';
 import type { Topology } from '../model/topology';
-import { evaluate, score, suggestChecks } from './checker';
+import { cleanSnapshot, evaluate, score, suggestChecks } from './checker';
 
 export interface TaskInput {
   title: string;
   text: string;
+  /** Kurze Erklärung nach dem Lösen */
+  solvedText?: string;
   start: NetworkSpec;
   solution?: NetworkSpec;
   checks?: Record<string, unknown>[];
@@ -60,6 +62,7 @@ const DEFAULTS: Record<CheckType, Record<string, unknown>> = {
   config: { port: 0 },
   devices: { min: 1 },
   link: {},
+  clean: {},
 };
 
 function toCheck(raw: Record<string, unknown>, i: number): Check {
@@ -80,6 +83,7 @@ export function buildTask(input: TaskInput): TaskBuild {
   task.start = start;
   task.title = input.title || 'Aufgabe';
   task.text = input.text || '';
+  if (input.solvedText) task.solvedText = input.solvedText;
 
   let solution: Topology | undefined;
   if (input.solution) {
@@ -96,6 +100,11 @@ export function buildTask(input: TaskInput): TaskBuild {
     // Gerätenamen prüfen
     const refs = [c.type === 'ping' || c.type === 'dns' || c.type === 'http' ? c.from : '', c.type === 'dhcp' || c.type === 'config' ? c.device : '', c.type === 'link' ? c.a : '', c.type === 'link' ? c.b : ''];
     for (const r of refs) if (r && !findRef(refTopo, r) && !findRef(start, r)) warnings.push(`Regel ${i + 1}: Gerät „${r}“ gibt es weder im Start- noch im Lösungsnetz.`);
+    // Saubere Lösung: Vergleich mit der Musterlösung
+    if (c.type === 'clean') {
+      if (!solution) warnings.push(`Regel ${i + 1}: „clean“ braucht eine Lösung ("solution").`);
+      Object.assign(c, cleanSnapshot(solution ?? start, start));
+    }
     checks.push(normalizeRefs(c, task, refTopo));
   });
   if (input.suggest) {

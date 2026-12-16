@@ -3,6 +3,7 @@
 // Texte unter examples.<kürzel>.title/text und examples.<kürzel>.t<n>.*
 import { createVpnDemo, VPN_PSK } from '../model/example';
 import { emptyTask, newId, type Check, type CheckDraft } from '../model/task';
+import { cleanSnapshot } from './checker';
 import { areaAround, connect, createDevice, setDefaultRoute, setWlanMode, sviName, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { randomMac } from '../net/addr';
 import type { ExampleTask } from './examples';
@@ -553,8 +554,10 @@ export function wlanFolder(): TaskFolder {
 
   // 3: Raum 2 liegt zu weit weg, ein zweiter Access Point muss her
   const start3 = t2.solution();
-  const nb2 = station(start3, 'laptop', 1050, 460, tDyn('examples.xwl.nb2'), SSID, KEY);
-  start3.notes = [...(start3.notes ?? []), { ...areaAround([nb2], tDyn('examples.xwl.room2'), 'purple', 160) }];
+  const nb2 = station(start3, 'laptop', 1050, 310, tDyn('examples.xwl.nb2'), SSID, KEY);
+  // Raum 2 liegt weit oben: Das Kabel vom neuen Access Point zum Switch läuft oberhalb von AP1 vorbei
+  const roomTop = { ...nb2, y: 80 };
+  start3.notes = [...(start3.notes ?? []), { ...areaAround([roomTop, nb2], tDyn('examples.xwl.room2'), 'purple', 190) }];
   const t3 = make(
     3,
     start3,
@@ -564,7 +567,7 @@ export function wlanFolder(): TaskFolder {
       ping(nb2.id, '192.168.1.1', 2, k(3, 'hAp')),
     ],
     (s) => {
-      const ap2 = createDevice('ap', 1050, 280, s);
+      const ap2 = createDevice('ap', 1050, 90, s);
       ap2.name = 'AP2';
       ap2.wlan = { ssid: SSID, key: KEY };
       s.devices.push(ap2);
@@ -686,4 +689,62 @@ export function vpnFolder(): TaskFolder {
   return folder([t1, t2]);
 }
 
-export const TEST_FOLDERS = [ipBasicsFolder, dhcpStepsFolder, dnsWebFolder, serviceFaultFolder, internetFaultFolder, l3SwitchFolder, ripFolder, wlanFolder, ipv6BasicsFolder, vpnFolder];
+// ---------- Challenges: ein Ticket, ein Netz, ein Fehler ----------
+
+/** Firmennetz: Buchhaltung, Vertrieb und Server hinter einem Router (jedes Netz /24, Gateway .1) */
+function companyNet() {
+  const b = builder();
+  const r = b.add('router', 450, 130, (d) => {
+    d.name = 'R-Firma';
+    Object.assign(d.ports[0], { ip: '192.168.10.1', mask: M24 });
+    Object.assign(d.ports[1], { ip: '192.168.20.1', mask: M24 });
+    Object.assign(d.ports[3], { ip: '192.168.100.1', mask: M24 });
+  });
+  const named = (type: DeviceType, x: number, y: number, name: string) => b.add(type, x, y, (d) => (d.name = name));
+  const swB = named('switch', 180, 300, 'SW-Buchhaltung');
+  const swV = named('switch', 450, 300, 'SW-Vertrieb');
+  const swS = named('switch', 740, 300, 'SW-Server');
+  const pcB1 = b.host('pc', 90, 470, 'PC-B1', '192.168.10.11', '192.168.10.1');
+  const pcB2 = b.host('pc', 270, 470, 'PC-B2', '192.168.10.12', '192.168.10.1');
+  const pcV1 = b.host('pc', 380, 470, 'PC-V1', '192.168.20.11', '192.168.20.1');
+  const pcV2 = b.host('pc', 540, 470, 'PC-V2', '192.168.20.12', '192.168.20.1');
+  const fs = b.host('server', 670, 470, 'Fileserver', '192.168.100.10', '192.168.100.1');
+  const ps = b.host('server', 830, 470, 'Druckserver', '192.168.100.20', '192.168.100.1');
+  b.link(r, 0, swB, 0);
+  b.link(r, 1, swV, 0);
+  b.link(r, 3, swS, 0);
+  b.link(pcB1, 0, swB, 1);
+  b.link(pcB2, 0, swB, 2);
+  b.link(pcV1, 0, swV, 1);
+  b.link(pcV2, 0, swV, 2);
+  b.link(fs, 0, swS, 1);
+  b.link(ps, 0, swS, 2);
+  return { topo: b.topo, r, pcB2, pcV1, fs, ps };
+}
+
+export function challengeFolder(): TaskFolder {
+  const { k, make, ping, folder } = kit('xch');
+
+  // 1: Der Fileserver hat die Maske /16. Anfragen kommen an, die Antworten in andere Netze nicht zurück.
+  const n1 = companyNet();
+  n1.fs.ports[0].mask = M16;
+  const solve1 = (s: Topology) => (byId(s, n1.fs.id).ports[0].mask = M24);
+  const solved1 = structuredClone(n1.topo);
+  solve1(solved1);
+  const t1 = make(
+    1,
+    n1.topo,
+    [
+      ping(n1.pcB2.id, n1.fs.id, 3, k(1, 'hPing')),
+      ping(n1.pcV1.id, n1.fs.id, 2, k(1, 'hPing')),
+      ping(n1.pcB2.id, n1.ps.id, 1, k(1, 'hPrint')),
+      { type: 'clean', ...cleanSnapshot(solved1, n1.topo), points: 4, label: k(1, 'lClean'), hint: k(1, 'hClean') },
+    ],
+    solve1,
+  );
+  t1.task.solvedText = k(1, 'solved');
+
+  return folder([t1]);
+}
+
+export const TEST_FOLDERS = [ipBasicsFolder, dhcpStepsFolder, dnsWebFolder, serviceFaultFolder, internetFaultFolder, l3SwitchFolder, ripFolder, wlanFolder, ipv6BasicsFolder, vpnFolder, challengeFolder];

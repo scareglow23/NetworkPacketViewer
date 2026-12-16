@@ -227,7 +227,11 @@
     "allowed": "allowed: {list}",
     "notTested": "not tested yourself yet",
     "lastTestOk": "your last test was successful",
-    "lastTestFail": "your last test was not successful"
+    "lastTestFail": "your last test was not successful",
+    "cleanOk": "solved cleanly",
+    "cleanChanged": "Changed unnecessarily: {names}.",
+    "cleanCabling": "The cabling was changed.",
+    "cleanOpen": "Not solved cleanly yet."
   },
   "common": {
     "dragToMove": "Drag to move",
@@ -1194,6 +1198,19 @@
         "text": "The VPN is set up on both routers. Still the branch does not reach HQ.\n\nCompare the VPN settings of the two routers and fix the fault. Then test as in task 1.",
         "hint": "The own network of one router must be the remote network of the other, and vice versa."
       }
+    },
+    "xch": {
+      "title": "Challenge: file server unreachable",
+      "text": "Challenges are like real support cases: one ticket, one network, one fault. There is no more information. Find the cause yourself, for example with ipconfig, ping and tracert.\n\nOnly a clean solution counts. If you change things that were not broken, you get no points for it. A connection only counts once you have tested it yourself.",
+      "t1": {
+        "title": "Ticket #2417 · File server unreachable",
+        "text": "From: Ms Weber, accounting (PC-B2)\n“Since this morning I can no longer get to the file server. Yesterday everything worked. Printing still works. My colleagues in sales say it does not work for them either.”\n\nNetwork documentation:\n  Accounting 192.168.10.0/24\n  Sales 192.168.20.0/24\n  Servers 192.168.100.0/24 (file server .10, print server .20)\n  The gateway is .1 in every network\n\nFix the fault. Only change what is really broken.",
+        "hPing": "How far do the packets get? tracert helps. And remember: the reply also has to find its way back.",
+        "hPrint": "The print server worked before. What did you change there?",
+        "lClean": "Clean solution: nothing changed unnecessarily",
+        "hClean": "Compare all settings with the network documentation. Undo changes that were not needed.",
+        "solved": "Why? With the mask 255.255.0.0, every address 192.168.x.x belongs to the file server's own network, including the PCs (192.168.10.x, 192.168.20.x). So it tried to send its replies directly to them instead of to the default gateway. But since the PCs are not in its network at all, the replies never arrived."
+      }
     }
   },
   "file": {
@@ -2068,7 +2085,8 @@
       "http": "Web page reachable (HTTP)",
       "config": "Configuration value",
       "devices": "Number of devices",
-      "link": "Cable connection"
+      "link": "Cable connection",
+      "clean": "Clean solution (like model solution)"
     },
     "newTitle": "New task",
     "newText": "Describe here what the students should do.",
@@ -2113,7 +2131,8 @@
       "ripNo": "{dev}: RIP off",
       "staticRoutes": "{dev}: static routes exactly {value}",
       "staticRoutesNone": "{dev}: no static routes",
-      "trunkAllowed": "{dev} {port} is a trunk and only allows VLAN {list}"
+      "trunkAllowed": "{dev} {port} is a trunk and only allows VLAN {list}",
+      "clean": "Clean solution: network matches the model solution"
     },
     "corrupt": "The task/submission file is damaged.",
     "ipInNet": "IP address in network {net}"
@@ -2207,7 +2226,11 @@
     "checkSelfTest": "Students must test this themselves (counts only after their own ping or browser visit)",
     "selfTestNote": "Test it yourself: a connection only counts once you have tested it yourself – with ping in the command prompt, the “Packet” tool, in the browser or with nslookup. Test again after a change.",
     "selfTestAuthor": "For students, connections only count after their own test. Here you see the automatic result.",
-    "fromPinger": "From (end device or router)"
+    "fromPinger": "From (end device or router)",
+    "cleanInfo": "Compares the students' network with the network that is on the workspace now (settings of all devices and cabling, without names and positions). So set up the model solution first. Devices that do not need fixing are named in the feedback if students change them.",
+    "cleanTake": "Use workspace as model solution",
+    "solvedText": "Explanation after solving",
+    "solvedTextPh": "optional: shown once everything is met, e.g. why the fault happened"
   },
   "toolbar": {
     "more": "More functions",
@@ -2312,6 +2335,7 @@
       "security": "Internet and security",
       "ipv6": "IPv6",
       "projects": "Complete projects",
+      "challenges": "Challenges",
       "test": "Test"
     },
     "unitTasks": "Tasks",
