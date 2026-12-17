@@ -146,7 +146,8 @@ export function zoomOf(el: HTMLElement): number {
 }
 
 /** Fenster, die mit der Fenstergröße (--win-zoom) mitwachsen */
-export const WINDOW_SELECTOR = '.dialog, .pdu-pop';
+/** Freie Fenster mit eigener Fenstergröße (Strg+Mausrad); angedockte Geräte passen sich der Leiste an */
+export const WINDOW_SELECTOR = '.dialog:not(.docked), .pdu-pop';
 export const WIN_ZOOM_MIN = 0.8;
 export const WIN_ZOOM_MAX = 2.5;
 

@@ -198,6 +198,9 @@ export class DeviceDialog {
   /** Seite, an der das Fenster gerade angedockt ist (null = frei verschiebbar oder geschlossen) */
   private dockedAt: DockSide | null = null;
   private viewMenu: HTMLElement | null = null;
+  private viewMenuAnchor: HTMLElement | null = null;
+  /** Menü ⧉ ▾ (Andocken); im Präsentationsmodus ausgeblendet, dort gibt es nur das freie Fenster */
+  private readonly viewBtn: HTMLButtonElement = h('button', { class: 'icon-btn view-btn', title: t('dialog.viewMenu'), onClick: (e: MouseEvent) => this.toggleViewMenu(e.currentTarget as HTMLElement) }, '⧉ ▾');
   private static readonly STORAGE_DOCK = 'packetviewer.dock.v1';
 
   constructor(
@@ -213,7 +216,7 @@ export class DeviceDialog {
       h('button', { class: 'icon-btn nav-btn', title: t('dialog.prevDevice'), onClick: () => this.step(-1) }, '‹'),
       h('button', { class: 'icon-btn nav-btn', title: t('dialog.nextDevice'), onClick: () => this.step(1) }, '›'),
       this.titleEl,
-      h('button', { class: 'icon-btn view-btn', title: t('dialog.viewMenu'), onClick: (e: MouseEvent) => this.toggleViewMenu(e.currentTarget as HTMLElement) }, '⧉ ▾'),
+      this.viewBtn,
       h('button', { class: 'icon-btn', title: t('common.closeEsc'), onClick: () => this.close() }, '✕'),
     );
     this.box = h('div', { class: 'dialog', role: 'dialog' }, head, this.tabsEl, this.body);
@@ -228,6 +231,11 @@ export class DeviceDialog {
 
   isOpen(): boolean {
     return this.id !== null;
+  }
+
+  /** Offen und tatsächlich zu sehen (nicht in einer eingeklappten Spalte oder hinter dem anderen Reiter) */
+  isVisible(): boolean {
+    return this.id !== null && this.box.getClientRects().length > 0;
   }
 
   private get cfg(): DeviceConfig | null {
@@ -253,7 +261,10 @@ export class DeviceDialog {
     const wasOpen = this.id !== null;
     this.id = id;
     this.tab = 'config';
-    const mode = this.mode();
+    // Präsentationsmodus: immer als großes freies Fenster über dem Netz (die Seitenleiste bleibt zu, das Netz springt nicht)
+    const mode = this.app.present ? 'float' : this.mode();
+    this.viewBtn.hidden = this.app.present;
+    if (this.app.present) this.closeViewMenu();
     if (mode === 'float') {
       this.undock();
       const wasShown = !this.overlay.hidden;
@@ -360,16 +371,20 @@ export class DeviceDialog {
     menu.style.left = `${Math.max(4, Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 4))}px`;
     menu.style.top = `${r.bottom + 4}px`;
     this.viewMenu = menu;
+    this.viewMenuAnchor = anchor;
     setTimeout(() => document.addEventListener('pointerdown', this.onOutside, true), 0);
   }
 
   private readonly onOutside = (e: PointerEvent): void => {
-    if (this.viewMenu && !this.viewMenu.contains(e.target as Node)) this.closeViewMenu();
+    // Klick auf den Knopf selbst: nicht hier schließen, das erledigt toggleViewMenu (sonst ginge das Menü sofort wieder auf)
+    const target = e.target as Node;
+    if (this.viewMenu && !this.viewMenu.contains(target) && !this.viewMenuAnchor?.contains(target)) this.closeViewMenu();
   };
 
   private closeViewMenu(): void {
     this.viewMenu?.remove();
     this.viewMenu = null;
+    this.viewMenuAnchor = null;
     document.removeEventListener('pointerdown', this.onOutside, true);
   }
 

@@ -353,6 +353,9 @@ export class App {
     this.present = on;
     this.root.classList.toggle('present', on);
     this.applyWindowZoom();
+    // Offenes Gerät neu öffnen: in der Präsentation als freies Fenster, danach wieder in der gewählten Ansicht
+    const open = this.dialog.openState();
+    if (open) queueMicrotask(() => this.dialog.restore(open.id, open.tab));
     if (on) {
       this.sidebarBeforePresent = this.view.sidebar;
       this.view.sidebar = false;
@@ -467,7 +470,8 @@ export class App {
     }
     if (e.key === 'Escape') {
       if (this.pdu.isOpen()) this.pdu.close();
-      else if (this.dialog.isOpen()) this.dialog.close();
+      // Unsichtbares Gerät (Spalte eingeklappt) überspringen, sonst bliebe der erste Druck auf Esc scheinbar ohne Wirkung
+      else if (this.dialog.isVisible()) this.dialog.close();
       else if (this.selection.size) this.setSelection([]);
       else if (this.present) this.setPresent(false);
       else this.setTool({ kind: 'select' });

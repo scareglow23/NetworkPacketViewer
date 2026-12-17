@@ -20,6 +20,8 @@ export class SideDock {
   private readonly tabs: HTMLElement;
   private readonly panelTab: HTMLButtonElement;
   private readonly deviceTab: HTMLButtonElement;
+  /** Zuletzt gesetzter Gerätename (null = nichts angedockt) */
+  private label: string | null = null;
 
   /** onChange: Gerät wurde an dieser Seite an- oder abgedockt (z. B. um die Knöpfe auf dem Netz anzupassen) */
   constructor(side: DockSide, panel: HTMLElement, panelLabel: string, private readonly onChange?: () => void) {
@@ -70,6 +72,9 @@ export class SideDock {
 
   /** Gerätefenster an dieser Seite anzeigen (label = Gerätename) bzw. entfernen (null) */
   setDevice(label: string | null): void {
+    // Läuft bei jedem Simulationstakt: nichts tun, wenn sich nichts ändert
+    if (label === this.label) return;
+    this.label = label;
     const was = this.isDocked();
     this.el.classList.toggle('docked', label !== null);
     if (label === null) this.el.classList.remove('front-panel', 'split');

@@ -120,7 +120,11 @@ export class SimPanel {
       this.logSection,
     );
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.maximized) this.toggleMax();
+      if (e.key === 'Escape' && this.maximized) {
+        // Nur das oberste schließen: Die App soll dieses Esc nicht auch noch für das Gerätefenster nutzen
+        e.stopImmediatePropagation();
+        this.toggleMax();
+      }
     });
   }
 

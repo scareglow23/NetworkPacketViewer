@@ -128,6 +128,8 @@ button:disabled { opacity: .5; cursor: default; }
 .side > .dock-divider { display: none; }
 .side.docked.split > .dock-tabs { display: none; }
 .side.docked.split > aside { display: flex; flex: 0 0 var(--split, 45%); min-height: 0; }
+/* Gerät immer sichtbar, auch wenn auf schmalem Bildschirm zuletzt der Reiter „Simulation“ vorn war */
+.side.docked.split > .dock-slot { display: flex; flex: 1 1 auto; min-height: 0; }
 .side.docked.split > .dock-divider {
   display: block; flex: 0 0 6px; cursor: row-resize; touch-action: none;
   background: var(--border); border-block: 2px solid var(--panel);
@@ -786,6 +788,12 @@ button.primary:hover:not(:disabled) { background: #1a5fcc; }
   .workspace { flex-direction: column; }
   .side { max-height: 45vh; }
   .side > .sim, .side > .task-panel, .side > .dock-slot { width: auto !important; }
+  /* Rechts geteilt wird hier zu Reitern (Simulation | Gerät), sonst bliebe für das Gerät kaum Platz */
+  .side.docked.split > .dock-tabs { display: flex; }
+  .side.docked.split > .dock-divider { display: none; }
+  .side.docked.split:not(.front-panel) > aside { display: none; }
+  .side.docked.split.front-panel > aside { flex: 1 1 auto !important; }
+  .side.docked.split.front-panel > .dock-slot { display: none; }
   .side.left { border-right: none; border-bottom: 1px solid var(--border); }
   .side.right { border-left: none; border-top: 1px solid var(--border); }
   .canvas-wrap { min-height: 300px; }
