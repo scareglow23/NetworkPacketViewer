@@ -6,12 +6,15 @@ import { HostDevice } from '../src/sim/devices/host';
 import { sameSubnet } from '../src/net/addr';
 
 describe('DHCP-Beispiel', () => {
-  it('PC, Notebook und Handy bekommen eine Adresse vom Router', () => {
+  it('PC, Notebook und Handy (per WLAN über den Access Point) bekommen eine Adresse vom Router', () => {
     const topo = createDhcpDemo();
     const engine = new Engine(topo);
     engine.runUntilIdle();
     const hosts = topo.devices.map((d) => engine.device(d.id)).filter((d): d is HostDevice => d instanceof HostDevice);
     expect(hosts).toHaveLength(3);
+    const phone = topo.devices.find((d) => d.type === 'phone')!;
+    expect(phone.wlan?.ssid).toBe('Schule');
+    expect(topo.devices.some((d) => d.type === 'ap')).toBe(true);
     for (const h of hosts) h.renew(() => {}, () => {});
     engine.runUntilIdle();
     const ips = hosts.map((h) => h.cfg.ports[0].ip);

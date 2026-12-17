@@ -13,6 +13,8 @@
 //     "beispielnetze": false,               Menü „Beispiel“: false = ausblenden, true = alle Beispielnetze,
 //                                           ["dhcp", "dns"] = nur diese (Kürzel: --liste)
 //     "lehrkraft": false,                   Bereich „Für Lehrkräfte“ anzeigen?
+//     "zielordner": "C:/Unterricht/10a",    wohin die fertige Datei kommt (ohne Angabe: schueler/dist;
+//                                           relative Pfade gelten ab dem Ordner der Einstellungsdatei)
 //     "start": "aufgabe"                    beim Öffnen: "aufgabe" = gleich die erste Aufgabe,
 //                                           "leer" = leere Arbeitsfläche, Aufgabe über das Menü wählen,
 //                                           "beispiel" = erstes der gewählten Beispielnetze
@@ -144,10 +146,7 @@ async function wizard() {
     }
     files.push(relative(unitDir, abs).replace(/\\/g, '/'));
   }
-  if (!picked.length && !files.length) {
-    console.log('Keine Aufgaben gewählt – abgebrochen.');
-    process.exit(1);
-  }
+  // Ganz ohne Aufgaben geht auch: z. B. nur Beispielnetze oder eine leere Arbeitsfläche
 
   let networks = await yesNo('\nMenü „Beispiel“ mit Beispielnetzen anzeigen?', false);
   if (networks) {
@@ -230,7 +229,6 @@ async function buildUnit(cfgPath) {
     return text;
   });
   if (cfg.start !== undefined && !['aufgabe', 'leer', 'beispiel'].includes(cfg.start)) errors.push(`"start" muss "aufgabe", "leer" oder "beispiel" sein, nicht "${cfg.start}".`);
-  if (!tasks.length && !folders.length && !files.length) errors.push('Keine Aufgaben gewählt ("aufgaben" oder "dateien").');
   if (errors.length) {
     for (const e of errors) console.error(e);
     process.exit(1);
@@ -245,14 +243,16 @@ async function buildUnit(cfgPath) {
     files,
     networks: nets,
     teacher: cfg.lehrkraft === true,
-    start: cfg.start === 'leer' ? 'empty' : cfg.start === 'beispiel' ? 'example' : 'task',
+    // Ohne Aufgaben gibt es keine erste Aufgabe: dann mit leerer Arbeitsfläche starten
+    start: cfg.start === 'beispiel' ? 'example' : cfg.start === 'leer' || (!tasks.length && !folders.length && !files.length) ? 'empty' : 'task',
   };
   console.log('Baue …');
   process.env.PV_UNIT = JSON.stringify(unit);
   const tmp = join(unitDir, 'dist', '.build');
   const { build } = await import('vite');
   await build({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'warn', build: { outDir: tmp, emptyOutDir: true } });
-  const out = join(unitDir, 'dist', `${unit.title.replace(/[\\/:*?"<>|]/g, '_')}.html`);
+  const target = typeof cfg.zielordner === 'string' && cfg.zielordner.trim() ? resolve(dirname(cfgPath), cfg.zielordner.trim()) : join(unitDir, 'dist');
+  const out = join(target, `${unit.title.replace(/[\\/:*?"<>|]/g, '_')}.html`);
   mkdirSync(dirname(out), { recursive: true });
   copyFileSync(join(tmp, 'index.html'), out);
   rmSync(tmp, { recursive: true, force: true });

@@ -1017,3 +1017,32 @@ tr.result.fail td:last-child { color: #8a1c1c; }
 .ctx-menu .note-colors .swatch { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 2px solid var(--surface); background: var(--nc); box-shadow: 0 0 0 1px var(--border); }
 .ctx-menu .note-colors .swatch.active { box-shadow: 0 0 0 2px var(--accent); }
 .ctx-menu .note-colors .swatch:hover { background: var(--nc); transform: scale(1.12); }
+
+/* ---------- Fenster „Schülerversion bauen“ (nur Entwicklungsserver) ---------- */
+.ub { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.ub h3 { margin: 8px 0 0; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.ub-row { display: flex; flex-direction: column; gap: 3px; }
+.ub-row > span:first-child { font-size: 12px; color: var(--muted); }
+.dialog.unit-builder { width: min(640px, 100%); }
+.ub-row select { width: 100%; }
+.ub-list { max-height: 220px; overflow: auto; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--subtle); }
+.ub-group { margin: 6px 0 2px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.ub-item { display: flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; }
+.ub-item.on { color: var(--accent); }
+.ub-num { display: inline-block; min-width: 18px; font-size: 11px; font-weight: 700; text-align: center; }
+.ub-item.on .ub-num { color: #fff; background: var(--accent); border-radius: 9px; }
+.ub-order { margin: 0; }
+.ub-files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ub-file { display: inline-flex; align-items: center; gap: 2px; padding: 0 0 0 8px; border: 1px solid var(--border); border-radius: 6px; }
+.ub-nets { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.ub-net, .ub-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.ub-status:empty { display: none; }
+.ub-status { margin-top: 6px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); }
+.ub-status.ok { border-color: #2e7d4f; }
+.ub-status.fail { border-color: #c62828; }
+.ub-status.busy { opacity: .7; }
+.ub-folder { display: flex; gap: 6px; }
+.ub-folder input { flex: 1 1 auto; min-width: 0; }
+.ub-folder button { flex: 0 0 auto; white-space: nowrap; }
+.ub-actions { display: flex; gap: 6px; margin-top: 6px; }
+.ub-log { max-height: 120px; overflow: auto; margin: 6px 0 0; font-size: 11px; white-space: pre-wrap; }

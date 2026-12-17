@@ -354,6 +354,8 @@ export class Toolbar {
       entries.push(item(t('toolbar.newTask'), () => app.startAuthoring()));
       if (app.task && app.taskMode === 'student') entries.push(item(t('toolbar.editTask'), () => app.editTask()));
       if (app.task && app.taskMode === 'author') entries.push(item(t('toolbar.testAsStudent'), () => app.testAsStudent()));
+      // Nur im Entwicklungsserver (npm run dev): Schülerversion bauen. Fällt beim Bauen komplett heraus.
+      if (import.meta.env.DEV && !UNIT) entries.push(item(t('toolbar.buildUnit'), () => void import('./unit-builder').then((m) => m.openUnitBuilder()), t('toolbar.buildUnitTitle')));
     }
     if (app.task) entries.push(item(t('toolbar.closeTask'), () => app.closeTask()));
     this.openMenu(anchor, entries);

@@ -525,13 +525,17 @@ export function createDhcpDemo(): Topology {
     d.dhcpPool = { enabled: true, start: '192.168.1.100', count: 50, mask: '255.255.255.0', gateway: '192.168.1.1', dns: '' };
   });
   const sw = add('switch', 460, 270);
-  const clients = [
-    add('pc', 200, 450, (d) => (d.dhcpClient = true)),
-    add('laptop', 460, 470, (d) => (d.dhcpClient = true)),
-    add('phone', 720, 450, (d) => (d.dhcpClient = true)),
-  ];
+  const clients = [add('pc', 200, 450, (d) => (d.dhcpClient = true)), add('laptop', 460, 470, (d) => (d.dhcpClient = true))];
+  // Das Handy hängt per WLAN am Access Point; der AP reicht DHCP einfach zum Router durch
+  const ap = add('ap', 720, 400, (d) => (d.wlan = { ssid: 'Schule', key: 'geheim123' }));
+  add('phone', 760, 560, (d) => {
+    setWlanMode(topo, d, true);
+    d.wlan = { ssid: 'Schule', key: 'geheim123' };
+    d.dhcpClient = true;
+  });
   link(r, 0, sw, 0);
   clients.forEach((d, i) => link(d, 0, sw, i + 1));
+  link(ap, 0, sw, 3);
   return topo;
 }
 
