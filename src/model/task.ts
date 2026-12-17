@@ -58,6 +58,8 @@ export interface PingCheck extends CheckBase {
   /** Gerätereferenz, IP-Adresse oder Hostname */
   to: string;
   expect: boolean;
+  /** „Selbst testen“: als eigener Test zählt nur ein tracert (statt ping) zum Ziel */
+  tool?: 'tracert';
 }
 
 export interface DhcpCheck extends CheckBase {
@@ -307,6 +309,7 @@ export function describeCheck(c: Check, topo: Topology): string {
   const n = (ref: string) => refName(topo, ref);
   switch (c.type) {
     case 'ping':
+      if (c.tool === 'tracert') return t(c.expect ? 'task.d.tracert' : 'task.d.tracertNot', { from: n(c.from), to: n(c.to) });
       return t(c.expect ? 'task.d.ping' : 'task.d.pingNot', { from: n(c.from), to: n(c.to) });
     case 'dhcp':
       return c.network ? t('task.d.dhcpFrom', { device: n(c.device), network: c.network }) : t('task.d.dhcp', { device: n(c.device) });

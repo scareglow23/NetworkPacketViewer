@@ -417,6 +417,7 @@ export class TaskPanel {
             row(t('taskPanel.toDevice'), select([['', t('taskPanel.ipBelow')], ...deviceOpts()], isDev ? toId(d.to) : '', (v) => { set('to', v); build(); })),
             isDev ? h('span') : row(t('taskPanel.orTarget'), input(d.to, (v) => set('to', v.trim()), t('taskPanel.egTarget'))),
             row(t('taskPanel.expectation'), expectSel(d.expect, t('taskPanel.reachable'), t('taskPanel.notReachable'))),
+            row(t('taskPanel.testTool'), select([['ping', 'ping'], ['tracert', 'tracert']], d.tool ?? 'ping', (v) => set('tool', v === 'tracert' ? 'tracert' : undefined))),
           );
           break;
         }

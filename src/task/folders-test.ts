@@ -369,7 +369,9 @@ export function internetFaultFolder(): TaskFolder {
   // 2: Die Default-Route fehlt
   const n2 = internetNet();
   setDefaultRoute(n2.r, '');
-  const t2 = make(2, n2.topo, checks(2, n2.pc1), (s) => setDefaultRoute(byId(s, n2.r.id), '203.0.113.1'), { readonly: [n2.inet.id] });
+  // Hier zählt als eigener Test tracert statt ping: Die Schüler sehen, wo der Weg endet und dass er nach der Reparatur weitergeht
+  const [ping2, http2] = checks(2, n2.pc1);
+  const t2 = make(2, n2.topo, [{ ...ping2, tool: 'tracert' } as CheckDraft, http2], (s) => setDefaultRoute(byId(s, n2.r.id), '203.0.113.1'), { readonly: [n2.inet.id] });
 
   // 3: PC1 hat ein falsches Gateway
   const n3 = internetNet();

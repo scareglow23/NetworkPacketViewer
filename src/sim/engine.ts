@@ -82,7 +82,7 @@ export interface UserTest {
    * packet: Paket im Simulationsmodus angeklickt (from = Gerät am Kabel, target = Protokoll)
    * answer: Antwort in einem Antwortfeld (from = answerKey der Regel, target = Antwort)
    */
-  kind: 'ping' | 'http' | 'dns' | 'packet' | 'answer';
+  kind: 'ping' | 'tracert' | 'http' | 'dns' | 'packet' | 'answer';
   /** ID des Geräts, von dem aus getestet wurde */
   from: string;
   /** eingegebenes Ziel (Adresse, Name bzw. Host der URL) */

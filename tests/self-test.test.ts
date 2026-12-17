@@ -112,3 +112,35 @@ describe('Router-Ping in der Checkliste', () => {
     expect(r.ok).toBe(true);
   });
 });
+
+describe('Selbst testen mit tracert', () => {
+  it('Fehlersuche Internetzugang, Teil 2: zählt nur nach einem erfolgreichen tracert, nicht nach ping', async () => {
+    const { internetFaultFolder } = await import('../src/task/folders-test');
+    const ex = internetFaultFolder().tasks[1];
+    const sol = ex.solution();
+    const auto = evaluate(ex.task.checks, sol);
+    const run = (cmd: 'ping' | 'tracert') => {
+      const engine = new Engine(structuredClone(sol));
+      const tests: UserTest[] = [];
+      engine.onUserTest = (x) => tests.push(x);
+      engine.runUntilIdle();
+      const pc1 = engine.device(engine.topo.devices.find((d) => d.name === 'PC1')!.id) as HostDevice;
+      if (cmd === 'ping') pc1.ping('8.8.8.8', () => {}, () => {}, 1);
+      else pc1.tracert('8.8.8.8', () => {}, () => {});
+      engine.runUntilIdle();
+      return applySelfTests(auto, tests, sol)[0];
+    };
+    expect(run('ping').ok).toBe(false);
+    expect(run('tracert').ok).toBe(true);
+
+    // vor der Reparatur: tracert kommt nicht an → zählt nicht
+    const engine = new Engine(structuredClone(ex.task.start));
+    const tests: UserTest[] = [];
+    engine.onUserTest = (x) => tests.push(x);
+    engine.runUntilIdle();
+    const pc1 = engine.device(engine.topo.devices.find((d) => d.name === 'PC1')!.id) as HostDevice;
+    pc1.tracert('8.8.8.8', () => {}, () => {});
+    engine.runUntilIdle();
+    expect(tests.at(-1)).toMatchObject({ kind: 'tracert', ok: false });
+  });
+});

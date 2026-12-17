@@ -1094,7 +1094,7 @@
       },
       "t2": {
         "title": "2 · Der Router weiß nicht wohin",
-        "text": "PC1 erreicht den Router, aber keine Adresse im Internet. tracert endet mit einer Meldung des Routers.",
+        "text": "PC1 erreicht den Router, aber keine Adresse im Internet. tracert endet mit einer Meldung des Routers.\n\nTeste nach der Reparatur mit tracert 8.8.8.8, ob die Pakete jetzt ankommen.",
         "hint": "Sieh dir die Routingtabelle des Routers an (Reiter „Status“). Kennt er einen Weg für unbekannte Ziele?"
       },
       "t3": {
@@ -2123,6 +2123,8 @@
     "d": {
       "ping": "{from} erreicht {to} (Ping)",
       "pingNot": "{from} erreicht {to} NICHT (Ping)",
+      "tracert": "{from} erreicht {to} (tracert)",
+      "tracertNot": "{from} erreicht {to} NICHT (tracert)",
       "dhcp": "{device} erhält per DHCP eine Adresse",
       "dhcpFrom": "{device} erhält per DHCP eine Adresse aus {network}",
       "dns": "{from} löst „{name}“ per DNS auf",
@@ -2216,6 +2218,7 @@
     "orTarget": "… oder Ziel als IP-Adresse / Hostname",
     "egTarget": "z. B. 8.8.8.8 oder www.example.com",
     "expectation": "Erwartung",
+    "testTool": "Selbsttest mit",
     "reachable": "erreichbar",
     "notReachable": "NICHT erreichbar (z. B. Gastnetz)",
     "host": "Endgerät",
@@ -2254,7 +2257,7 @@
     "label": "Anzeigetext in der Checkliste (optional)",
     "labelPh": "leer = automatische Beschreibung; eigener Text verrät die Lösung nicht",
     "selfTest": "Verbindungen müssen die Schüler selbst testen (Ping, Browser, nslookup)",
-    "checkSelfTest": "Schüler müssen das selbst testen (zählt erst nach eigenem Ping bzw. Aufruf im Browser)",
+    "checkSelfTest": "Schüler müssen das selbst testen (zählt erst nach eigenem Ping, tracert bzw. Aufruf im Browser)",
     "selfTestNote": "Selbst testen: Eine Verbindung zählt erst, wenn du sie selbst getestet hast (ping oder nslookup in der Eingabeaufforderung, dem Werkzeug „Paket“ oder im Browser). Nach einer Änderung erneut testen.",
     "selfTestAuthor": "Für Schüler zählen Verbindungen erst nach einem eigenen Test. Hier siehst du das automatische Ergebnis.",
     "fromPinger": "Von (Endgerät oder Router)",

@@ -318,15 +318,19 @@ export class HostDevice extends L3Device {
 
   /** tracert [-d] <Ziel>: -d = Adressen nicht in Namen auflösen */
   tracert(target: string, print: Print, done: () => void, names = true): void {
+    // „Selbst testen“: ok = das Ziel hat geantwortet
+    const test = (ok: boolean, ip?: string) => this.engine.userTest({ kind: 'tracert', from: this.cfg.id, target, ip, ok });
     const err = this.cannotReach(target);
     if (err) {
       print(err);
+      test(false);
       done();
       return;
     }
     this.resolve(target, (ip) => {
       if (!ip) {
         print(`Zielsystem "${target}" konnte nicht aufgelöst werden.`);
+        test(false);
         done();
         return;
       }
@@ -345,6 +349,7 @@ export class HostDevice extends L3Device {
           const n = String(hop).padStart(3);
           if (r.kind === 'noroute') {
             print('Allgemeiner Fehler: Keine Route zum Ziel.');
+            test(false, ip);
             done();
             return;
           }
@@ -353,6 +358,7 @@ export class HostDevice extends L3Device {
           if (r.kind === 'reply' || r.kind === 'unreachable' || hop >= TRACERT_MAX_HOPS) {
             print('');
             print('Ablaufverfolgung beendet.');
+            test(r.kind === 'reply', ip);
             done();
           } else {
             this.engine.setTimer(1, step);

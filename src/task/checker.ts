@@ -451,7 +451,8 @@ export function applySelfTests(results: CheckResult[], tests: UserTest[], topo: 
       expect = c.expect;
       const target = findRef(topo, c.to);
       const ips = target ? target.ports.flatMap((p) => [p.ip, p.ip6 ?? '']).filter(Boolean) : [c.to.trim()];
-      matching = mine.filter((x) => x.kind === 'ping' && (ips.some((ip) => ip === x.ip || ip === x.target) || (!!target && x.target.toLowerCase() === target.name.toLowerCase())));
+      const kind = c.tool === 'tracert' ? 'tracert' : 'ping';
+      matching = mine.filter((x) => x.kind === kind && (ips.some((ip) => ip === x.ip || ip === x.target) || (!!target && x.target.toLowerCase() === target.name.toLowerCase())));
     } else if (c.type === 'http') {
       expect = c.expect;
       const host = urlHost(c.url);

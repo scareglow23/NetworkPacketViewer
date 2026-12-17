@@ -1094,7 +1094,7 @@
       },
       "t2": {
         "title": "2 · The router does not know where to go",
-        "text": "PC1 reaches the router but no address on the internet. tracert ends with a message from the router.",
+        "text": "PC1 reaches the router but no address on the internet. tracert ends with a message from the router.\n\nAfter the repair, test with tracert 8.8.8.8 whether the packets now get through.",
         "hint": "Look at the router's routing table (tab “Status”). Does it know a way for unknown destinations?"
       },
       "t3": {
@@ -2123,6 +2123,8 @@
     "d": {
       "ping": "{from} reaches {to} (ping)",
       "pingNot": "{from} does NOT reach {to} (ping)",
+      "tracert": "{from} reaches {to} (tracert)",
+      "tracertNot": "{from} does NOT reach {to} (tracert)",
       "dhcp": "{device} gets an address via DHCP",
       "dhcpFrom": "{device} gets an address from {network} via DHCP",
       "dns": "{from} resolves “{name}” via DNS",
@@ -2216,6 +2218,7 @@
     "orTarget": "… or destination as IP address / host name",
     "egTarget": "e.g. 8.8.8.8 or www.example.com",
     "expectation": "Expectation",
+    "testTool": "Self-test with",
     "reachable": "reachable",
     "notReachable": "NOT reachable (e.g. guest network)",
     "host": "End device",
@@ -2254,7 +2257,7 @@
     "label": "Text shown in the checklist (optional)",
     "labelPh": "empty = automatic description; your own text does not give away the solution",
     "selfTest": "Students must test connections themselves (ping, browser, nslookup)",
-    "checkSelfTest": "Students must test this themselves (counts only after their own ping or browser visit)",
+    "checkSelfTest": "Students must test this themselves (counts only after their own ping, tracert or browser visit)",
     "selfTestNote": "Test it yourself: a connection only counts once you have tested it yourself (ping or nslookup in the command prompt, the “Packet” tool or in the browser). Test again after a change.",
     "selfTestAuthor": "For students, connections only count after their own test. Here you see the automatic result.",
     "fromPinger": "From (end device or router)",
