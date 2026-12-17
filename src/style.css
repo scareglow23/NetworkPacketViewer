@@ -98,7 +98,59 @@ button:disabled { opacity: .5; cursor: default; }
 
 /* ---------- Arbeitsfläche ---------- */
 .workspace { display: flex; min-height: 0; }
-.workspace > .sim { flex: 0 0 380px; width: 380px; }
+.side > .sim { flex: 1 1 auto; width: 380px; }
+
+/* Seiten der Arbeitsfläche: Aufgabenleiste (links) bzw. Simulationsleiste (rechts) und darüber das angedockte Gerätefenster */
+.side { display: flex; flex-direction: column; flex: 0 0 auto; min-height: 0; background: var(--panel); }
+.side.left { border-right: 1px solid var(--border); }
+.side.right { border-left: 1px solid var(--border); }
+.side > .task-panel { border-right: none; }
+.side > .sim { border-left: none; }
+.side > .dock-tabs, .side > .dock-slot { display: none; }
+/* Leere Seite (keine Aufgabe bzw. Leiste ausgeblendet, nichts angedockt) ganz ausblenden */
+.side.left:not(.docked):has(> .task-panel[hidden]) { display: none; }
+/* Seitenleiste eingeklappt: die ganze rechte Spalte, auch ein dort angedocktes Gerät */
+#app.no-sidebar .side.right { display: none; }
+/* Linke Leiste eingeklappt: ganze Spalte, auch ein dort angedocktes Gerät */
+#app.no-taskpanel .side.left { display: none; }
+.side.left > .dock-slot { width: 380px; }
+/* Angedockt links: Spalte so breit wie das Gerätefenster, damit sie beim Umschalten der Reiter nicht springt */
+.side.left.docked > .task-panel { width: 380px; }
+.side.right > .dock-slot { width: 380px; }
+/* Angedockt: Reiter oben (nur wenn die Leiste darunter sichtbar ist), Gerät oder Leiste vorn */
+.side.docked > .dock-tabs { display: flex; flex: 0 0 auto; padding: 0 8px; }
+.side.left.docked:has(> .task-panel[hidden]) > .dock-tabs { display: none; }
+.side.docked:not(.front-panel) > aside { display: none; }
+.side.docked:not(.front-panel) > .dock-slot,
+.side.left.docked:has(> .task-panel[hidden]) > .dock-slot { display: flex; flex: 1 1 auto; min-height: 0; }
+.side.left.docked:has(> .task-panel[hidden]) > .task-panel { display: none; }
+/* Rechts geteilt: Simulation oben, Gerät unten, Trennlinie zum Ziehen */
+.side > .dock-divider { display: none; }
+.side.docked.split > .dock-tabs { display: none; }
+.side.docked.split > aside { display: flex; flex: 0 0 var(--split, 45%); min-height: 0; }
+.side.docked.split > .dock-divider {
+  display: block; flex: 0 0 6px; cursor: row-resize; touch-action: none;
+  background: var(--border); border-block: 2px solid var(--panel);
+}
+.side.docked.split > .dock-divider:hover { background: var(--accent); }
+/* Ereignisliste zugeklappt: Simulation oben nur so hoch wie nötig, das Gerät bekommt den Rest */
+.side.docked.split > .sim:has(> .log-section[hidden]) { flex: 0 0 auto; }
+/* Trennlinie bleibt als Abgrenzung sichtbar, Ziehen ergibt ohne Liste aber keinen Sinn */
+.side.docked.split:has(> .sim > .log-section[hidden]) > .dock-divider { cursor: default; pointer-events: none; }
+.dock-tabs button { overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
+.dialog.docked {
+  position: static !important; left: auto !important; top: auto !important;
+  width: 100% !important; height: auto !important; max-width: none !important; max-height: none !important;
+  flex: 1 1 auto; min-height: 0; border-radius: 0; box-shadow: none; zoom: 1;
+}
+.dialog.docked .resize-grip { display: none; }
+.dialog.docked > .tabs { flex-wrap: wrap; }
+/* Angedockt: Eingabeaufforderung füllt den freien Platz, die Eingabezeile bleibt sichtbar */
+.dialog.docked > .dlg-body[data-tab='cmd'] { display: flex; flex-direction: column; overflow: hidden; }
+.dialog.docked > .dlg-body[data-tab='cmd'] > .terminal { flex: 1 1 auto; height: auto; min-height: 80px; }
+.dialog.docked > .dlg-head { cursor: default; padding: 8px 12px 2px; }
+.dialog.docked .dlg-head h2 { font-size: 15px; }
+.dialog.docked .grid2 { grid-template-columns: 1fr; }
 .canvas-wrap {
   position: relative;
   flex: 1 1 auto;
@@ -213,6 +265,7 @@ svg.net.panning { cursor: grabbing; }
 .segmented button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
 .segmented button.active { z-index: 1; }
 .sim-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sim-controls.off { opacity: .4; }
 .sim-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .speed { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
 .speed input { width: 90px; }
@@ -600,7 +653,7 @@ th.layer-col, td.layer-col { width: 26px; padding-left: 2px; padding-right: 2px;
 
 /* ---------- Aufgaben ---------- */
 .task-panel {
-  flex: 0 0 340px;
+  flex: 1 1 auto;
   width: 340px;
   display: flex;
   flex-direction: column;
@@ -731,7 +784,10 @@ button.primary:hover:not(:disabled) { background: #1a5fcc; }
 
 @media (max-width: 900px) {
   .workspace { flex-direction: column; }
-  .workspace > .sim, .task-panel { flex: 0 0 auto; width: auto; max-height: 45vh; }
+  .side { max-height: 45vh; }
+  .side > .sim, .side > .task-panel, .side > .dock-slot { width: auto !important; }
+  .side.left { border-right: none; border-bottom: 1px solid var(--border); }
+  .side.right { border-left: none; border-top: 1px solid var(--border); }
   .canvas-wrap { min-height: 300px; }
   .task-panel { border-right: none; border-bottom: 1px solid var(--border); }
   .workspace { grid-template-columns: 1fr; grid-template-rows: minmax(300px, 1fr) 45vh; }
@@ -783,6 +839,11 @@ button.primary:hover:not(:disabled) { background: #1a5fcc; }
 /* Ereignisliste: Kopfzeile, einfach/Detail, vergrößern */
 .log-toolbar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .log-max-btn { margin-left: auto; }
+/* Überschrift „Ereignisliste“ mit „⤢ Als Fenster“ daneben; Protokolle darüber, immer sichtbar */
+.log-head-row { display: flex; align-items: center; gap: 6px; }
+.log-head-row .section-head { flex: 1 1 auto; }
+.filters-home { display: flex; flex-direction: column; gap: 4px; }
+.log-section.maximized > .filters { margin-bottom: 6px; }
 .log-section.maximized {
   position: fixed; z-index: 30; top: 64px; left: 50%; transform: translateX(-50%);
   width: min(1100px, calc(100vw - 32px)); height: calc(100vh - 96px);
@@ -887,7 +948,10 @@ tr.result.fail td:last-child { color: #8a1c1c; }
 /* ---------- Präsentationsmodus (Beamer): Vollbild, ohne Werkzeugleiste, alles größer ---------- */
 /* Werkzeugleiste: über die Klasse no-toolbar (im Präsentationsmodus eigene Einstellung, per T einblendbar) */
 #app.present .statusbar { display: none; }
-#app.present .sim, #app.present .task-panel { zoom: 1.25; }
+/* Präsentation: ganze Spalte vergrößern (Leiste, Reiter und angedocktes Gerät gleich), dafür schmaler, damit das Netz Platz behält */
+#app.present .side { zoom: 1.25; }
+#app.present .side > .sim, #app.present .side > .dock-slot, #app.present .side.left.docked > .task-panel { width: 320px; }
+#app.present .side > .task-panel { width: 300px; }
 #app.present .float-bar button { padding: 6px 14px; font-size: 18px; }
 #app.present .dev text.name { font-size: 15px; }
 #app.present .dev text.ip { font-size: 13px; }

@@ -1,5 +1,6 @@
 // Gerätedialog mit Reitern: Konfiguration, Dienste, Eingabeaufforderung, Browser, Status.
 import type { App } from './app';
+import type { DockMode, DockSide } from './dock';
 import { h, makeDraggable, placeBeside, placeInView, select, storageGet, storageSet } from './dom';
 import { abortCommand, executeCommand, promptFor } from './terminal';
 import {
@@ -192,6 +193,12 @@ export class DeviceDialog {
   private browserKey = '';
   private statusKey = '';
   private readonly box: HTMLElement;
+  /** Gewählte Ansicht (frei oder angedockt); null = noch nie gewählt → Voreinstellung je nach Aufgabe */
+  private chosenMode: DockMode | null = DeviceDialog.loadMode();
+  /** Seite, an der das Fenster gerade angedockt ist (null = frei verschiebbar oder geschlossen) */
+  private dockedAt: DockSide | null = null;
+  private viewMenu: HTMLElement | null = null;
+  private static readonly STORAGE_DOCK = 'packetviewer.dock.v1';
 
   constructor(
     private readonly app: App,
@@ -206,6 +213,7 @@ export class DeviceDialog {
       h('button', { class: 'icon-btn nav-btn', title: t('dialog.prevDevice'), onClick: () => this.step(-1) }, '‹'),
       h('button', { class: 'icon-btn nav-btn', title: t('dialog.nextDevice'), onClick: () => this.step(1) }, '›'),
       this.titleEl,
+      h('button', { class: 'icon-btn view-btn', title: t('dialog.viewMenu'), onClick: (e: MouseEvent) => this.toggleViewMenu(e.currentTarget as HTMLElement) }, '⧉ ▾'),
       h('button', { class: 'icon-btn', title: t('common.closeEsc'), onClick: () => this.close() }, '✕'),
     );
     this.box = h('div', { class: 'dialog', role: 'dialog' }, head, this.tabsEl, this.body);
@@ -242,18 +250,132 @@ export class DeviceDialog {
   }
 
   open(id: string): void {
+    const wasOpen = this.id !== null;
     this.id = id;
     this.tab = 'config';
-    const wasOpen = !this.overlay.hidden;
-    this.overlay.hidden = false;
-    this.renderAll();
-    // Nur beim ersten Öffnen neben das Gerät legen; ein offenes Fenster bleibt, wo es ist
-    if (wasOpen) this.keepInView();
-    else this.placeNearDevice();
+    const mode = this.mode();
+    if (mode === 'float') {
+      this.undock();
+      const wasShown = !this.overlay.hidden;
+      this.overlay.hidden = false;
+      this.renderAll();
+      // Nur beim ersten Öffnen neben das Gerät legen; ein offenes Fenster bleibt, wo es ist
+      if (wasShown && wasOpen) this.keepInView();
+      else this.placeNearDevice();
+    } else {
+      this.dock(mode === 'split' ? 'right' : mode);
+      this.app.sides.right.setSplit(mode === 'split');
+      // Rechts angedockt, aber Seitenleiste eingeklappt: wieder aufklappen, sonst bliebe das Gerät unsichtbar
+      if (mode !== 'left' && !this.app.view.sidebar) this.app.setView({ sidebar: true });
+      if (mode === 'left' && !this.app.view.taskPanel) this.app.setView({ taskPanel: true });
+      this.renderAll();
+    }
+  }
+
+  /** Offenes Gerät und Reiter (z. B. um es nach dem Neuladen beim Sprachwechsel wieder zu öffnen) */
+  openState(): { id: string; tab: string } | null {
+    return this.id ? { id: this.id, tab: this.tab } : null;
+  }
+
+  /** Gerät wieder öffnen, möglichst mit demselben Reiter */
+  restore(id: string, tab: string): void {
+    const cfg = this.app.topo.devices.find((d) => d.id === id);
+    if (!cfg) return;
+    this.open(id);
+    if ((tabsFor(cfg) as string[]).includes(tab) && tab !== this.tab) {
+      this.tab = tab as TabId;
+      this.renderAll();
+    }
+  }
+
+  // ---------- Ansicht: frei verschiebbar oder angedockt ----------
+
+  private static loadMode(): DockMode | null {
+    const v = storageGet(DeviceDialog.STORAGE_DOCK);
+    return v === 'float' || v === 'left' || v === 'right' || v === 'split' ? v : null;
+  }
+
+  /** Aktuelle Ansicht; ohne eigene Wahl rechts geteilt (Simulation oben, Gerät unten, Checkliste links bleibt sichtbar) */
+  private mode(): DockMode {
+    return this.chosenMode ?? 'split';
+  }
+
+  /** Ansicht wechseln (Menü ⧉ ▾) und merken */
+  setMode(mode: DockMode): void {
+    this.chosenMode = mode;
+    storageSet(DeviceDialog.STORAGE_DOCK, mode);
+    if (this.id) this.open(this.id);
+  }
+
+  /** Voreinstellung wiederherstellen (rechts geteilt); ein offenes Gerät wechselt sofort dorthin */
+  resetMode(): void {
+    this.chosenMode = null;
+    storageSet(DeviceDialog.STORAGE_DOCK, '');
+    if (this.id) this.open(this.id);
+  }
+
+  /** Fenster an einer Seite andocken: legt sich über die Aufgaben- bzw. Simulationsleiste */
+  private dock(side: DockSide): void {
+    const other: DockSide = side === 'left' ? 'right' : 'left';
+    this.app.sides[other].setDevice(null);
+    this.overlay.hidden = true;
+    this.box.classList.add('docked');
+    const target = this.app.sides[side];
+    if (this.box.parentElement !== target.slot) target.slot.append(this.box);
+    this.dockedAt = side;
+    target.setDevice(this.cfg?.name ?? '');
+    target.showDevice();
+  }
+
+  /** Zurück ins frei verschiebbare Fenster (an der zuletzt benutzten Stelle) */
+  private undock(): void {
+    if (this.dockedAt) this.app.sides[this.dockedAt].setDevice(null);
+    this.dockedAt = null;
+    this.box.classList.remove('docked');
+    if (this.box.parentElement !== this.overlay) this.overlay.append(this.box);
+  }
+
+  private toggleViewMenu(anchor: HTMLElement): void {
+    if (this.viewMenu) {
+      this.closeViewMenu();
+      return;
+    }
+    const current = this.mode();
+    const item = (mode: DockMode, label: string) =>
+      h(
+        'button',
+        {
+          class: 'check-item' + (mode === current ? ' on' : ''),
+          onClick: () => {
+            this.closeViewMenu();
+            this.setMode(mode);
+          },
+        },
+        h('span', { class: 'check-box' }, mode === current ? '✓' : ''),
+        label,
+      );
+    const menu = h('div', { class: 'dropdown' }, item('left', t('dialog.dockLeft')), item('right', t('dialog.dockRight')), item('split', t('dialog.dockSplit')), item('float', t('dialog.dockFloat')));
+    const r = anchor.getBoundingClientRect();
+    document.body.append(menu);
+    menu.style.left = `${Math.max(4, Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 4))}px`;
+    menu.style.top = `${r.bottom + 4}px`;
+    this.viewMenu = menu;
+    setTimeout(() => document.addEventListener('pointerdown', this.onOutside, true), 0);
+  }
+
+  private readonly onOutside = (e: PointerEvent): void => {
+    if (this.viewMenu && !this.viewMenu.contains(e.target as Node)) this.closeViewMenu();
+  };
+
+  private closeViewMenu(): void {
+    this.viewMenu?.remove();
+    this.viewMenu = null;
+    document.removeEventListener('pointerdown', this.onOutside, true);
   }
 
   /** Legt das Fenster neben das Gerät, damit es dieses nicht verdeckt – immer vollständig sichtbar. */
   private placeNearDevice(): void {
+    if (this.dockedAt) return;
     const r = this.id ? this.app.canvas.deviceRect(this.id) : null;
     if (r) placeBeside(this.box, r);
     else if (this.box.style.position === 'fixed') this.keepInView();
@@ -261,7 +383,7 @@ export class DeviceDialog {
 
   /** Hält das (fest platzierte) Fenster vollständig im sichtbaren Bereich, z. B. nach Reiterwechsel. */
   private keepInView(): void {
-    if (!this.overlay.hidden && this.box.style.position === 'fixed') {
+    if (!this.dockedAt && !this.overlay.hidden && this.box.style.position === 'fixed') {
       const r = this.box.getBoundingClientRect();
       placeInView(this.box, r.left, r.top);
     }
@@ -269,6 +391,9 @@ export class DeviceDialog {
 
   close(): void {
     this.id = null;
+    this.closeViewMenu();
+    if (this.dockedAt) this.app.sides[this.dockedAt].setDevice(null);
+    this.dockedAt = null;
     this.overlay.hidden = true;
     this.body.replaceChildren();
     this.termOut = null;
@@ -284,6 +409,7 @@ export class DeviceDialog {
       return;
     }
     this.titleEl.textContent = `${cfg.name} (${DEVICE_LABELS[cfg.type]})`;
+    if (this.dockedAt) this.app.sides[this.dockedAt].setDevice(cfg.name);
     switch (this.tab) {
       case 'config':
       case 'services': {
@@ -310,6 +436,7 @@ export class DeviceDialog {
     const tabs = tabsFor(cfg);
     if (!tabs.includes(this.tab)) this.tab = tabs[0];
     this.titleEl.textContent = `${cfg.name} (${DEVICE_LABELS[cfg.type]})`;
+    if (this.dockedAt) this.app.sides[this.dockedAt].setDevice(cfg.name);
     this.tabsEl.replaceChildren(
       ...tabs.map((tab) =>
         h(
@@ -346,6 +473,7 @@ export class DeviceDialog {
     this.snapshot = this.snap(cfg);
     this.termOut = null;
     this.browserView = null;
+    this.body.dataset.tab = this.tab; // z. B. Eingabeaufforderung angedockt: füllt die Höhe
     let content: (HTMLElement | null)[] = [];
     switch (this.tab) {
       case 'config':

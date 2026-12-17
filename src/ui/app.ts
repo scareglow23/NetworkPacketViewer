@@ -32,6 +32,7 @@ import { Canvas } from './canvas';
 import { Toolbar } from './toolbar';
 import { SimPanel } from './sim-panel';
 import { DeviceDialog } from './device-dialog';
+import { SideDock } from './dock';
 import { executeCommand } from './terminal';
 import { h, makeDraggable, setWindowZoom, storageGet, storageSet, WINDOW_SELECTOR } from './dom';
 import { ORIGINAL_HTML } from '../snapshot';
@@ -137,6 +138,9 @@ export interface ViewOptions {
 
 const systemDark = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
 
+/** sessionStorage: offenes Gerät über das Neuladen beim Sprachwechsel retten */
+const REOPEN_KEY = 'packetviewer.reopen';
+
 export class App {
   topo: Topology;
   readonly engine: Engine;
@@ -149,7 +153,7 @@ export class App {
   anim: { items: Delivery[]; start: number; dur: number } | null = null;
   readonly filters = new Set<Proto>(DEFAULT_FILTERS);
   selected: { title: string; frame: Frame; logId?: number; link?: { from: Endpoint; to: Endpoint }; sentAt?: number; phase?: 'sending' | 'arrived'; sender?: string } | null = null;
-  view: ViewOptions = { showIps: true, showPorts: true, toolbar: true, sidebar: true, logOpen: true, detailOpen: true, taskPanel: true };
+  view: ViewOptions = { showIps: true, showPorts: true, toolbar: true, sidebar: true, logOpen: false, detailOpen: true, taskPanel: true };
   task: Task | null = null;
   taskMode: TaskMode | null = null;
   /** Aufgabe aus einem Aufgabenordner: welcher Ordner, welche Aufgabe darin */
@@ -170,6 +174,8 @@ export class App {
   readonly toolbar: Toolbar;
   readonly sim: SimPanel;
   readonly dialog: DeviceDialog;
+  /** Seiten der Arbeitsfläche, an die sich das Gerätefenster andocken lässt */
+  readonly sides: { left: SideDock; right: SideDock };
   readonly pdu: PduWindow;
   readonly taskPanel: TaskPanel;
   private readonly statusEl: HTMLElement;
@@ -209,7 +215,9 @@ export class App {
     this.floatLeft = h('div', { class: 'float-bar left' });
     this.floatRight = h('div', { class: 'float-bar right' });
     wrap.append(this.floatLeft, this.floatRight);
-    root.append(header, h('main', { class: 'workspace' }, taskAside, wrap, aside), this.statusEl);
+    // Gerätefenster lässt sich über die Aufgabenleiste (links) oder die Simulationsleiste (rechts) legen
+    this.sides = { left: new SideDock('left', taskAside, t('dock.task'), () => this.renderLayout()), right: new SideDock('right', aside, t('dock.sim')) };
+    root.append(header, h('main', { class: 'workspace' }, this.sides.left.el, wrap, this.sides.right.el), this.statusEl);
 
     this.canvas = new Canvas(this, wrap);
     this.toolbar = new Toolbar(this, header);
@@ -266,7 +274,22 @@ export class App {
     } else this.startDhcpClients();
     // Beim ersten Besuch das Startnetz mittig zeigen
     if (firstVisit && !ex) requestAnimationFrame(() => this.canvas.fit(1));
+    this.reopenAfterReload();
     requestAnimationFrame(this.loop);
+  }
+
+  /** Nach dem Sprachwechsel (Neuladen): vorher offenes Gerät mit Reiter und Auswahl wiederherstellen */
+  private reopenAfterReload(): void {
+    try {
+      const raw = sessionStorage.getItem(REOPEN_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(REOPEN_KEY);
+      const s = JSON.parse(raw) as { id: string; tab: string; sel?: string[] };
+      if (s.sel?.length) this.setSelection(s.sel, false);
+      this.dialog.restore(s.id, s.tab);
+    } catch {
+      /* nichts wiederherzustellen */
+    }
   }
 
   // ---------- Darstellung ----------
@@ -348,18 +371,22 @@ export class App {
   /** Ein-/Ausklappen von Werkzeugleiste und Seitenleiste inkl. schwebender Bedienknöpfe. */
   private renderLayout(): void {
     const v = this.view;
-    // Im Präsentationsmodus gilt eine eigene Einstellung für die Werkzeugleiste
-    const toolbarOn = this.present ? !!v.presentToolbar : v.toolbar;
+    // Werkzeugleiste: nur im Präsentationsmodus ausblendbar (eigene Einstellung), sonst immer sichtbar
+    const toolbarOn = this.present ? !!v.presentToolbar : true;
     this.root.classList.toggle('no-toolbar', !toolbarOn);
     this.root.classList.toggle('no-sidebar', !v.sidebar);
+    this.root.classList.toggle('no-taskpanel', !v.taskPanel);
 
+    // Linke Leiste: Knopf in der Ecke des Netzes, wie rechts die Seitenleiste (Aufgabe bzw. links angedocktes Gerät)
+    const leftContent = !!this.task || this.sides.left.isDocked();
+    const leftLabel = this.task ? (v.taskPanel ? t('app.taskOpen') : t('app.taskClosed')) : v.taskPanel ? t('app.leftOpen') : t('app.leftClosed');
     this.floatLeft.replaceChildren(
       ...[
         this.present ? h('button', { class: 'active', title: t('app.presentEndTitle'), onClick: () => this.setPresent(false) }, t('app.presentEnd')) : null,
-        h('button', { title: toolbarOn ? t('app.hideToolbar') : t('app.showToolbar'), onClick: () => this.toggleToolbar() }, toolbarOn ? t('app.toolbarOpen') : t('app.toolbarClosed')),
-      this.task && !v.taskPanel
-        ? h('button', { class: 'active', title: t('app.showTaskPanel'), onClick: () => this.setView({ taskPanel: true }) }, t('app.taskPanelBtn'))
-        : null,
+        this.present ? h('button', { title: toolbarOn ? t('app.hideToolbar') : t('app.showToolbar'), onClick: () => this.toggleToolbar() }, toolbarOn ? t('app.toolbarOpen') : t('app.toolbarClosed')) : null,
+        leftContent
+          ? h('button', { title: v.taskPanel ? t('app.hideLeft') : t('app.showLeft'), onClick: () => this.setView({ taskPanel: !v.taskPanel }) }, leftLabel)
+          : null,
       ].filter((x): x is HTMLButtonElement => x !== null),
     );
 
@@ -491,11 +518,11 @@ export class App {
       this.canvas.fit();
     } else if (e.key === 'p' || e.key === 'P') {
       this.setPresent(!this.present);
-    } else if (e.key === 't' || e.key === 'T') {
+    } else if ((e.key === 't' || e.key === 'T') && this.present) {
       this.toggleToolbar();
     } else if (e.key === 's' || e.key === 'S') {
       this.setView({ sidebar: !this.view.sidebar });
-    } else if ((e.key === 'a' || e.key === 'A') && this.task) {
+    } else if ((e.key === 'a' || e.key === 'A') && (this.task || this.sides.left.isDocked())) {
       this.setView({ taskPanel: !this.view.taskPanel });
     }
   }
@@ -509,10 +536,9 @@ export class App {
     this.renderAll();
   }
 
-  /** Werkzeugleiste ein-/ausblenden – im Präsentationsmodus mit eigener Einstellung */
+  /** Werkzeugleiste ein-/ausblenden – nur im Präsentationsmodus (sonst ist sie immer sichtbar) */
   toggleToolbar(): void {
     if (this.present) this.setView({ presentToolbar: !this.view.presentToolbar });
-    else this.setView({ toolbar: !this.view.toolbar });
   }
 
   setView(v: Partial<ViewOptions>): void {
@@ -541,6 +567,13 @@ export class App {
     this.save();
     this.saveTaskState();
     setLang(lang);
+    // Nach dem Neuladen dasselbe Gerät wieder öffnen (sonst verschwindet das Gerätefenster)
+    const open = this.dialog.openState();
+    try {
+      if (open) sessionStorage.setItem(REOPEN_KEY, JSON.stringify({ ...open, sel: [...this.selection] }));
+    } catch {
+      /* ohne Speicher: Gerät bleibt eben zu */
+    }
     location.reload();
   }
 
@@ -639,6 +672,13 @@ export class App {
 
   /** Auswahl hervorheben? (Einzelklick wählt nur still aus – Rahmen nur bei Rahmen- bzw. Mehrfachauswahl) */
   selectionVisible = true;
+
+  /** Einstellungen → Leisten zurücksetzen: Gerät rechts geteilt, Ereignisliste eingeklappt, beide Leisten sichtbar */
+  resetLayout(): void {
+    this.dialog.resetMode();
+    this.sides.right.resetSplit();
+    this.setView({ logOpen: false, sidebar: true, taskPanel: true });
+  }
 
   setSelection(ids: Iterable<string>, visible = true): void {
     this.selection = new Set([...ids].filter((id) => this.topo.devices.some((d) => d.id === id) || this.topo.notes?.some((n) => n.id === id)));

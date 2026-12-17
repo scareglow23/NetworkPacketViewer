@@ -47,6 +47,7 @@ export function makeDraggable(box: HTMLElement, handle: HTMLElement): void {
   let off: { x: number; y: number } | null = null;
   handle.addEventListener('pointerdown', (e) => {
     if ((e.target as Element).closest('button, input, select, textarea, a')) return;
+    if (box.classList.contains('docked')) return; // angedockt: bleibt in der Leiste
     fixBox(box);
     const r = box.getBoundingClientRect();
     off ={ x: e.clientX - r.left, y: e.clientY - r.top };

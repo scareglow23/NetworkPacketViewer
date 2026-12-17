@@ -34,6 +34,9 @@ export class SimPanel {
   private layerCache = new Map<number, { layer: number; verdict: string }>();
   /** Ereignisliste vergrößert (schwebend über der Arbeitsfläche) */
   private maximized = false;
+  private readonly closeMaxBtn: HTMLButtonElement;
+  private readonly logToolbar: HTMLElement;
+  private readonly filtersHome: HTMLElement;
 
   constructor(
     private readonly app: App,
@@ -97,22 +100,23 @@ export class SimPanel {
     };
     this.simpleBtn = h('button', { onClick: () => setSimple(true), title: t('simPanel.simpleTitle') }, t('simPanel.simple')) as HTMLButtonElement;
     this.detailBtn = h('button', { onClick: () => setSimple(false), title: t('simPanel.detailTitle') }, t('simPanel.detail')) as HTMLButtonElement;
+    // „⤢ Als Fenster“ steht neben der Überschrift: geht auch, wenn die Liste in der Leiste zugeklappt ist
     this.maxBtn = h('button', { class: 'mini-btn log-max-btn', onClick: () => this.toggleMax() }) as HTMLButtonElement;
+    // Im großen Fenster: Schließen-Knopf in der eigenen Kopfzeile
+    this.closeMaxBtn = h('button', { class: 'mini-btn log-max-btn', title: t('simPanel.shrinkTitle'), onClick: () => this.toggleMax() }, t('simPanel.shrink')) as HTMLButtonElement;
+    this.logToolbar = h('div', { class: 'log-toolbar' }, h('span', { class: 'seg-toggle' }, this.simpleBtn, this.detailBtn), this.closeMaxBtn);
 
-    this.logSection = h(
-      'div',
-      { class: 'section grow log-section' },
-      h('div', { class: 'log-toolbar' }, h('span', { class: 'seg-toggle' }, this.simpleBtn, this.detailBtn), this.maxBtn),
-      this.filtersEl,
-      this.logWrap,
-    );
+    this.logSection = h('div', { class: 'section grow log-section' }, this.logToolbar, this.logWrap);
     this.logHead = h('button', { class: 'section-head', onClick: () => app.setView({ logOpen: !app.view.logOpen }) });
 
+    // Protokolle bleiben immer in der Leiste, auch wenn die Ereignisliste zugeklappt ist
+    this.filtersHome = h('div', { class: 'filters-home' }, h('h3', {}, t('simPanel.protocols')), this.filtersEl);
     el.append(
       h('div', { class: 'segmented' }, this.modeRt, this.modeSim),
       this.simControls,
       h('div', { class: 'sim-row' }, this.timeEl, resetBtn),
-      this.logHead,
+      this.filtersHome,
+      h('div', { class: 'log-head-row' }, this.logHead, this.maxBtn),
       this.logSection,
     );
     document.addEventListener('keydown', (e) => {
@@ -123,6 +127,9 @@ export class SimPanel {
   private toggleMax(): void {
     this.maximized = !this.maximized;
     this.logSection.classList.toggle('maximized', this.maximized);
+    // Im großen Fenster die Protokollknöpfe mitnehmen, danach zurück in die Leiste
+    if (this.maximized) this.logToolbar.after(this.filtersEl);
+    else this.filtersHome.append(this.filtersEl);
     this.logKey = '';
     this.render();
   }
@@ -132,7 +139,9 @@ export class SimPanel {
     const sim = app.mode === 'simulation';
     this.modeRt.classList.toggle('active', !sim);
     this.modeSim.classList.toggle('active', sim);
-    this.simControls.hidden = !sim;
+    // In Echtzeit ausgegraut statt ausgeblendet: Die Leiste behält ihre Höhe, nichts springt
+    this.simControls.classList.toggle('off', !sim);
+    this.simControls.inert = !sim;
     this.playBtn.textContent = app.playing ? t('simPanel.pause') : t('simPanel.play');
     this.timeEl.textContent = t('simPanel.time', { time: app.engine.time, n: app.engine.inFlight().length });
     const simple = !!app.view.logSimple;
@@ -150,8 +159,10 @@ export class SimPanel {
       // ICMPv6/NDP/DHCPv6 nur anzeigen, wenn IPv6 im Netz eingeschaltet ist
       b.hidden = (IPV6_PROTOS.includes(p) && !app.topo.ipv6) || (RIP_PROTOS.includes(p) && !app.topo.devices.some((d) => d.rip?.enabled)) || (VPN_PROTOS.includes(p) && !app.topo.devices.some((d) => d.vpn?.enabled || d.remoteAccess?.enabled)) || (STP_PROTOS.includes(p) && !switchesLinked(app.topo));
     }
-    this.maxBtn.textContent = this.maximized ? t('simPanel.shrink') : t('simPanel.enlarge');
-    this.maxBtn.title = this.maximized ? t('simPanel.shrinkTitle') : t('simPanel.enlargeTitle');
+    this.maxBtn.textContent = t('simPanel.enlarge');
+    this.maxBtn.title = t('simPanel.enlargeTitle');
+    this.maxBtn.hidden = this.maximized;
+    this.closeMaxBtn.hidden = !this.maximized;
     const { logOpen } = app.view;
     this.logHead.textContent = `${logOpen ? '▾' : '▸'} ${t('simPanel.eventList')}`;
     this.logSection.hidden = !logOpen && !this.maximized;

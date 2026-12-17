@@ -128,15 +128,14 @@ export class TaskPanel {
   private renderStatic(): void {
     const { task, taskMode } = this.app;
     if (!task) return;
-    const collapse = h('button', { class: 'icon-btn', title: t('taskPanel.collapse'), onClick: () => this.app.setView({ taskPanel: false }) }, '⟨');
     if (taskMode === 'author') {
       this.head.replaceChildren(
-        h('div', { class: 'task-top' }, h('span', { class: 'badge author' }, t('taskPanel.editorBadge')), collapse),
+        h('div', { class: 'task-top' }, h('span', { class: 'badge author' }, t('taskPanel.editorBadge'))),
         ...this.authorForm(task),
       );
     } else {
       this.head.replaceChildren(
-        h('div', { class: 'task-top' }, h('span', { class: 'badge' }, t('taskPanel.taskBadge')), collapse),
+        h('div', { class: 'task-top' }, h('span', { class: 'badge' }, t('taskPanel.taskBadge'))),
         this.folderNav() ?? h('span'),
         h('h2', { class: 'task-title' }, task.title),
         h('div', { class: 'task-text' }, task.text),
