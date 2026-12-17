@@ -308,10 +308,17 @@ export function serviceFaultFolder(): TaskFolder {
   // 2: Der DHCP-Bereich des Routers liegt im falschen Netz
   const n2 = servicesNet();
   n2.r.dhcpPool!.start = '192.168.2.100';
+  // Hier holen sich beide PCs ihre Adresse per DHCP
+  Object.assign(n2.pc2, { dhcpClient: true, gateway: '', dns: '' });
+  n2.pc2.ports[0].ip = '';
   const t2 = make(
     2,
     n2.topo,
-    [{ type: 'dhcp', device: n2.pc1.id, network: '192.168.1.0/24', points: 2, hint: k(2, 'hint') }, web(n2.pc1.id, 2)],
+    [
+      { type: 'dhcp', device: n2.pc1.id, network: '192.168.1.0/24', points: 2, hint: k(2, 'hint') },
+      { type: 'dhcp', device: n2.pc2.id, network: '192.168.1.0/24', points: 1, hint: k(2, 'hint') },
+      web(n2.pc1.id, 2),
+    ],
     (s) => (byId(s, n2.r.id).dhcpPool!.start = '192.168.1.100'),
   );
 

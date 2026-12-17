@@ -40,12 +40,12 @@
     { "id": "switch", "learn": ["der-switch", "stp"], "practice": ["vlan-erweiterung"], "fault": ["fehlersuche-vlan"], "networks": ["hub", "sturm", "vlan"] },
     { "id": "subnetting", "learn": [], "practice": ["subnetting-planen"], "fault": ["fehlersuche-subnetting"], "networks": ["subnetze"] },
     { "id": "routing", "learn": ["routing-schritte", "router-on-a-stick", "l3switch-schritte", "rip-schritte"], "practice": ["filialen-routing"], "fault": ["fehlersuche-routing"], "networks": ["routing", "rip", "l3switch"] },
-    { "id": "services", "learn": ["dhcp-schritte", "dns-webserver", "dhcp-relay"], "practice": [], "fault": [], "networks": ["dhcp", "dns"] },
+    { "id": "services", "learn": ["dhcp-schritte", "dns-webserver", "dhcp-relay"], "practice": [], "fault": ["fehlersuche-dienste"], "networks": ["dhcp", "dns"] },
     { "id": "security", "learn": ["internet", "nat-pat", "firewall", "vpn-schritte"], "practice": ["firewall-dmz"], "fault": [], "networks": ["nat", "dmz", "dmzNat", "vpn", "vpnRa"] },
     { "id": "ipv6", "learn": ["ipv6-schritte", "ipv6-slaac", "ipv6-dhcp"], "practice": [], "fault": [], "networks": [] },
     { "id": "projects", "learn": [], "practice": ["firmennetz"], "fault": [], "networks": ["schule", "firmennetz"] },
     { "id": "challenges", "learn": [], "practice": [], "fault": ["challenge-1", "challenge-vpn"], "networks": [] },
-    { "id": "test", "learn": [], "practice": [], "fault": ["fehlersuche-dienste", "fehlersuche-internet"], "networks": [] }
+    { "id": "test", "learn": [], "practice": [], "fault": ["fehlersuche-internet"], "networks": [] }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },

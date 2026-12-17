@@ -1070,7 +1070,7 @@
       },
       "t2": {
         "title": "2 · No address",
-        "text": "PC1 gets no address from the router. ipconfig shows an address starting with 169.254.",
+        "text": "PC1 and PC2 get their address from the router via DHCP. Neither gets an address, ipconfig shows an address starting with 169.254.",
         "hint": "Look closely at the router's DHCP range. Is it in the router's network?"
       },
       "t3": {
@@ -2255,7 +2255,7 @@
     "labelPh": "empty = automatic description; your own text does not give away the solution",
     "selfTest": "Students must test connections themselves (ping, browser, nslookup)",
     "checkSelfTest": "Students must test this themselves (counts only after their own ping or browser visit)",
-    "selfTestNote": "Test it yourself: a connection only counts once you have tested it yourself – with ping in the command prompt, the “Packet” tool, in the browser or with nslookup. Test again after a change.",
+    "selfTestNote": "Test it yourself: a connection only counts once you have tested it yourself (ping or nslookup in the command prompt, the “Packet” tool or in the browser). Test again after a change.",
     "selfTestAuthor": "For students, connections only count after their own test. Here you see the automatic result.",
     "fromPinger": "From (end device or router)",
     "cleanInfo": "Compares the students' network with the network that is on the workspace now (settings of all devices and cabling, without names and positions). So set up the model solution first. Devices that do not need fixing are named in the feedback if students change them.",

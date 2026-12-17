@@ -1070,7 +1070,7 @@
       },
       "t2": {
         "title": "2 · Keine Adresse",
-        "text": "PC1 bekommt keine Adresse vom Router. ipconfig zeigt eine Adresse, die mit 169.254 beginnt.",
+        "text": "PC1 und PC2 holen sich ihre Adresse per DHCP vom Router. Beide bekommen keine Adresse, ipconfig zeigt eine Adresse, die mit 169.254 beginnt.",
         "hint": "Sieh dir den DHCP-Bereich des Routers genau an. Liegt er im Netz des Routers?"
       },
       "t3": {
@@ -2255,7 +2255,7 @@
     "labelPh": "leer = automatische Beschreibung; eigener Text verrät die Lösung nicht",
     "selfTest": "Verbindungen müssen die Schüler selbst testen (Ping, Browser, nslookup)",
     "checkSelfTest": "Schüler müssen das selbst testen (zählt erst nach eigenem Ping bzw. Aufruf im Browser)",
-    "selfTestNote": "Selbst testen: Eine Verbindung zählt erst, wenn du sie selbst getestet hast – mit ping in der Eingabeaufforderung, dem Werkzeug „Paket“, im Browser oder mit nslookup. Nach einer Änderung erneut testen.",
+    "selfTestNote": "Selbst testen: Eine Verbindung zählt erst, wenn du sie selbst getestet hast (ping oder nslookup in der Eingabeaufforderung, dem Werkzeug „Paket“ oder im Browser). Nach einer Änderung erneut testen.",
     "selfTestAuthor": "Für Schüler zählen Verbindungen erst nach einem eigenen Test. Hier siehst du das automatische Ergebnis.",
     "fromPinger": "Von (Endgerät oder Router)",
     "cleanInfo": "Vergleicht das Netz der Schüler mit dem Netz, das jetzt auf der Arbeitsfläche ist (Einstellungen aller Geräte und Verkabelung, ohne Namen und Positionen). Richte also zuerst die Musterlösung ein. Geräte, die nicht repariert werden müssen, nennt die Rückmeldung beim Namen, wenn Schüler sie verstellen.",
