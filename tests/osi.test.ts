@@ -61,11 +61,11 @@ describe('Kapselung', () => {
     expect(encapsulation(f, 'switch').map((s) => s.layer)).toEqual([2, 1]);
   });
 
-  it('ping: Daten (7), dann ICMP + IP zusammen auf Schicht 3 – ohne Schicht 4', () => {
+  it('ping: ICMP (samt Testdaten) und IP zusammen auf Schicht 3, ohne Schicht 7 und 4', () => {
     const { find } = run('192.168.2.10');
     const steps = encapsulation(find('A', 'SW1').frame!);
-    expect(steps.map((s) => s.layer)).toEqual([7, 3, 2, 1]);
-    expect(segmentsAfter(steps, steps.length - 1).map((s) => s.label)).toEqual(['Ethernet-Header', 'IPv4-Header', 'ICMP-Header', 'ping-Daten', 'FCS']);
+    expect(steps.map((s) => s.layer)).toEqual([3, 2, 1]);
+    expect(segmentsAfter(steps, steps.length - 1).map((s) => s.label)).toEqual(['Ethernet-Header', 'IPv4-Header', 'ICMP-Header', 'Daten', 'FCS']);
   });
 
   it('jede Schicht kommt höchstens einmal vor (alle Frames eines Ablaufs, alle Rollen)', () => {

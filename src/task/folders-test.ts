@@ -807,4 +807,106 @@ export function vpnChallengeFolder(): TaskFolder {
   return folder([t1]);
 }
 
-export const TEST_FOLDERS = [ipBasicsFolder, dhcpStepsFolder, dnsWebFolder, serviceFaultFolder, internetFaultFolder, l3SwitchFolder, ripFolder, wlanFolder, ipv6BasicsFolder, vpnFolder, challengeFolder, vpnChallengeFolder];
+// ---------- ARP: Von der IP-Adresse zur MAC-Adresse ----------
+
+/** Feste, gut lesbare MAC-Adressen, damit die Antworten in der Checkliste immer stimmen */
+export const ARP_MAC = {
+  pc1: '00:1A:2B:00:00:11',
+  pc2: '00:1A:2B:00:00:12',
+  pc3: '00:1A:2B:00:00:13',
+  pcB: '00:1A:2B:00:02:11',
+  rA: '00:1A:2B:00:01:01',
+  rB: '00:1A:2B:00:02:01',
+};
+
+/** MAC-Adresse als Antwort: mit Doppelpunkten oder Bindestrichen */
+const macAnswers = (mac: string) => `${mac};${mac.replace(/:/g, '-')}`;
+
+/** Drei PCs an einem Switch im Netz 192.168.1.0/24 */
+function arpLan() {
+  const b = builder();
+  const sw = b.add('switch', 450, 130);
+  const pcs = [1, 2, 3].map((n, i) => {
+    const p = b.host('pc', 200 + i * 250, 340, `PC${n}`, `192.168.1.${10 + n}`);
+    p.ports[0].mac = [ARP_MAC.pc1, ARP_MAC.pc2, ARP_MAC.pc3][i];
+    return p;
+  });
+  pcs.forEach((p, i) => b.link(p, 0, sw, i));
+  return { topo: b.topo, pcs };
+}
+
+export function arpFolder(): TaskFolder {
+  const { k, make, ping, folder } = kit('xar');
+  const answer = (n: number, q: string, answers: string): CheckDraft => ({ type: 'answer', question: k(n, q), answers, label: k(n, q), points: 1, hint: k(n, 'hAnswer') });
+
+  // 1: ARP-Tabelle vor und nach dem Ping ansehen
+  const n1 = arpLan();
+  const [a1, a2] = n1.pcs;
+  const t1 = make(
+    1,
+    n1.topo,
+    [
+      ping(a1.id, a2.id, 2, k(1, 'hPing')),
+      answer(1, 'qMac', macAnswers(ARP_MAC.pc2)),
+      answer(1, 'qPc2', '192.168.1.11'),
+      answer(1, 'qPc3', '0;keine;null;none;zero'),
+    ],
+    () => {},
+    { readonly: n1.topo.devices.map((d) => d.id), observe: true },
+  );
+  t1.task.solvedText = k(1, 'solved');
+
+  // 2: Anfrage (Broadcast) und Antwort (Unicast) im Simulationsmodus
+  const n2 = arpLan();
+  const [b1, , b3] = n2.pcs;
+  const t2 = make(
+    2,
+    n2.topo,
+    [
+      { type: 'packet', device: b1.id, proto: 'ARP', points: 1, hint: k(2, 'hReq') },
+      { type: 'packet', device: b3.id, proto: 'ARP', points: 1, hint: k(2, 'hPc3') },
+      answer(2, 'qBroadcast', macAnswers('FF:FF:FF:FF:FF:FF')),
+      answer(2, 'qTargetIp', '192.168.1.12'),
+      answer(2, 'qReplyMac', macAnswers(ARP_MAC.pc1)),
+    ],
+    () => {},
+    { readonly: n2.topo.devices.map((d) => d.id), observe: true },
+  );
+  t2.task.solvedText = k(2, 'solved');
+
+  // 3: Ziel in einem anderen Netz: PC1 fragt per ARP nach dem Gateway, nicht nach dem Ziel
+  const c3 = builder();
+  const r = c3.add('router', 450, 100, (d) => {
+    d.name = 'Router';
+    Object.assign(d.ports[0], { ip: '192.168.1.1', mask: M24, mac: ARP_MAC.rA });
+    Object.assign(d.ports[1], { ip: '192.168.2.1', mask: M24, mac: ARP_MAC.rB });
+  });
+  const swA = c3.add('switch', 250, 250, (d) => (d.name = 'Switch A'));
+  const swB = c3.add('switch', 650, 250, (d) => (d.name = 'Switch B'));
+  const pc1 = c3.host('pc', 250, 420, 'PC1', '192.168.1.11');
+  pc1.ports[0].mac = ARP_MAC.pc1;
+  const pcB = c3.host('pc', 650, 420, 'PC B', '192.168.2.11', '192.168.2.1');
+  pcB.ports[0].mac = ARP_MAC.pcB;
+  c3.link(r, 0, swA, 0);
+  c3.link(r, 1, swB, 0);
+  c3.link(pc1, 0, swA, 1);
+  c3.link(pcB, 0, swB, 1);
+  c3.topo.notes = [areaAround([swA, pc1], '192.168.1.0/24', 'green', 80), areaAround([swB, pcB], '192.168.2.0/24', 'purple', 80)];
+  const t3 = make(
+    3,
+    c3.topo,
+    [
+      { type: 'config', device: pc1.id, field: 'gateway', port: 0, value: '192.168.1.1', points: 1, hint: k(3, 'hGw') },
+      ping(pc1.id, pcB.id, 2, k(3, 'hPing')),
+      answer(3, 'qIp', '192.168.1.1'),
+      answer(3, 'qMac', macAnswers(ARP_MAC.rA)),
+    ],
+    (s) => (byId(s, pc1.id).gateway = '192.168.1.1'),
+    { readonly: [r.id, swA.id, swB.id, pcB.id] },
+  );
+  t3.task.solvedText = k(3, 'solved');
+
+  return folder([t1, t2, t3]);
+}
+
+export const TEST_FOLDERS = [ipBasicsFolder, dhcpStepsFolder, dnsWebFolder, serviceFaultFolder, internetFaultFolder, l3SwitchFolder, ripFolder, wlanFolder, ipv6BasicsFolder, vpnFolder, challengeFolder, vpnChallengeFolder, arpFolder];

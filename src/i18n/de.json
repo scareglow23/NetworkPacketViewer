@@ -1290,6 +1290,41 @@
         "hClean": "Vergleiche alle Einstellungen mit der Netzdokumentation. Mach Änderungen rückgängig, die nicht nötig waren.",
         "solved": "Warum? Ein Router schickt nur Pakete in den Tunnel, deren Ziel im eingetragenen entfernten Netz liegt. Bei Router Filiale stand dort 192.168.10.0/24 statt 192.168.1.0/24. Pakete ans Intranet gingen deshalb unverschlüsselt ins Internet, und dort werden private Adressen nicht geroutet."
       }
+    },
+    "xar": {
+      "title": "ARP: Von der IP-Adresse zur MAC-Adresse",
+      "text": "Ein PC kennt von seinem Ziel zunächst nur die IP-Adresse. Für den Ethernet-Rahmen braucht er aber die MAC-Adresse. Die fragt er mit ARP (Address Resolution Protocol) nach und merkt sie sich in seiner ARP-Tabelle.\n\nEine Verbindung zählt erst, wenn du sie selbst getestet hast: mit ping, nslookup oder im Browser.",
+      "t1": {
+        "title": "1 · Die ARP-Tabelle",
+        "text": "Drei PCs hängen an einem Switch. Sie haben schon IP-Adressen, haben aber noch nie miteinander gesprochen.\n\nSchritt 1: Doppelklicke auf PC1, Reiter „Eingabeaufforderung“. Zeige die ARP-Tabelle an:\n  arp -a\nSie ist noch leer.\n\nSchritt 2: Pinge PC2 an:\n  ping 192.168.1.12\n\nSchritt 3: Zeige die ARP-Tabelle von PC1 noch einmal an. Welche MAC-Adresse gehört zu 192.168.1.12? Trage sie unten in die Checkliste ein.\n\nSchritt 4: Zeige auch an PC2 und an PC3 die ARP-Tabelle an. Trage unten ein, was du dort findest.\n\nMerke: Ein PC fragt nur einmal nach. Danach steht die MAC-Adresse in seiner ARP-Tabelle.",
+        "qMac": "MAC-Adresse von PC2 (aus der ARP-Tabelle von PC1)",
+        "qPc2": "IP-Adresse in der ARP-Tabelle von PC2",
+        "qPc3": "Anzahl der Einträge in der ARP-Tabelle von PC3",
+        "hPing": "Teste an PC1: ping 192.168.1.12",
+        "hAnswer": "Gib am jeweiligen PC in der Eingabeaufforderung arp -a ein. Eine leere Tabelle hat 0 Einträge.",
+        "solved": "PC1 kannte zuerst nur die IP-Adresse von PC2. Deshalb fragte er per ARP: „Wer hat 192.168.1.12?“ PC2 antwortete mit seiner MAC-Adresse. Dabei hat sich PC2 auch PC1 gemerkt, denn die Frage war an ihn gerichtet. PC3 hat die Frage auch bekommen, sie aber verworfen, weil er nicht gemeint war. Deshalb bleibt seine ARP-Tabelle leer."
+      },
+      "t2": {
+        "title": "2 · Anfrage und Antwort beobachten",
+        "text": "Jetzt schaust du der ARP-Anfrage und der Antwort im Simulationsmodus zu.\n\nSchritt 1: Doppelklicke auf PC1, Reiter „Eingabeaufforderung“. Leere die ARP-Tabelle:\n  arp -d\nSonst fragt PC1 gar nicht erst nach. Schließe danach das Fenster.\n\nSchritt 2: Klicke rechts in der Seitenleiste auf „🔍 Simulation“. Klicke in der Ereignisliste darunter auf „Detail“. Schalte alle Protokolle aus, außer ARP.\n\nSchritt 3: Klicke oben in der Werkzeugleiste auf den Umschlag „Paket“. Klicke dann zuerst auf PC1 und danach auf PC2.\n\nSchritt 4: Klicke gleich auf den Umschlag am PC1. Das ist die ARP-Anfrage. Schau dir im Ethernet-Kopf die Ziel-MAC an und im ARP-Teil die gesuchte Ziel-IP. Trage beides unten ein.\n\nSchritt 5: Klicke auf „⏭ Schritt“, bis Umschläge bei PC2 und PC3 ankommen. Klicke auf den Umschlag bei PC3. Was macht PC3 mit der Anfrage?\n\nSchritt 6: Klicke weiter auf „⏭ Schritt“, bis PC2 antwortet. Klicke auf die ARP-Antwort und trage ihre Ziel-MAC unten ein.\n\nSchritt 7: Schalte wieder auf „⏱ Echtzeit“ und schau dir die Auswertung an.",
+        "qBroadcast": "Ziel-MAC der ARP-Anfrage (Ethernet-Kopf)",
+        "qTargetIp": "Gesuchte Ziel-IP in der ARP-Anfrage",
+        "qReplyMac": "Ziel-MAC der ARP-Antwort (Ethernet-Kopf)",
+        "hReq": "Simulation an, nur ARP einschalten, mit dem Umschlag „Paket“ von PC1 an PC2 schicken und gleich auf den Umschlag am PC1 klicken. Kommt keine Anfrage? Dann zuerst an PC1 arp -d eingeben.",
+        "hPc3": "Mit „⏭ Schritt“ weiter, bis ein Umschlag bei PC3 ankommt, und darauf klicken.",
+        "hAnswer": "Klicke den passenden Umschlag an. Die MAC-Adressen stehen im Ethernet-Kopf, die IP-Adressen im ARP-Teil.",
+        "solved": "Die ARP-Anfrage geht an FF:FF:FF:FF:FF:FF. Das ist die Broadcast-Adresse: Der Switch schickt den Rahmen an alle Ports, also auch an PC3. PC3 sieht, dass nach 192.168.1.12 gefragt wird, und verwirft die Anfrage. Nur PC2 antwortet. Seine Antwort geht direkt an die MAC-Adresse von PC1 (Unicast), denn die kennt PC2 aus der Anfrage. Erst danach kann PC1 den eigentlichen Ping verschicken."
+      },
+      "t3": {
+        "title": "3 · ARP und das Gateway",
+        "text": "PC1 (192.168.1.11) soll PC B (192.168.2.11) in einem anderen Netz erreichen. Dazwischen liegt ein Router.\n\nSchritt 1: Teste an PC1:\n  ping 192.168.2.11\n  arp -a\nDer Ping klappt nicht, und die ARP-Tabelle bleibt leer. PC1 hat nicht einmal per ARP gefragt. ARP funktioniert nur im eigenen Netz, und PC1 kennt keinen Weg in das andere Netz.\n\nSchritt 2: Doppelklicke auf PC1, Reiter „Konfiguration“. Trage als Standard-Gateway 192.168.1.1 ein.\n\nSchritt 3: Teste noch einmal an PC1:\n  ping 192.168.2.11\n  arp -a\nWelche IP-Adresse und welche MAC-Adresse stehen jetzt in der ARP-Tabelle? Trage sie unten ein.\n\nMerke: Liegt das Ziel in einem anderen Netz, fragt der PC per ARP nach der MAC-Adresse des Gateways.",
+        "qIp": "IP-Adresse in der ARP-Tabelle von PC1",
+        "qMac": "MAC-Adresse in der ARP-Tabelle von PC1",
+        "hGw": "PC1 braucht das Standard-Gateway 192.168.1.1.",
+        "hPing": "Hat PC1 das Gateway 192.168.1.1? Teste an PC1 mit ping 192.168.2.11.",
+        "hAnswer": "Gib an PC1 nach dem Ping arp -a ein.",
+        "solved": "In der ARP-Tabelle von PC1 steht nicht PC B, sondern das Gateway 192.168.1.1 mit der MAC-Adresse des Routers. PC1 hat erkannt, dass 192.168.2.11 nicht in seinem Netz liegt, und den Rahmen an den Router geschickt. Der Router hat danach im Netz 192.168.2.0/24 selbst per ARP nach PC B gefragt. MAC-Adressen gelten also nur im eigenen Netz, IP-Adressen gelten bis zum Ziel."
+      }
     }
   },
   "file": {
@@ -1399,7 +1434,6 @@
     "reply": "Antwort",
     "query": "Anfrage",
     "page": "{status} + Seite",
-    "pingData": "ping-Daten",
     "testData": "32 Byte Testdaten",
     "packetOf": "{kind}-Paket",
     "arpMsg": "ARP-Nachricht",
@@ -1410,7 +1444,6 @@
     "bits": "Bits",
     "hubNote": "Ein Hub arbeitet nur auf Schicht 1: Er verstärkt das Signal und gibt die Bits unverändert an alle anderen Ports weiter – ohne zu wissen, was darin steht.",
     "data": "Daten",
-    "pingNote": "Das Programm ping erzeugt die Nutzdaten (32 Byte Testdaten). Darstellung (6) und Sitzung (5) spielen hier keine Rolle.",
     "appNote": "Die Anwendung erzeugt die Nutzdaten ({app}). Darstellung (6) und Sitzung (5) sind bei TCP/IP in der Anwendung enthalten.",
     "segment": "Segment",
     "headerOf": "{kind}-Header",

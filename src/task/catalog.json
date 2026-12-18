@@ -33,7 +33,8 @@
     { "id": "ipv6-schritte", "fn": "ipv6BasicsFolder", "i18n": "examples.xv6" },
     { "id": "vpn-schritte", "fn": "vpnFolder", "i18n": "examples.xvp" },
     { "id": "challenge-1", "fn": "challengeFolder", "i18n": "examples.xch" },
-    { "id": "challenge-vpn", "fn": "vpnChallengeFolder", "i18n": "examples.xcv" }
+    { "id": "challenge-vpn", "fn": "vpnChallengeFolder", "i18n": "examples.xcv" },
+    { "id": "arp-schritte", "fn": "arpFolder", "i18n": "examples.xar" }
   ],
   "topics": [
     { "id": "start", "learn": ["erstes-netz", "ip-grundlagen", "wlan-schritte"], "practice": [], "fault": ["fehlersuche-1"], "networks": ["klein", "wlan"] },
@@ -45,7 +46,7 @@
     { "id": "ipv6", "learn": ["ipv6-schritte", "ipv6-slaac", "ipv6-dhcp"], "practice": [], "fault": [], "networks": [] },
     { "id": "projects", "learn": [], "practice": ["firmennetz"], "fault": [], "networks": ["schule", "firmennetz"] },
     { "id": "challenges", "learn": [], "practice": [], "fault": ["challenge-1", "challenge-vpn"], "networks": [] },
-    { "id": "test", "learn": [], "practice": [], "fault": [], "networks": [] }
+    { "id": "test", "learn": ["arp-schritte"], "practice": [], "fault": [], "networks": [] }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },

@@ -1290,6 +1290,41 @@
         "hClean": "Compare all settings with the network documentation. Undo changes that were not necessary.",
         "solved": "Why? A router only sends packets into the tunnel whose destination lies in the configured remote network. Router Branch had 192.168.10.0/24 there instead of 192.168.1.0/24. Packets to the intranet therefore went unencrypted to the internet, where private addresses are not routed."
       }
+    },
+    "xar": {
+      "title": "ARP: From IP address to MAC address",
+      "text": "At first a PC only knows the IP address of its destination. For the Ethernet frame, however, it needs the MAC address. It asks for it with ARP (Address Resolution Protocol) and remembers it in its ARP table.\n\nA connection only counts once you have tested it yourself: with ping, nslookup or in the browser.",
+      "t1": {
+        "title": "1 · The ARP table",
+        "text": "Three PCs are connected to a switch. They already have IP addresses but have never talked to each other.\n\nStep 1: Double-click PC1, tab “Command Prompt”. Show the ARP table:\n  arp -a\nIt is still empty.\n\nStep 2: Ping PC2:\n  ping 192.168.1.12\n\nStep 3: Show the ARP table of PC1 again. Which MAC address belongs to 192.168.1.12? Enter it in the checklist below.\n\nStep 4: Show the ARP table on PC2 and on PC3 as well. Enter below what you find there.\n\nRemember: A PC asks only once. After that, the MAC address is in its ARP table.",
+        "qMac": "MAC address of PC2 (from the ARP table of PC1)",
+        "qPc2": "IP address in the ARP table of PC2",
+        "qPc3": "Number of entries in the ARP table of PC3",
+        "hPing": "Test on PC1: ping 192.168.1.12",
+        "hAnswer": "Type arp -a in the command prompt of the PC in question. An empty table has 0 entries.",
+        "solved": "At first PC1 only knew the IP address of PC2. So it asked via ARP: “Who has 192.168.1.12?” PC2 answered with its MAC address. PC2 also remembered PC1, because the question was meant for it. PC3 received the question too but discarded it, because it was not meant. That is why its ARP table stays empty."
+      },
+      "t2": {
+        "title": "2 · Watch request and reply",
+        "text": "Now you watch the ARP request and the reply in simulation mode.\n\nStep 1: Double-click PC1, tab “Command Prompt”. Clear the ARP table:\n  arp -d\nOtherwise PC1 does not ask at all. Then close the window.\n\nStep 2: Click “🔍 Simulation” in the sidebar on the right. In the event list below, click “Detail”. Switch off all protocols except ARP.\n\nStep 3: Click the envelope “Packet” in the toolbar at the top. Then click PC1 first and PC2 second.\n\nStep 4: Right away, click the envelope at PC1. This is the ARP request. Look at the destination MAC in the Ethernet header and at the target IP in the ARP part. Enter both below.\n\nStep 5: Click “⏭ Step” until envelopes arrive at PC2 and PC3. Click the envelope at PC3. What does PC3 do with the request?\n\nStep 6: Keep clicking “⏭ Step” until PC2 answers. Click the ARP reply and enter its destination MAC below.\n\nStep 7: Switch back to “⏱ Realtime” and look at the results.",
+        "qBroadcast": "Destination MAC of the ARP request (Ethernet header)",
+        "qTargetIp": "Target IP in the ARP request",
+        "qReplyMac": "Destination MAC of the ARP reply (Ethernet header)",
+        "hReq": "Simulation on, only ARP switched on, send a “Packet” envelope from PC1 to PC2 and click the envelope at PC1 right away. No request? Type arp -d on PC1 first.",
+        "hPc3": "Use “⏭ Step” until an envelope arrives at PC3, then click it.",
+        "hAnswer": "Click the matching envelope. MAC addresses are in the Ethernet header, IP addresses in the ARP part.",
+        "solved": "The ARP request goes to FF:FF:FF:FF:FF:FF. This is the broadcast address: the switch sends the frame out of all ports, so PC3 gets it too. PC3 sees that 192.168.1.12 is being asked for and discards the request. Only PC2 answers. Its reply goes directly to the MAC address of PC1 (unicast), because PC2 knows it from the request. Only then can PC1 send the actual ping."
+      },
+      "t3": {
+        "title": "3 · ARP and the gateway",
+        "text": "PC1 (192.168.1.11) is to reach PC B (192.168.2.11) in another network. There is a router in between.\n\nStep 1: Test on PC1:\n  ping 192.168.2.11\n  arp -a\nThe ping fails and the ARP table stays empty. PC1 did not even ask via ARP. ARP only works within the own network, and PC1 knows no way into the other network.\n\nStep 2: Double-click PC1, tab “Configuration”. Enter 192.168.1.1 as default gateway.\n\nStep 3: Test on PC1 again:\n  ping 192.168.2.11\n  arp -a\nWhich IP address and which MAC address are in the ARP table now? Enter them below.\n\nRemember: If the destination is in another network, the PC asks via ARP for the MAC address of the gateway.",
+        "qIp": "IP address in the ARP table of PC1",
+        "qMac": "MAC address in the ARP table of PC1",
+        "hGw": "PC1 needs the default gateway 192.168.1.1.",
+        "hPing": "Does PC1 have the gateway 192.168.1.1? Test on PC1 with ping 192.168.2.11.",
+        "hAnswer": "Type arp -a on PC1 after the ping.",
+        "solved": "The ARP table of PC1 does not contain PC B but the gateway 192.168.1.1 with the MAC address of the router. PC1 recognised that 192.168.2.11 is not in its network and sent the frame to the router. The router then asked for PC B via ARP in the network 192.168.2.0/24 itself. So MAC addresses only count within the own network, IP addresses count all the way to the destination."
+      }
     }
   },
   "file": {
@@ -1399,7 +1434,6 @@
     "reply": "reply",
     "query": "query",
     "page": "{status} + page",
-    "pingData": "ping data",
     "testData": "32 bytes of test data",
     "packetOf": "{kind} packet",
     "arpMsg": "ARP message",
@@ -1410,7 +1444,6 @@
     "bits": "Bits",
     "hubNote": "A hub works only on layer 1: it amplifies the signal and passes the bits on unchanged to all other ports – without knowing what is in them.",
     "data": "Data",
-    "pingNote": "The ping program creates the payload (32 bytes of test data). Presentation (6) and session (5) play no role here.",
     "appNote": "The application creates the payload ({app}). In TCP/IP, presentation (6) and session (5) are part of the application.",
     "segment": "Segment",
     "headerOf": "{kind} header",

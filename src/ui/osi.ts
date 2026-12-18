@@ -88,9 +88,7 @@ function appData(f: Frame): { label: string; detail: string } | null {
     if (x.http) return { label: 'HTTP', detail: x.http.method ? `GET ${x.http.path ?? '/'}` : t('osi.page', { status: x.http.status ?? '' }) };
     return null; // reines TCP-Steuersegment (SYN, ACK …) ohne Nutzdaten
   }
-  if ((x.kind === 'ICMP' || x.kind === 'ICMPv6') && (x.type === 'echo-request' || x.type === 'echo-reply')) {
-    return { label: t('osi.pingData'), detail: t('osi.testData') };
-  }
+  // ping: keine Anwendungsdaten. Die Testdaten gehören zur ICMP-Nachricht (Schicht 3, siehe encapsulation)
   return null;
 }
 
@@ -135,14 +133,11 @@ export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[
 
   // Schicht 7: Daten
   if (role === 'origin' && app) {
-    const isPing = app.label === t('osi.pingData');
     steps.push({
       layer: 7,
       pdu: t('osi.data'),
       add: [{ layer: 7, label: app.label, detail: app.detail }],
-      note: isPing
-        ? t('osi.pingNote')
-        : t('osi.appNote', { app: app.label }),
+      note: t('osi.appNote', { app: app.label }),
     });
   }
 
@@ -199,6 +194,8 @@ export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[
     if (role === 'origin' && (x.kind === 'ICMP' || x.kind === 'ICMPv6')) {
       const ndp = x.kind === 'ICMPv6' && isNdp(x);
       add.push({ layer: 3, label: ndp ? 'NDP' : t('osi.headerOf', { kind: x.kind }), detail: summarize({ ...f, vlan: undefined }).split(':')[0] });
+      // ping: Die Testdaten sind ein Feld der ICMP-Echo-Nachricht, keine Daten einer höheren Schicht
+      if (x.type === 'echo-request' || x.type === 'echo-reply') add.push({ layer: 3, label: t('osi.data'), detail: t('osi.testData') });
       note = ndp
         ? t('osi.ndpNote')
         : t('osi.icmpNote', { kind: x.kind });
