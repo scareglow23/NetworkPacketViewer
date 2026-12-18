@@ -1,6 +1,7 @@
 // Simulation ohne Oberfläche: Befehle auf Geräten ausführen und Ausgaben sammeln (für MCP und Tests).
 import { Engine } from './engine';
 import { HostDevice } from './devices/host';
+import { TCP_MSS } from './services';
 import type { Topology } from '../model/topology';
 
 export interface CommandSpec {
@@ -96,13 +97,25 @@ export function runCommands(topo: Topology, commands: CommandSpec[], opts: { max
       case 'http':
       case 'browser':
         dev.browse(args.join(' '), (r) => {
-          if (r.body !== undefined) {
+          if (r.file) {
+            print(`HTTP ${r.status} von ${r.ip}: Datei ${r.file.name} (${r.file.size} Byte in ${r.file.segments} TCP-Segmenten)`);
+          } else if (r.body !== undefined) {
             print(`HTTP ${r.status} von ${r.ip}`);
             const text = r.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
             print(text.length > 300 ? text.slice(0, 300) + ' …' : text);
           } else {
             print(`Fehler: ${r.error}`);
           }
+        });
+        break;
+      case 'download':
+      case 'curl':
+      case 'wget':
+        dev.browse(args.filter((a) => !a.startsWith('-'))[0] ?? '', (r) => {
+          if (r.file) print(`HTTP ${r.status} von ${r.ip}: ${r.file.name}, ${r.file.size} Byte in ${r.file.segments} TCP-Segmenten (MSS ${TCP_MSS} Byte)`);
+          else if (r.status === 404) print(`HTTP 404 von ${r.ip} – Datei nicht gefunden`);
+          else if (r.body !== undefined) print(`HTTP ${r.status} von ${r.ip} – Webseite, keine Datei`);
+          else print(`Fehler: ${r.error}`);
         });
         break;
       case 'vpn': {
@@ -113,7 +126,7 @@ export function runCommands(topo: Topology, commands: CommandSpec[], opts: { max
         break;
       }
       default:
-        print(`Unbekannter Befehl „${cmdRaw}“. Erlaubt: ipconfig, ipconfig /renew, ping, tracert, nslookup, arp -a, browse <url>, vpn connect|disconnect.`);
+        print(`Unbekannter Befehl „${cmdRaw}“. Erlaubt: ipconfig, ipconfig /renew, ping, tracert, nslookup, arp -a, browse <url>, download <url>, vpn connect|disconnect.`);
     }
     engine.runUntilIdle();
     return { device: cfg?.name ?? device, command, output };

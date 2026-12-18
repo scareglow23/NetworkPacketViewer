@@ -6,7 +6,7 @@ import { getLang, inLang, LANGUAGES, type Lang } from '../i18n';
 import { defaultPage, type Topology } from './topology';
 import { dmzNatPage, dmzPage, schoolPage, vpnPage } from './example';
 
-/** Webseiten, die PacketViewer selbst erzeugt */
+/** Webseiten, die NetworkPacketViewer selbst erzeugt */
 const PAGES: (() => string)[] = [defaultPage, schoolPage, dmzPage, dmzNatPage, vpnPage];
 
 let pageKeys: Map<string, string> | null = null;

@@ -858,13 +858,12 @@ export function arpFolder(): TaskFolder {
 
   // 2: Anfrage (Broadcast) und Antwort (Unicast) im Simulationsmodus
   const n2 = arpLan();
-  const [b1, , b3] = n2.pcs;
+  const [b1] = n2.pcs;
   const t2 = make(
     2,
     n2.topo,
     [
       { type: 'packet', device: b1.id, proto: 'ARP', points: 1, hint: k(2, 'hReq') },
-      { type: 'packet', device: b3.id, proto: 'ARP', points: 1, hint: k(2, 'hPc3') },
       answer(2, 'qBroadcast', macAnswers('FF:FF:FF:FF:FF:FF')),
       answer(2, 'qTargetIp', '192.168.1.12'),
       answer(2, 'qReplyMac', macAnswers(ARP_MAC.pc1)),

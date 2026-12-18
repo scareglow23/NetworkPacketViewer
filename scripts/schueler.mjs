@@ -6,7 +6,7 @@
 //
 // Aufbau der Einstellungen (schueler/<name>.json):
 //   {
-//     "titel": "Fehlersuche Klasse 10a",   Name der Datei und Titel im Browser (ohne Angabe: PacketViewer)
+//     "titel": "Fehlersuche Klasse 10a",   Name der Datei und Titel im Browser (ohne Angabe: NetworkPacketViewer)
 //     "aufgaben": ["dhcp", "dns"],          einzelne mitgelieferte Aufgaben (Kürzel)
 //     "sammlungen": ["fehlersuche-1"],      Aufgabensammlungen (Kürzel; alter Name "ordner" geht auch)
 //     "dateien": ["meine-aufgabe.pva"],     eigene Aufgaben, Pfad relativ zur Einstellungsdatei
@@ -60,7 +60,7 @@ function printList() {
 }
 
 /** Titel, wenn keiner angegeben ist */
-const DEFAULT_TITLE = 'PacketViewer';
+const DEFAULT_TITLE = 'NetworkPacketViewer';
 
 const isTaskFile = (text) => {
   const t = text.trimStart();

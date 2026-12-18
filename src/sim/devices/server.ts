@@ -2,19 +2,28 @@
 import { HostDevice } from './host';
 import type { StatusTable } from '../device';
 import type { IpPacket, TcpSegment, UdpDatagram } from '../../net/packets';
-import { DhcpServer, Dhcp6Server, lookupDns, replyDns, serveDhcp, serveDhcp6, serveHttp } from '../services';
-import { serverPools } from '../../model/topology';
+import { DhcpServer, Dhcp6Server, FileServer, escapeHtml, lookupDns, replyDns, serveDhcp, serveDhcp6, serveHttp } from '../services';
+import { serverPools, type HttpFile } from '../../model/topology';
 import { eq6 } from '../../net/ipv6';
 import { t } from '../../i18n';
+
+/** Platzhalter {{downloads}}: alle Dateien des Webservers als Links (ein Klick im Browser lädt sie herunter) */
+export function downloadList(files: HttpFile[] | undefined): string {
+  if (!files?.length) return `<p>${escapeHtml(t('sim.server.noFiles'))}</p>`;
+  const items = files.map((f) => `<li><a href="/${encodeURI(f.name)}">${escapeHtml(f.name)}</a> (${f.size} Byte)</li>`);
+  return `<ul>${items.join('')}</ul>`;
+}
 
 export class ServerDevice extends HostDevice {
   readonly dhcpServer = new DhcpServer();
   readonly dhcp6Server = new Dhcp6Server();
+  readonly fileServer = new FileServer(this);
 
   reset(): void {
     super.reset();
     this.dhcpServer.reset();
     this.dhcp6Server.reset();
+    this.fileServer.reset();
   }
 
   protected servesDhcp6(): boolean {
@@ -58,8 +67,17 @@ export class ServerDevice extends HostDevice {
   protected onTcpServer(pkt: IpPacket, seg: TcpSegment, port: number): void {
     const s = this.cfg.services;
     if (s && seg.dstPort === 80 && s.http.enabled) {
-      // Platzhalter wie bei „Wie ist meine IP?“-Seiten: Absender, so wie er beim Server ankommt (z. B. nach NAT)
-      serveHttp(this, pkt, seg, () => s.http.page.replace(/\{\{client-ip\}\}/g, pkt.src).replace(/\{\{client-port\}\}/g, String(seg.srcPort)));
+      // Nur die Startseite gibt es (/ bzw. /index.html), andere Pfade ohne passende Datei: 404.
+      // Platzhalter wie bei „Wie ist meine IP?“-Seiten: Absender, so wie er beim Server ankommt (z. B. nach NAT);
+      // {{downloads}}: Liste der Dateien als Links
+      const page = (_host: string, path: string) =>
+        /^\/?(index\.html?)?$/i.test(path.split('?')[0])
+          ? s.http.page
+              .replace(/\{\{client-ip\}\}/g, pkt.src)
+              .replace(/\{\{client-port\}\}/g, String(seg.srcPort))
+              .replace(/\{\{downloads\}\}/g, downloadList(s.http.files))
+          : null;
+      serveHttp(this, pkt, seg, page, { server: this.fileServer, list: s.http.files });
       return;
     }
     super.onTcpServer(pkt, seg, port);
@@ -90,6 +108,11 @@ export class ServerDevice extends HostDevice {
         head: [t('sim.common.name'), t('sim.common.type'), t('sim.common.address')],
         rows: s.dns.records.map((r) => (r.cname ? [r.name, 'CNAME', r.cname] : [r.name, r.ip.includes(':') ? 'AAAA' : 'A', r.ip])),
       });
+    }
+    if (s?.http.enabled && s.http.files?.length) {
+      tables.push({ title: t('sim.server.files'), head: [t('sim.common.name'), t('sim.server.colSize')], rows: s.http.files.map((f) => [f.name, `${f.size} Byte`]) });
+      const running = this.fileServer.rows();
+      if (running.length) tables.push({ title: t('sim.server.downloads'), head: [t('sim.common.name'), 'Client', t('sim.server.colAcked')], rows: running });
     }
     return tables;
   }

@@ -1,4 +1,4 @@
-// Was diese Version von PacketViewer an Aufgaben und Beispielnetzen enthält.
+// Was diese Version von NetworkPacketViewer an Aufgaben und Beispielnetzen enthält.
 // Für eine Schülerversion (npm run packagebuild -- <einheit>) ersetzt der Build diese Datei durch die
 // Auswahl aus schueler/<einheit>.json – nicht gewählte Aufgaben sind dann gar nicht in der Datei.
 // Kürzel und Funktionsnamen: catalog.json.

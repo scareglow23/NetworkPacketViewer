@@ -1,4 +1,4 @@
-// PacketViewer MCP-Server (stdio): Netze und Aufgaben per KI bauen, simulieren und prüfen.
+// NetworkPacketViewer MCP-Server (stdio): Netze und Aufgaben per KI bauen, simulieren und prüfen.
 // Start: node dist-mcp/packetviewer-mcp.cjs   (Ausgabeordner: Umgebungsvariable PACKETVIEWER_DIR oder aktuelles Verzeichnis)
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -43,7 +43,7 @@ function loadNetwork(spec: unknown, path: string | undefined): { topo: Topology;
   return { topo: fromJson(raw), warnings: [] };
 }
 
-const FORMAT_DOC = `# PacketViewer – Netz-Format (für build_network, simulate, create_task)
+const FORMAT_DOC = `# NetworkPacketViewer – Netz-Format (für build_network, simulate, create_task)
 
 {
   "devices": [ { "name": "...", "type": "router|switch|hub|ap|pc|laptop|phone|server|internet", ... } ],
@@ -51,10 +51,13 @@ const FORMAT_DOC = `# PacketViewer – Netz-Format (für build_network, simulate
 }
 
 Gerätetypen und Felder (alle optional außer name/type; x/y optional → automatisches Layout):
-- pc | laptop | phone | server:  "ip", "mask", "gateway", "dns", "dhcp": true (DHCP-Client)
+- pc | laptop | phone | server:  "ip", "mask", "gateway", "dns", "dhcp": true (DHCP-Client),
+                                  "browser": "dateien.schule.lan" (Adresse, die im Browser schon eingetragen ist)
 - server zusätzlich:  "services": { "dhcp": {name,start,count,mask,gateway,dns} | [mehrere Bereiche, je Netz einer] | false,
                                     "dns": [ {"name":"www.schule.lan","ip":"192.168.1.10"} ] | false,
-                                    "http": "<h1>HTML der Startseite</h1>" | false }
+                                    "http": "<h1>HTML der Startseite</h1>" | false,
+                                    "files": [ {"name":"bericht.pdf","size":5000} ] }
+  (files: Dateien zum Herunterladen unter http://<server>/<name>, höchstens 20000 Byte; der Download läuft in TCP-Segmenten zu 1000 Byte)
   (DHCP-Server vergibt nur, wenn der Pool zum Netz des Servers bzw. zur GIADDR eines Relays passt)
 - router (Ports Gi0/0, Gi0/1, WAN, Gi0/2, Gi0/3):
     "interfaces": { "Gi0/0": {"ip":"192.168.1.1","mask":"255.255.255.0"},
@@ -151,7 +154,7 @@ async function main(): Promise<void> {
     'packetviewer_format',
     {
       title: 'Format und Prüfregeln',
-      description: 'Beschreibt das vereinfachte Netz-Format, alle Gerätefelder und Prüfregel-Typen von PacketViewer. Zuerst aufrufen, bevor Netze oder Aufgaben gebaut werden.',
+      description: 'Beschreibt das vereinfachte Netz-Format, alle Gerätefelder und Prüfregel-Typen von NetworkPacketViewer. Zuerst aufrufen, bevor Netze oder Aufgaben gebaut werden.',
       inputSchema: {},
     },
     async () => text(FORMAT_DOC + `\n# Beispiel\n${JSON.stringify(topologyToSpec(dhcpRelay().solution()), null, 1)}`),
@@ -161,7 +164,7 @@ async function main(): Promise<void> {
     'packetviewer_build_network',
     {
       title: 'Netz bauen',
-      description: 'Baut ein PacketViewer-Netz aus dem vereinfachten Format, prüft es und speichert es optional als .json-Datei (in PacketViewer über „Öffnen“ ladbar).',
+      description: 'Baut ein NetworkPacketViewer-Netz aus dem vereinfachten Format, prüft es und speichert es optional als .json-Datei (in NetworkPacketViewer über „Öffnen“ ladbar).',
       inputSchema: {
         spec: z.any().describe('Netzbeschreibung {devices, links} – siehe packetviewer_format'),
         path: z.string().optional().describe('Zieldatei .json (relativ zum Ausgabeordner oder absolut)'),
@@ -189,7 +192,7 @@ async function main(): Promise<void> {
     {
       title: 'Simulieren',
       description:
-        'Führt Befehle in der echten PacketViewer-Simulation aus und liefert die Ausgaben plus die Paket-Ereignisse. Endgeräte: ping [-n N], tracert, nslookup, ipconfig, ipconfig /renew, arp -a, browse <url>, vpn connect <gateway> <user> <passwort>, vpn disconnect. Jedes Gerät (auch Switch/Router): status (ARP-, MAC-, Routing-, NAT-, STP-Tabellen). Ideal, um ein Netz vor dem Speichern zu testen.',
+        'Führt Befehle in der echten NetworkPacketViewer-Simulation aus und liefert die Ausgaben plus die Paket-Ereignisse. Endgeräte: ping [-n N], tracert, nslookup, ipconfig, ipconfig /renew, arp -a, browse <url>, download <url>, vpn connect <gateway> <user> <passwort>, vpn disconnect. Jedes Gerät (auch Switch/Router): status (ARP-, MAC-, Routing-, NAT-, STP-Tabellen). Ideal, um ein Netz vor dem Speichern zu testen.',
       inputSchema: {
         spec: z.any().optional().describe('Netzbeschreibung (alternativ path)'),
         path: z.string().optional().describe('Netz- oder Aufgabendatei (.json/.pva/.pvr)'),

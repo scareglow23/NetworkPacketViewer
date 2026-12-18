@@ -2,6 +2,7 @@
 import type { App } from './app';
 import { HostDevice } from '../sim/devices/host';
 import { RouterDevice } from '../sim/devices/router';
+import { TCP_MSS } from '../sim/services';
 
 const HELP = [
   'Verfügbare Befehle:',
@@ -13,6 +14,7 @@ const HELP = [
   '  nslookup <Name>       Namen per DNS auflösen',
   '  arp -a                ARP-Tabelle anzeigen',
   '  arp -d                ARP-Tabelle leeren',
+  '  download <URL>        Datei per HTTP herunterladen, z. B. download 192.168.1.20/bericht.pdf',
   '  vpn connect [<Gateway> <Benutzer> <Passwort>]',
   '                        VPN-Verbindung herstellen (IKEv2)',
   '  vpn disconnect        VPN-Verbindung trennen',
@@ -182,6 +184,19 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
       }
       break;
     }
+    case 'download':
+    case 'curl':
+    case 'wget': {
+      const url = args.filter((a) => !a.startsWith('-'))[0];
+      if (!url) {
+        print('Syntax: download <URL>   (z. B. download 192.168.1.20/bericht.pdf)');
+        break;
+      }
+      start();
+      downloadLines(dev, url, print, done);
+      if (term.busy && app.mode === 'simulation' && !app.playing) print('(Simulation pausiert – „Abspielen“ oder „Schritt“ drücken)');
+      break;
+    }
     case 'vpn': {
       const sub = (args[0] ?? '').toLowerCase();
       if (sub === 'connect') {
@@ -222,6 +237,24 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
   // Sofort erledigte Befehle: Leerzeile zur Abgrenzung (asynchrone Befehle machen das in done())
   if (!started && cmd !== 'cls' && cmd !== 'clear' && cmd !== '') term.lines.push('');
   app.scheduleUi();
+}
+
+/** Datei herunterladen und das Ergebnis ausgeben (auch für den MCP-Server) */
+export function downloadLines(dev: HostDevice, url: string, print: (s: string) => void, done: () => void): void {
+  print(`Lade ${url.replace(/^https?:\/\//i, '')} …`);
+  dev.browse(url, (r) => {
+    if (r.file) {
+      print(`HTTP ${r.status} von ${r.ip}`);
+      print(`${r.file.name}: ${r.file.size} Byte in ${r.file.segments} TCP-Segmenten empfangen (MSS ${TCP_MSS} Byte).`);
+    } else if (r.status === 404) {
+      print(`HTTP 404 von ${r.ip} – Datei nicht gefunden. Name prüfen (Groß-/Kleinschreibung egal) oder die Startseite im Browser öffnen.`);
+    } else if (r.body !== undefined) {
+      print(`HTTP ${r.status} von ${r.ip} – das ist eine Webseite, keine Datei (im Browser öffnen).`);
+    } else {
+      print(`Fehler: ${r.error}`);
+    }
+    done();
+  });
 }
 
 /** Entfernt „<Schlüsselwort> <Wert>“ aus den Argumenten und liefert den Wert */

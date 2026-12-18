@@ -12,11 +12,11 @@ npm install
 
 Lädt alles herunter, was das Projekt braucht (Ordner `node_modules`). Nach einem `git pull` mit neuen Abhängigkeiten erneut ausführen.
 
-## PacketViewer benutzen
+## NetworkPacketViewer benutzen
 
 | Befehl | Was passiert |
 |---|---|
-| `npm run dev` | Startet PacketViewer zum Ausprobieren im Browser unter http://localhost:5173. Änderungen am Code erscheinen sofort. Beenden mit `Strg + C`. |
+| `npm run dev` | Startet NetworkPacketViewer zum Ausprobieren im Browser unter http://localhost:5173. Änderungen am Code erscheinen sofort. Beenden mit `Strg + C`. |
 | `npm run build` | Baut die Vollversion als **eine einzige Datei**: `dist/index.html`. Läuft per Doppelklick ohne Internet. |
 | `npm run preview` | Zeigt die gebaute Version (`dist/`) im Browser – zum Kontrollieren nach `npm run build`. |
 
@@ -49,7 +49,7 @@ Aufbau einer Einstellungsdatei (Vorlage: `schueler/beispiel.json`):
 }
 ```
 
-- `titel`: Dateiname und Titel im Browser (ohne Angabe: PacketViewer)
+- `titel`: Dateiname und Titel im Browser (ohne Angabe: NetworkPacketViewer)
 - `aufgaben`: Kürzel aus `--liste`, Einzelaufgaben und Sammlungen gemischt. Im Menü „Aufgabe“ erscheinen sie genau in dieser Reihenfolge, die erste ist bei `"start": "aufgabe"` die Startaufgabe. (Ältere Dateien mit `sammlungen` funktionieren weiter, die Sammlungen stehen dann hinter den Einzelaufgaben.)
 - `dateien`: eigene Aufgaben (exportiert über „Aufgabe → Bearbeiten → Exportieren“), Pfad relativ zur JSON-Datei
 - `beispielnetze`: `false` = Menü „Beispiel“ ausblenden, `true` = alle, oder eine Liste von Kürzeln

@@ -96,13 +96,37 @@ export interface DnsRecord {
   cname?: string;
 }
 
+/** Datei zum Herunterladen am Webserver: http://server/<name>, Größe in Byte */
+export interface HttpFile {
+  name: string;
+  size: number;
+}
+
+/** Größte Datei, die sich herunterladen lässt (sonst werden es zu viele Segmente für die Simulation) */
+export const MAX_FILE_SIZE = 20000;
+
+/** Dateien als Text: eine Zeile je Datei, „Name Größe“ (z. B. „bericht.pdf 5000“) */
+export function fileLine(f: HttpFile): string {
+  return `${f.name} ${f.size}`;
+}
+
+export function parseFiles(text: string): HttpFile[] {
+  const out: HttpFile[] = [];
+  for (const line of text.split('\n')) {
+    const [name, size] = line.trim().replace(/^\/+/, '').split(/\s+/);
+    const n = parseInt(size ?? '', 10);
+    if (name && !name.includes('/') && Number.isFinite(n) && n > 0) out.push({ name, size: Math.min(MAX_FILE_SIZE, n) });
+  }
+  return out;
+}
+
 export interface ServicesConfig {
   /** Erster DHCP-Bereich (meist das eigene Netz) */
   dhcp: DhcpPoolConfig;
   /** Weitere DHCP-Bereiche, z. B. für Netze hinter einem DHCP-Relay */
   dhcpExtra?: DhcpPoolConfig[];
   dns: { enabled: boolean; records: DnsRecord[] };
-  http: { enabled: boolean; page: string };
+  http: { enabled: boolean; page: string; files?: HttpFile[] };
   /** DHCPv6-Server (nur bei eingeschaltetem IPv6 wirksam) */
   dhcp6?: Dhcp6PoolConfig;
 }
@@ -222,6 +246,8 @@ export interface DeviceConfig {
   routes6?: Route6Config[];
   /** Endgeräte: DNS-Server über IPv6 (statisch oder per DHCPv6) */
   dns6?: string;
+  /** Endgeräte: Adresse, die im Browser schon eingetragen ist (sonst www.example.com) */
+  browserUrl?: string;
   /** Router: DHCPv6-Server */
   dhcp6Pool?: Dhcp6PoolConfig;
   /** Router: Firewall (Paketfilter für IPv4) */

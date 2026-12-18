@@ -367,6 +367,11 @@ export class Engine {
     return this.deliveries.filter((d) => d.time === t);
   }
 
+  /** Ereignisliste leeren (Simulation läuft unverändert weiter) */
+  clearLog(): void {
+    this.log = [];
+  }
+
   inFlight(): Delivery[] {
     return [...this.deliveries];
   }

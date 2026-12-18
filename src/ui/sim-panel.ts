@@ -1,7 +1,8 @@
 // Seitenleiste: Echtzeit-/Simulationsmodus, Steuerung, Ereignisliste (einfach/Detail) mit Protokollfiltern.
 import type { App } from './app';
 import { h } from './dom';
-import { FILTER_PROTOS, frameColor, shownBy, IPV6_PROTOS, PROTO_COLORS, RIP_PROTOS, STP_PROTOS, VPN_PROTOS, type Proto } from '../net/packets';
+import { FILTER_PROTOS, frameColor, shownBy, IPV6_PROTOS, PROTO_COLORS, RIP_PROTOS, STP_PROTOS, VPN_PROTOS, type Frame, type Proto } from '../net/packets';
+import { eq6 } from '../net/ipv6';
 import type { LogEntry } from '../sim/engine';
 import type { Topology } from '../model/topology';
 import { inbound, LAYER_NAMES } from './osi';
@@ -20,6 +21,8 @@ export class SimPanel {
   private readonly filterBtns = new Map<Proto, HTMLButtonElement>();
   private readonly detailBtn: HTMLButtonElement;
   private readonly simpleBtn: HTMLButtonElement;
+  private readonly endsBtn: HTMLButtonElement;
+  private readonly clearBtn: HTMLButtonElement;
   private readonly maxBtn: HTMLButtonElement;
   private allBtn!: HTMLButtonElement;
 
@@ -100,11 +103,27 @@ export class SimPanel {
     };
     this.simpleBtn = h('button', { onClick: () => setSimple(true), title: t('simPanel.simpleTitle') }, t('simPanel.simple')) as HTMLButtonElement;
     this.detailBtn = h('button', { onClick: () => setSimple(false), title: t('simPanel.detailTitle') }, t('simPanel.detail')) as HTMLButtonElement;
+    // Nur Endgeräte: Weiterleiten an Switch/Router ausblenden, jede Nachricht einmal (Erzeuger → Empfänger)
+    this.endsBtn = h(
+      'button',
+      {
+        class: 'check-item ends-toggle',
+        title: t('simPanel.endsTitle'),
+        onClick: () => {
+          app.setView({ logEnds: !app.view.logEnds });
+          this.logKey = '';
+          this.render();
+        },
+      },
+      h('span', { class: 'check-box' }),
+      t('simPanel.ends'),
+    ) as HTMLButtonElement;
     // „⤢ Als Fenster“ steht neben der Überschrift: geht auch, wenn die Liste in der Leiste zugeklappt ist
     this.maxBtn = h('button', { class: 'mini-btn log-max-btn', onClick: () => this.toggleMax() }) as HTMLButtonElement;
     // Im großen Fenster: Schließen-Knopf in der eigenen Kopfzeile
     this.closeMaxBtn = h('button', { class: 'mini-btn log-max-btn', title: t('simPanel.shrinkTitle'), onClick: () => this.toggleMax() }, t('simPanel.shrink')) as HTMLButtonElement;
-    this.logToolbar = h('div', { class: 'log-toolbar' }, h('span', { class: 'seg-toggle' }, this.simpleBtn, this.detailBtn), this.closeMaxBtn);
+    this.clearBtn = h('button', { class: 'mini-btn log-clear-btn', onClick: () => app.clearLog() }, t('simPanel.clear')) as HTMLButtonElement;
+    this.logToolbar = h('div', { class: 'log-toolbar' }, h('span', { class: 'seg-toggle' }, this.simpleBtn, this.detailBtn), this.endsBtn, this.clearBtn, this.closeMaxBtn);
 
     this.logSection = h('div', { class: 'section grow log-section' }, this.logToolbar, this.logWrap);
     this.logHead = h('button', { class: 'section-head', onClick: () => app.setView({ logOpen: !app.view.logOpen }) });
@@ -151,6 +170,15 @@ export class SimPanel {
     const simple = !!app.view.logSimple;
     this.simpleBtn.classList.toggle('active', simple);
     this.detailBtn.classList.toggle('active', !simple);
+    // Nur in der Detail-Ansicht sinnvoll (die einfache Liste zeigt ohnehin nur Ergebnisse)
+    const ends = !!app.view.logEnds;
+    this.endsBtn.hidden = simple;
+    this.endsBtn.classList.toggle('on', ends);
+    this.endsBtn.firstElementChild!.textContent = ends ? '✓' : '';
+    // Leeren nur, wenn alles steht: Sonst fehlen mitten in einem Ablauf die ersten Pakete
+    const busy = app.engine.inFlight().length > 0;
+    this.clearBtn.disabled = !app.canClearLog();
+    this.clearBtn.title = busy ? t('simPanel.clearBusy') : t('simPanel.clearTitle');
 
     // Beschriftung zeigt, was ein Klick bewirkt: alle an → „Keine“, sonst → „Alle“
     queueMicrotask(() => {
@@ -177,7 +205,8 @@ export class SimPanel {
     const app = this.app;
     const log = app.engine.log;
     const simple = !!app.view.logSimple;
-    const key = `${simple}:${log.length}:${log[log.length - 1]?.id ?? 0}:${[...app.filters].join(',')}:${app.selected?.logId ?? ''}`;
+    const ends = !simple && !!app.view.logEnds;
+    const key = `${simple}:${ends}:${log.length}:${log[log.length - 1]?.id ?? 0}:${[...app.filters].join(',')}:${app.selected?.logId ?? ''}`;
     if (key === this.logKey) return;
     this.logKey = key;
     const atBottom = this.logWrap.scrollTop + this.logWrap.clientHeight >= this.logWrap.scrollHeight - 8;
@@ -208,16 +237,21 @@ export class SimPanel {
     );
     // Gleiche Frames, die zur selben Zeit vom selben Gerät an mehrere Empfänger gehen (Fluten),
     // werden zu einer Zeile zusammengefasst – sonst verdrängen die Kopien den eigentlichen Ablauf.
-    const groups: { e: LogEntry; members: LogEntry[] }[] = [];
-    for (const e of log.filter((x) => !x.result && (!x.proto || (x.frame ? shownBy(app.filters, x.frame) : app.filters.has(x.proto))))) {
+    // Nur Endgeräte: Pakete, die der Empfänger selbst annimmt (nicht weiterleitet oder verwirft); als Absender der Erzeuger
+    const shown = log.filter((x) => !x.result && (!x.proto || (x.frame ? shownBy(app.filters, x.frame) : app.filters.has(x.proto))));
+    const entries = ends ? shown.filter((x) => !x.frame || this.layerOf(x)?.verdict === 'deliver') : shown;
+    const fromOf = (e: LogEntry) => (ends && e.frame ? originName(app.topo, e.frame) ?? e.from : e.from);
+    const groups: { e: LogEntry; members: LogEntry[]; from?: string }[] = [];
+    for (const e of entries) {
       const g = groups[groups.length - 1];
-      if (g && e.frame && g.e.frame && g.e.time === e.time && g.e.from === e.from && g.e.info === e.info) {
+      const from = fromOf(e);
+      if (g && e.frame && g.e.frame && g.e.time === e.time && g.from === from && g.e.info === e.info) {
         g.members.push(e);
       } else {
-        groups.push({ e, members: [e] });
+        groups.push({ e, members: [e], from });
       }
     }
-    const rows = groups.slice(-250).map(({ e, members }) => {
+    const rows = groups.slice(-250).map(({ e, members, from }) => {
       const ids = members.map((m) => m.id);
       const selected = !!app.selected?.logId && ids.includes(app.selected.logId) && !!e.frame;
       // Empfänger, die den Frame verworfen haben, werden durchgestrichen
@@ -237,8 +271,8 @@ export class SimPanel {
         h(
           'td',
           {},
-          e.from ? `${e.from} → ` : '',
-          ...(e.from ? toCell : [e.at]),
+          from ? `${from} → ` : '',
+          ...(from ? toCell : [e.at]),
           members.length > 1 ? h('span', { class: 'flood', title: t('simPanel.flooded') }, ` ×${members.length}`) : null,
         ),
         h('td', { class: 'layer-col' }, this.layerBadge(members)),
@@ -296,6 +330,17 @@ export class SimPanel {
       .join('\n');
     return h('span', { class: `layer-badge l${best.r.layer}${drop ? ' dropped' : ''}`, title: title || what }, `${drop ? '✕' : ''}${best.r.layer}`);
   }
+}
+
+/**
+ * Gerät, das den Frame erzeugt hat: bei IP über die Absenderadresse, bei ARP über die Absender-IP,
+ * sonst über die Absender-MAC. Nach NAT ist das das Gerät mit der übersetzten Adresse (z. B. der Router).
+ */
+export function originName(topo: Topology, f: Frame): string | undefined {
+  const p = f.payload;
+  const byIp = (ip: string) => (ip ? topo.devices.find((d) => d.ports.some((pt) => pt.ip === ip) || d.ports.some((pt) => pt.ip6 && eq6(pt.ip6, ip)))?.name : undefined);
+  const ip = p.kind === 'ARP' ? p.senderIp : p.kind === 'IPv4' || p.kind === 'IPv6' ? p.src : '';
+  return byIp(ip) ?? topo.devices.find((d) => d.ports.some((pt) => pt.mac === f.src))?.name;
 }
 
 /** Sind mindestens zwei Switches (oder Switch und Hub) miteinander verbunden? Nur dann gibt es BPDUs. */

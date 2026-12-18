@@ -17,6 +17,9 @@ import {
   type DhcpPoolConfig,
   type Dhcp6PoolConfig,
   type DnsRecord,
+  type HttpFile,
+  fileLine,
+  parseFiles,
   type RouteConfig,
   type Topology,
   defaultRouteOf,
@@ -91,6 +94,8 @@ export interface DeviceSpec {
   gateway6?: string;
   /** Endgeräte/Server: DNS-Server über IPv6 */
   dns6?: string;
+  /** Endgeräte: Adresse, die im Browser schon eingetragen ist, z. B. "dateien.schule.lan" */
+  browser?: string;
   /** Router: DHCPv6-Server */
   dhcp6Pool?: Dhcp6PoolSpec;
   /**
@@ -126,6 +131,8 @@ export interface DeviceSpec {
     dhcp?: Partial<DhcpPoolConfig> | Partial<DhcpPoolConfig>[] | false;
     dns?: DnsRecord[] | false;
     http?: string | false;
+    /** Dateien zum Herunterladen, z. B. [{ "name": "bericht.pdf", "size": 5000 }] → http://server/bericht.pdf */
+    files?: HttpFile[];
     /** DHCPv6-Server (bei IPv6) */
     dhcp6?: Dhcp6PoolSpec | false;
   };
@@ -217,6 +224,7 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       if (s.mask !== undefined) d.ports[0].mask = s.mask;
       if (s.gateway !== undefined) d.gateway = s.gateway;
       if (s.dns !== undefined) d.dns = s.dns;
+      if (s.browser && s.type !== 'internet') d.browserUrl = String(s.browser);
       if (s.vpnClient && s.type !== 'internet') {
         ipCheck(`${s.name} vpnClient.gateway`, s.vpnClient.gateway);
         d.vpnProfile = { gateway: s.vpnClient.gateway, user: String(s.vpnClient.user ?? ''), password: String(s.vpnClient.password ?? '') };
@@ -390,7 +398,8 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       if (sv.dns === false) d.services.dns.enabled = false;
       else if (sv.dns) d.services.dns = { enabled: true, records: sv.dns.map(recordFromSpec) };
       if (sv.http === false) d.services.http.enabled = false;
-      else if (typeof sv.http === 'string') d.services.http = { enabled: true, page: sv.http };
+      else if (typeof sv.http === 'string') d.services.http = { ...d.services.http, enabled: true, page: sv.http };
+      if (sv.files?.length) d.services.http.files = parseFiles(sv.files.map(fileLine).join('\n'));
       if (sv.dhcp6) d.services.dhcp6 = pool6FromSpec(sv.dhcp6);
     }
     if (s.type === 'internet' && s.records && d.services) {
@@ -490,6 +499,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
         if (d.dns) s.dns = d.dns;
       }
       if (d.vpnProfile?.gateway) s.vpnClient = { ...d.vpnProfile };
+      if (d.browserUrl) s.browser = d.browserUrl;
       if (topo.ipv6 && d.ip6Mode === 'static' && d.ports[0].ip6) {
         s.ip6 = `${d.ports[0].ip6}/${d.ports[0].prefix6 ?? 64}`;
         if (d.gateway6) s.gateway6 = d.gateway6;
@@ -561,6 +571,7 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
         dhcp: pools.length > 1 ? pools : pools.length === 1 ? pools[0] : false,
         dns: d.services.dns.enabled ? d.services.dns.records : false,
         http: d.services.http.enabled ? d.services.http.page : false,
+        ...(d.services.http.files?.length ? { files: d.services.http.files } : {}),
         ...(topo.ipv6 && d.services.dhcp6?.enabled ? { dhcp6: pool6ToSpec(d.services.dhcp6) } : {}),
       };
     }

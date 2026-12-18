@@ -113,6 +113,8 @@ export interface BrowserState {
   error?: string;
   status?: number;
   ip?: string;
+  /** heruntergeladene Datei (statt einer Seite) */
+  file?: { name: string; size: number; segments: number };
 }
 
 export interface ViewOptions {
@@ -130,6 +132,8 @@ export interface ViewOptions {
   detailOpen: boolean;
   /** Ereignisliste: nur Ergebnisse (einfach) statt jedes Pakets */
   logSimple?: boolean;
+  /** Detail-Ereignisliste: nur Pakete, die beim Empfänger ankommen (ohne Weiterleiten an Switch/Router), Absender = Erzeuger */
+  logEnds?: boolean;
   /** Aufgabenbereich sichtbar (falls eine Aufgabe geladen ist) */
   taskPanel: boolean;
   /** Farbschema; nicht gesetzt = wie im Betriebssystem eingestellt */
@@ -262,7 +266,8 @@ export class App {
     // Direktlink auf eine Beispielaufgabe, z. B. index.html#beispiel=2
     const m = /beispiel=(\d+)/.exec(location.hash);
     const ex = m ? CATALOG_TASKS[Number(m[1]) - 1] : undefined;
-    if (UNIT) document.title = UNIT.title === 'PacketViewer' ? UNIT.title : `${UNIT.title} – PacketViewer`;
+    // Ältere Einheiten haben noch den alten Standardtitel „PacketViewer“
+    if (UNIT) document.title = UNIT.title === 'NetworkPacketViewer' || UNIT.title === 'PacketViewer' ? 'NetworkPacketViewer' : `${UNIT.title} – NetworkPacketViewer`;
     if (ex) this.loadTask(structuredClone(ex.task), 'student');
     else if (UNIT?.start === 'task' && firstVisit && !this.task && (CATALOG_FOLDERS[0] || CATALOG_TASKS[0])) {
       // Schülerversion: beim ersten Öffnen gleich mit der ersten Aufgabe beginnen (in der gewählten Reihenfolge)
@@ -427,8 +432,6 @@ export class App {
         return tool.first ? t('app.hintCableSecond') : t('app.hintCableFirst');
       case 'delete':
         return t('app.hintDelete');
-      case 'pdu':
-        return tool.from ? t('app.hintPduTarget') : t('app.hintPduSource');
       default:
         return '';
     }
@@ -894,9 +897,9 @@ export class App {
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(res.svg);
   }
 
-  /** PacketViewer selbst als eine HTML-Datei speichern (läuft offline per Doppelklick) */
+  /** NetworkPacketViewer selbst als eine HTML-Datei speichern (läuft offline per Doppelklick) */
   downloadApp(): void {
-    void this.download('PacketViewer.html', ORIGINAL_HTML, 'text/html');
+    void this.download('NetworkPacketViewer.html', ORIGINAL_HTML, 'text/html');
   }
 
   /**
@@ -1368,6 +1371,19 @@ export class App {
   }
 
   /** „Alles zurücksetzen“ wirkt wie ein Neustart aller Geräte: DHCP-Clients holen sich ihre Adresse neu */
+  /** Darf die Ereignisliste geleert werden? Nur, wenn gerade kein Paket unterwegs ist. */
+  canClearLog(): boolean {
+    return this.engine.inFlight().length === 0 && this.engine.log.length > 0;
+  }
+
+  /** Ereignisliste leeren – das Netz (ARP-Tabellen, Leases, Verbindungen) bleibt, wie es ist */
+  clearLog(): void {
+    if (!this.canClearLog()) return;
+    this.engine.clearLog();
+    this.selected = null;
+    this.renderAll();
+  }
+
   resetSim(): void {
     this.engine.reset();
     for (const d of this.topo.devices) {
@@ -1629,7 +1645,7 @@ export class App {
   browser(id: string): BrowserState {
     let b = this.browsers.get(id);
     if (!b) {
-      b = { url: 'www.example.com', loading: false };
+      b = { url: this.topo.devices.find((d) => d.id === id)?.browserUrl || 'www.example.com', loading: false };
       this.browsers.set(id, b);
     }
     return b;
@@ -1644,9 +1660,14 @@ export class App {
     st.error = undefined;
     st.html = undefined;
     st.status = undefined;
+    st.file = undefined;
     dev.browse(url, (r) => {
       st.loading = false;
-      if (r.body !== undefined) {
+      if (r.file) {
+        st.file = r.file;
+        st.status = r.status;
+        st.ip = r.ip;
+      } else if (r.body !== undefined) {
         st.html = r.body;
         st.status = r.status;
         st.ip = r.ip;

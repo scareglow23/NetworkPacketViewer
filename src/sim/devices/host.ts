@@ -3,7 +3,8 @@ import { L3Device } from '../l3';
 import type { StatusTable } from '../device';
 import type { ArpPacket, Dhcp6Message, DhcpMessage, EspPacket, HttpMessage, Icmp6Message, IcmpMessage, IpPacket, Ipv4Packet, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../../net/packets';
 import { RaClient } from '../vpn-ra';
-import { DHCP6_GROUP } from '../services';
+import { DHCP6_GROUP, TCP_CLIENT_WINDOW } from '../services';
+import { byteLength, httpText, tcpLen } from '../../net/packets';
 import { BROADCAST_IP, BROADCAST_MAC, ZERO_MAC, isValidIp } from '../../net/addr';
 import { ALL_ROUTERS, eq6, isValidIp6, norm6, slaacAddress } from '../../net/ipv6';
 import { t, tDyn } from '../../i18n';
@@ -35,6 +36,8 @@ export interface BrowseResult {
   body?: string;
   error?: string;
   ip?: string;
+  /** Download einer Datei: Name, Größe und Anzahl der Segmente */
+  file?: { name: string; size: number; segments: number };
 }
 
 interface TcpConn {
@@ -45,6 +48,20 @@ interface TcpConn {
   state: 'syn-sent' | 'established';
   timer: number;
   finish: (r: BrowseResult) => void;
+  /** nächste eigene Sequenznummer und nächste erwartete des Servers (relativ ab 0) */
+  mySeq: number;
+  rcvNext: number;
+  /** empfangene, noch nicht bestätigte Segmente (bestätigt wird jedes zweite) */
+  unacked: number;
+  received: number;
+  segments: number;
+}
+
+/** Verbindung, die nach dem Download abgebaut wird (FIN gesendet, warten auf FIN des Servers) */
+interface TcpClosing {
+  remoteIp: string;
+  remotePort: number;
+  mySeq: number;
 }
 
 interface DhcpState {
@@ -73,6 +90,7 @@ const DHCP_MAX_ATTEMPTS = 4;
 export class HostDevice extends L3Device {
   private dnsWaiters = new Map<number, (ip: string | null, cname?: string[]) => void>();
   private tcpConns = new Map<number, TcpConn>();
+  private tcpClosing = new Map<number, TcpClosing>();
   private dhcp: DhcpState | null = null;
   /** VPN-Client (End-to-Site): Einwahl ins Firmennetz per „vpn connect“ */
   readonly vpnClient = new RaClient(
@@ -105,6 +123,7 @@ export class HostDevice extends L3Device {
     super.reset();
     this.dnsWaiters.clear();
     this.tcpConns.clear();
+    this.tcpClosing.clear();
     this.dhcp = null;
     this.vpnClient.reset();
   }
@@ -748,6 +767,11 @@ export class HostDevice extends L3Device {
       done({ ok: false, error: t('host.browseEmpty') });
       return;
     }
+    // Nur Ziffern und Punkte, aber keine gültige IPv4-Adresse (z. B. 293.268.1.20): gleich melden statt per DNS zu suchen
+    if (/^[\d.]+$/.test(host) && !isValidIp(host)) {
+      done({ ok: false, error: t('host.browseBadIp', { host }) });
+      return;
+    }
     if (!this.hasIp() && !(this.v6 && (this.global6(0) || isValidIp6(host)))) {
       done({ ok: false, error: t('host.browseNoIp') });
       return;
@@ -767,7 +791,11 @@ export class HostDevice extends L3Device {
         this.engine.clearTimer(c.timer);
         this.engine.result(
           this.cfg.id,
-          r.ok ? t('host.webOk', { host, status: r.status ?? 200 }) : t('host.webFail', { host, error: r.error ?? `HTTP ${r.status}` }),
+          r.file
+            ? t('host.fileOk', { file: r.file.name, host, size: r.file.size, n: r.file.segments })
+            : r.ok
+              ? t('host.webOk', { host, status: r.status ?? 200 })
+              : t('host.webFail', { host, error: r.error ?? `HTTP ${r.status}` }),
           r.ok ? 'ok' : 'fail',
           'HTTP',
         );
@@ -777,30 +805,64 @@ export class HostDevice extends L3Device {
       const timer = this.engine.setTimer(HTTP_TIMEOUT, () =>
         finish({ ok: false, error: t('host.browseTimeout') }),
       );
-      this.tcpConns.set(lport, { remoteIp: ip, remotePort: 80, host, path, state: 'syn-sent', timer, finish });
+      this.tcpConns.set(lport, { remoteIp: ip, remotePort: 80, host, path, state: 'syn-sent', timer, finish, mySeq: 1, rcvNext: 0, unacked: 0, received: 0, segments: 0 });
       if (!this.sendTcp(ip, lport, 80, ['SYN'], 0, 0)) finish({ ok: false, error: t('host.browseNoRoute') });
     });
   }
 
+  /** Endgeräte kündigen ein kleines Fenster an (TCP_CLIENT_WINDOW): Der Server schickt dann je zwei Segmente und wartet aufs ACK */
   private sendTcp(dst: string, sport: number, dport: number, flags: TcpFlag[], seq: number, ack: number, http?: HttpMessage): boolean {
-    return this.sendL4(dst, { kind: 'TCP', srcPort: sport, dstPort: dport, flags, seq, ack, http }, this.ip);
+    return this.sendL4(dst, { kind: 'TCP', srcPort: sport, dstPort: dport, flags, seq, ack, win: TCP_CLIENT_WINDOW, ...(http ? { http } : {}) }, this.ip);
+  }
+
+  /** Datensegment eines Downloads: zählen, jedes zweite Segment bestätigen, am Ende bestätigen und abbauen */
+  private onTcpData(c: TcpConn, lport: number, seg: TcpSegment): void {
+    const d = seg.data!;
+    if (seg.seq !== c.rcvNext) {
+      this.drop(t('host.tcpOutOfOrder', { seq: seg.seq, expected: c.rcvNext }));
+      return;
+    }
+    c.rcvNext += tcpLen(seg);
+    c.received += d.bytes;
+    c.segments++;
+    c.unacked++;
+    // Jedes neue Segment zeigt, dass der Server noch sendet: Wartezeit neu starten
+    this.engine.clearTimer(c.timer);
+    c.timer = this.engine.setTimer(HTTP_TIMEOUT, () => c.finish({ ok: false, error: t('host.browseTimeout') }));
+    const complete = c.received >= d.size;
+    if (c.unacked >= 2 || complete) {
+      c.unacked = 0;
+      this.sendTcp(c.remoteIp, lport, c.remotePort, ['ACK'], c.mySeq, c.rcvNext);
+    }
+    if (!complete) return;
+    c.finish({ ok: true, status: 200, body: undefined, file: { name: d.file, size: d.size, segments: c.segments } });
+    // Download fertig: Verbindung abbauen (FIN, ACK), der Server antwortet mit FIN, ACK
+    this.tcpClosing.set(lport, { remoteIp: c.remoteIp, remotePort: c.remotePort, mySeq: c.mySeq + 1 });
+    this.sendTcp(c.remoteIp, lport, c.remotePort, ['FIN', 'ACK'], c.mySeq, c.rcvNext);
   }
 
   protected onTcp(pkt: IpPacket, seg: TcpSegment, port: number): void {
+    const from = (ip: string) => (pkt.kind === 'IPv6' ? eq6(pkt.src, ip) : pkt.src === ip);
+    const closing = this.tcpClosing.get(seg.dstPort);
+    if (closing && from(closing.remoteIp) && seg.srcPort === closing.remotePort) {
+      this.tcpClosing.delete(seg.dstPort);
+      // FIN des Servers bestätigen – danach ist die Verbindung zu
+      if (seg.flags.includes('FIN')) this.sendTcp(closing.remoteIp, seg.dstPort, closing.remotePort, ['ACK'], closing.mySeq, seg.seq + 1);
+      return;
+    }
     const c = this.tcpConns.get(seg.dstPort);
-    const fromRemote = c && (pkt.kind === 'IPv6' ? eq6(pkt.src, c.remoteIp) : pkt.src === c.remoteIp);
-    if (c && fromRemote && seg.srcPort === c.remotePort) {
+    if (c && from(c.remoteIp) && seg.srcPort === c.remotePort) {
       if (seg.flags.includes('RST')) {
         c.finish({ ok: false, error: t('host.browseRefused') });
       } else if (c.state === 'syn-sent' && seg.flags.includes('SYN') && seg.flags.includes('ACK')) {
         c.state = 'established';
-        this.sendTcp(c.remoteIp, seg.dstPort, c.remotePort, ['ACK'], 1, seg.seq + 1);
-        this.sendTcp(c.remoteIp, seg.dstPort, c.remotePort, ['PSH', 'ACK'], 1, seg.seq + 1, {
-          kind: 'HTTP',
-          method: 'GET',
-          host: c.host,
-          path: c.path,
-        });
+        c.rcvNext = seg.seq + 1;
+        this.sendTcp(c.remoteIp, seg.dstPort, c.remotePort, ['ACK'], c.mySeq, c.rcvNext);
+        const get: HttpMessage = { kind: 'HTTP', method: 'GET', host: c.host, path: c.path };
+        this.sendTcp(c.remoteIp, seg.dstPort, c.remotePort, ['PSH', 'ACK'], c.mySeq, c.rcvNext, get);
+        c.mySeq += byteLength(httpText(get));
+      } else if (seg.data) {
+        this.onTcpData(c, seg.dstPort, seg);
       } else if (seg.http?.status !== undefined) {
         const status = seg.http.status;
         c.finish({ ok: status < 400, status, body: seg.http.body ?? '' });

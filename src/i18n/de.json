@@ -28,8 +28,6 @@
     "hintCableSecond": "Verbindung: zweites Gerät",
     "hintCableFirst": "Verbindung: erstes Gerät",
     "hintDelete": "Löschen",
-    "hintPduTarget": "Paket: Ziel",
-    "hintPduSource": "Paket: Quelle",
     "ipv6On": "IPv6 eingeschaltet: Router mit RA verteilen Präfixe, Endgeräte bilden ihre Adressen per SLAAC.",
     "ipv6Off": "IPv6 ausgeschaltet.",
     "noAdd": "In dieser Aufgabe dürfen keine Geräte hinzugefügt werden.",
@@ -519,7 +517,13 @@
     "addSvi": "+ VLAN-Schnittstelle",
     "deleteSvi": "VLAN-Schnittstelle löschen",
     "routedPort": "Geroutet",
-    "l3VlanInfo": "Access-Port: gehört zu genau einem VLAN (für Endgeräte). Trunk: transportiert mehrere VLANs mit 802.1Q-Tag (zu weiteren Switches). Geroutet: Der Port ist kein Switch-Port mehr, sondern eine Router-Schnittstelle mit eigener IP – z. B. als Verbindung zum Router ins Internet."
+    "l3VlanInfo": "Access-Port: gehört zu genau einem VLAN (für Endgeräte). Trunk: transportiert mehrere VLANs mit 802.1Q-Tag (zu weiteren Switches). Geroutet: Der Port ist kein Switch-Port mehr, sondern eine Router-Schnittstelle mit eigener IP – z. B. als Verbindung zum Router ins Internet.",
+    "files": "Dateien zum Herunterladen – eine pro Zeile: Name Größe in Byte (höchstens {max})",
+    "filesInfo": "Abrufen im Browser oder mit „download {ip}/Dateiname“ in der Eingabeaufforderung. Steht {{downloads}} in der Startseite, erscheinen dort alle Dateien als Links – ein Klick im Browser startet den Download. Der Server zerlegt die Datei in TCP-Segmente zu 1000 Byte, das Endgerät bestätigt jedes zweite.",
+    "downloadDone": "Download abgeschlossen: {file}",
+    "downloadInfo": "{size} Byte in {n} TCP-Segmenten empfangen",
+    "backToPage": "← Zur Startseite",
+    "simPaused": "Die Simulation ist pausiert: Oben rechts auf „Abspielen“ oder „Schritt“ drücken (oder auf „Echtzeit“ umschalten), dann laufen die Pakete los."
   },
   "examples": {
     "dnsServerName": "Schul-DNS",
@@ -1306,12 +1310,11 @@
       },
       "t2": {
         "title": "2 · Anfrage und Antwort beobachten",
-        "text": "Jetzt schaust du der ARP-Anfrage und der Antwort im Simulationsmodus zu.\n\nSchritt 1: Doppelklicke auf PC1, Reiter „Eingabeaufforderung“. Leere die ARP-Tabelle:\n  arp -d\nSonst fragt PC1 gar nicht erst nach. Schließe danach das Fenster.\n\nSchritt 2: Klicke rechts in der Seitenleiste auf „🔍 Simulation“. Klicke in der Ereignisliste darunter auf „Detail“. Schalte alle Protokolle aus, außer ARP.\n\nSchritt 3: Klicke oben in der Werkzeugleiste auf den Umschlag „Paket“. Klicke dann zuerst auf PC1 und danach auf PC2.\n\nSchritt 4: Klicke gleich auf den Umschlag am PC1. Das ist die ARP-Anfrage. Schau dir im Ethernet-Kopf die Ziel-MAC an und im ARP-Teil die gesuchte Ziel-IP. Trage beides unten ein.\n\nSchritt 5: Klicke auf „⏭ Schritt“, bis Umschläge bei PC2 und PC3 ankommen. Klicke auf den Umschlag bei PC3. Was macht PC3 mit der Anfrage?\n\nSchritt 6: Klicke weiter auf „⏭ Schritt“, bis PC2 antwortet. Klicke auf die ARP-Antwort und trage ihre Ziel-MAC unten ein.\n\nSchritt 7: Schalte wieder auf „⏱ Echtzeit“ und schau dir die Auswertung an.",
+        "text": "Jetzt schaust du der ARP-Anfrage und der Antwort im Simulationsmodus zu.\n\nSchritt 1: Doppelklicke auf PC1, Reiter „Eingabeaufforderung“. Leere die ARP-Tabelle:\n  arp -d\nSonst fragt PC1 gar nicht erst nach. Schließe danach das Fenster.\n\nSchritt 2: Klicke rechts in der Seitenleiste auf „🔍 Simulation“. Klicke in der Ereignisliste darunter auf „Detail“. Schalte alle Protokolle aus, außer ARP.\n\nSchritt 3: Klicke oben in der Werkzeugleiste auf den Umschlag „Paket“. Klicke dann zuerst auf PC1 und danach auf PC2.\n\nSchritt 4: Klicke gleich auf den Umschlag am PC1. Das ist die ARP-Anfrage. Schau dir im Ethernet-Kopf die Ziel-MAC an und im ARP-Teil die gesuchte Ziel-IP. Trage beides unten ein.\n\nSchritt 5: Klicke weiter auf „⏭ Schritt“, bis PC2 antwortet. Klicke auf die ARP-Antwort und trage ihre Ziel-MAC unten ein.\n\nSchritt 6: Schalte wieder auf „⏱ Echtzeit“ und schau dir die Auswertung an.",
         "qBroadcast": "Ziel-MAC der ARP-Anfrage (Ethernet-Kopf)",
         "qTargetIp": "Gesuchte Ziel-IP in der ARP-Anfrage",
         "qReplyMac": "Ziel-MAC der ARP-Antwort (Ethernet-Kopf)",
         "hReq": "Simulation an, nur ARP einschalten, mit dem Umschlag „Paket“ von PC1 an PC2 schicken und gleich auf den Umschlag am PC1 klicken. Kommt keine Anfrage? Dann zuerst an PC1 arp -d eingeben.",
-        "hPc3": "Mit „⏭ Schritt“ weiter, bis ein Umschlag bei PC3 ankommt, und darauf klicken.",
         "hAnswer": "Klicke den passenden Umschlag an. Die MAC-Adressen stehen im Ethernet-Kopf, die IP-Adressen im ARP-Teil.",
         "solved": "Die ARP-Anfrage geht an FF:FF:FF:FF:FF:FF. Das ist die Broadcast-Adresse: Der Switch schickt den Rahmen an alle Ports, also auch an PC3. PC3 sieht, dass nach 192.168.1.12 gefragt wird, und verwirft die Anfrage. Nur PC2 antwortet. Seine Antwort geht direkt an die MAC-Adresse von PC1 (Unicast), denn die kennt PC2 aus der Anfrage. Erst danach kann PC1 den eigentlichen Ping verschicken."
       },
@@ -1325,11 +1328,17 @@
         "hAnswer": "Gib an PC1 nach dem Ping arp -a ein.",
         "solved": "In der ARP-Tabelle von PC1 steht nicht PC B, sondern das Gateway 192.168.1.1 mit der MAC-Adresse des Routers. PC1 hat erkannt, dass 192.168.2.11 nicht in seinem Netz liegt, und den Rahmen an den Router geschickt. Der Router hat danach im Netz 192.168.2.0/24 selbst per ARP nach PC B gefragt. MAC-Adressen gelten also nur im eigenen Netz, IP-Adressen gelten bis zum Ziel."
       }
+    },
+    "dl": {
+      "server": "Fileserver",
+      "page": "Dateien zum Herunterladen:",
+      "todo": "Datei-Download mit TCP\n1. Simulationsmodus einschalten, Filter auf DNS, TCP und HTTP.\n2. Am PC0 im Browser dateien.schule.lan öffnen und eine Datei anklicken\n    oder in der Eingabeaufforderung:\n    download dateien.schule.lan/bericht.pdf\n3. Zuerst fragt der PC den Schul-DNS nach der Adresse,\n    dann Segmente einzeln verfolgen: Seq, Ack und Len ansehen.",
+      "watch": "Worauf achten?\n• DNS: Der Schul-DNS (192.168.1.53) löst\n   dateien.schule.lan zu 192.168.1.20 auf\n• Drei-Wege-Handshake: SYN, SYN/ACK, ACK\n• Die Datei kommt in Segmenten zu 1000 Byte,\n   Seq zählt die Bytes\n• Der PC bestätigt jedes zweite Segment\n   (Ack = nächstes erwartetes Byte)\n• Fenster 2000 Byte: Der Server wartet\n   nach zwei Segmenten auf das ACK\n• Abbau mit FIN, FIN/ACK, ACK"
     }
   },
   "file": {
     "invalidJson": "Die Datei ist kein gültiges JSON.",
-    "notPv": "Keine gültige PacketViewer-Datei.",
+    "notPv": "Keine gültige NetworkPacketViewer-Datei.",
     "badDevice": "Die Datei enthält ein ungültiges Gerät."
   },
   "host": {
@@ -1387,7 +1396,10 @@
       "auth": "Aufbau: Adresse anfordern",
       "up": "🔒 verbunden",
       "failed": "fehlgeschlagen"
-    }
+    },
+    "tcpOutOfOrder": "TCP-Segment Seq={seq} passt nicht (erwartet {expected}) – verworfen",
+    "fileOk": "Datei {file} von {host} heruntergeladen: {size} Byte in {n} TCP-Segmenten",
+    "browseBadIp": "„{host}“ ist keine gültige IP-Adresse (jede Zahl 0–255, z. B. 192.168.1.20)."
   },
   "l3": {
     "taggedNoSubif": "getaggter Frame (VLAN {vlan}) – kein Subinterface für dieses VLAN",
@@ -1465,7 +1477,7 @@
     "bpduDetail": "Root {root}, Kosten {cost}",
     "checksum": "Prüfsumme",
     "frame": "Frame",
-    "switchL2Note": "Ein Switch packt nur bis Schicht 2 aus: Er liest die Ziel-MAC und gibt den Frame unverändert weiter (höchstens das VLAN-Tag ändert sich).",
+    "switchL2Note": "Ein Switch packt nur bis Schicht 2 aus: Er liest die Ziel-MAC und gibt den Frame unverändert weiter. Höchstens wird ein VLAN-Tag hinzugefügt (Richtung Trunk) oder entfernt (Richtung Access-Port).",
     "routerL2Note": "Der Router baut einen NEUEN Ethernet-Rahmen: Quell-MAC = sein Ausgangsport, Ziel-MAC = nächster Hop. MAC-Adressen gelten nur für eine Teilstrecke.",
     "bpduL2Note": "Spanning Tree ist ein reines Schicht-2-Protokoll der Switches: Die BPDU kommt direkt in den Rahmen – ohne IP-Adressen.",
     "l2Note": "Schicht 2 fügt die MAC-Adressen für die nächste Teilstrecke hinzu und hängt eine Prüfsumme (FCS) an.",
@@ -1585,7 +1597,8 @@
     "espInner": "🔒 inneres IP-Paket (verschlüsselt)",
     "espTrailer": "ESP-Trailer",
     "espNote": "VPN (Tunnelmodus): Das ganze innere Paket wird verschlüsselt und bekommt einen neuen IP-Header von der eigenen WAN-Adresse zur Gegenstelle {peer}.",
-    "espNattNote": "NAT-Traversal: Weil unterwegs ein NAT ist, steckt das ESP-Paket in UDP 4500. So kann der NAT-Router es über den Port zuordnen."
+    "espNattNote": "NAT-Traversal: Weil unterwegs ein NAT ist, steckt das ESP-Paket in UDP 4500. So kann der NAT-Router es über den Port zuordnen.",
+    "fileData": "{file}: Teil {part}/{parts} ({bytes} Byte)"
   },
   "pdu": {
     "preamble": "Präambel",
@@ -1708,7 +1721,7 @@
     "forwardedSealed": "Weitergeleitet – ausgepackt bis Schicht {stop}, darüber bleibt alles eingepackt",
     "delivered": "Angekommen und verarbeitet (Schicht {stop})",
     "hubSummary": "Der Hub gibt die Bits unverändert an alle anderen Ports weiter – er kennt keine Adressen.",
-    "switchVlan": "Der Switch gibt den Frame weiter – nur das VLAN-Tag ändert sich.",
+    "switchVlan": "Der Switch gibt den Frame weiter. Nur das VLAN-Tag wird hinzugefügt oder entfernt.",
     "switchSame": "Der Switch hat den Frame völlig unverändert weitergegeben.",
     "routerSummary": "Merke: Die MAC-Adressen gelten nur für eine Teilstrecke und werden an jedem Router neu gesetzt. Die IP-Adressen bleiben von Ende zu Ende gleich – außer bei NAT.",
     "compare": "Vergleich: Was hat {name} am Paket geändert?",
@@ -1748,7 +1761,9 @@
     "eapAnnounce": "  (kein AUTH: Anmeldung per EAP)",
     "ikeDelete": "  DELETE: IKE-SA beenden (Verbindung trennen)",
     "ikeDeleteAck": "  (leer – Trennen bestätigt)",
-    "answerCname": "Antwort: {name}  CNAME  {target}  (TTL 86400)"
+    "answerCname": "Antwort: {name}  CNAME  {target}  (TTL 86400)",
+    "fileData": "Dateidaten",
+    "fileDataText": "{file}, Segment {part} von {parts}\nByte {from} bis {to} der Datei ({bytes} Byte von {size})"
   },
   "pkt": {
     "icmp": {
@@ -1847,7 +1862,17 @@
     "ikeRequest": "Anfrage",
     "ikeResponse": "Antwort",
     "ikeCfg": "Adresse {ip}",
-    "espUdp": "ESP in UDP 4500 {src} → {dst} · SPI 0x{spi} · 🔒 {inner}"
+    "espUdp": "ESP in UDP 4500 {src} → {dst} · SPI 0x{spi} · 🔒 {inner}",
+    "tcpData": "TCP-Daten {file} (Segment {part}/{parts}) Seq={seq} Len={len}",
+    "tcpLen": "Nutzdaten",
+    "bytes": "{n} Byte",
+    "window": "Fenster",
+    "file": "Datei",
+    "fileSize": "{file} ({size} Byte)",
+    "l7data": "Schicht 7 – Dateidaten (HTTP)",
+    "part": "Segment",
+    "fileBytes": "Daten der Datei",
+    "fileBytesVal": "{n} von {size} Byte"
   },
   "sim": {
     "common": {
@@ -1973,7 +1998,12 @@
       "ranges": "DHCP-Bereiche",
       "colRange": "Bereich",
       "colAddrs": "Adressen",
-      "dnsRecords": "DNS-Einträge"
+      "dnsRecords": "DNS-Einträge",
+      "files": "Dateien zum Herunterladen",
+      "colSize": "Größe",
+      "downloads": "Laufende Downloads",
+      "colAcked": "Bestätigt (Byte)",
+      "noFiles": "Keine Dateien vorhanden."
     },
     "internet": {
       "unreachableNote": "Ziel {dst} ist im Internet nicht erreichbar – Paket verworfen",
@@ -2005,7 +2035,8 @@
       "poolName": " „{name}“",
       "serverReply6": "DHCPv6 {op} ist eine Server-Antwort – hier ignoriert",
       "otherServer6": "DHCPv6 REQUEST gilt dem Server {server}",
-      "poolFull6": "DHCPv6: Keine freie Adresse mehr im Bereich"
+      "poolFull6": "DHCPv6: Keine freie Adresse mehr im Bereich",
+      "fileStart": "Download {file}: {size} Byte + HTTP-Kopf in {parts} Segmenten zu höchstens {mss} Byte"
     },
     "wlan": {
       "connected": "WLAN: verbunden mit {ap} (SSID „{ssid}“)",
@@ -2168,7 +2199,12 @@
     "verdictDrop": "verworfen",
     "verdictForward": "weitergeleitet",
     "verdictDeliver": "verarbeitet",
-    "layerTitle": "{at}: bis Schicht {layer} ({name}) ausgepackt – {verdict}"
+    "layerTitle": "{at}: bis Schicht {layer} ({name}) ausgepackt – {verdict}",
+    "ends": "Nur Endgeräte",
+    "endsTitle": "Nur Pakete zeigen, die beim Empfänger selbst ankommen – ohne das Weiterleiten an Switches und Routern. Als Absender steht das Gerät, das das Paket erzeugt hat (z. B. PC0 → Fileserver).",
+    "clear": "Leeren",
+    "clearTitle": "Ereignisliste leeren. Das Netz bleibt, wie es ist (ARP-Tabellen, Adressen, Verbindungen).",
+    "clearBusy": "Leeren geht erst, wenn kein Paket mehr unterwegs ist."
   },
   "task": {
     "field": {
@@ -2409,7 +2445,7 @@
     "exportSvg": "Netzplan als SVG",
     "exportSvgTitle": "Speichert das Netz als Vektorgrafik – beliebig vergrößerbar, z. B. für Word oder Inkscape",
     "downloadApp": "App herunterladen (offline)",
-    "downloadAppTitle": "Speichert PacketViewer als eine HTML-Datei – läuft per Doppelklick ohne Internet und Installation",
+    "downloadAppTitle": "Speichert NetworkPacketViewer als eine HTML-Datei – läuft per Doppelklick ohne Internet und Installation",
     "menuLanguage": "Sprache",
     "languageTitle": "Sprache der Oberfläche umstellen (die Seite wird neu geladen, das Netz bleibt erhalten)",
     "examplesTitle": "Beispielnetze",
@@ -2473,6 +2509,8 @@
     },
     "unitTasks": "Aufgaben",
     "exNat": "NAT und PAT nachvollziehen",
-    "exNatTitle": "Drei Clients im privaten LAN teilen sich eine öffentliche Adresse. Der Server im Internet zeigt, mit welcher Adresse und welchem Port die Anfrage ankommt. NAT-Tabelle: Router0 → Status"
+    "exNatTitle": "Drei Clients im privaten LAN teilen sich eine öffentliche Adresse. Der Server im Internet zeigt, mit welcher Adresse und welchem Port die Anfrage ankommt. NAT-Tabelle: Router0 → Status",
+    "exDownload": "Datei-Download mit TCP",
+    "exDownloadTitle": "Der Fileserver ist über den Namen dateien.schule.lan erreichbar – der Schul-DNS löst ihn zu 192.168.1.20 auf. Er zerlegt bericht.pdf (5000 Byte) und foto.jpg (12000 Byte) in TCP-Segmente zu 1000 Byte, der PC bestätigt jedes zweite. Am PC0 im Browser dateien.schule.lan öffnen und eine Datei anklicken oder download dateien.schule.lan/bericht.pdf, im Simulationsmodus DNS, Seq, Ack und Len verfolgen"
   }
 }

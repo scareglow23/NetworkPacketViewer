@@ -1,5 +1,5 @@
 @echo off
-rem Startet den Entwicklungsserver (Vite) und öffnet PacketViewer im Standardbrowser.
+rem Startet den Entwicklungsserver (Vite) und öffnet NetworkPacketViewer im Standardbrowser.
 cd /d "%~dp0"
 
 if not exist node_modules (

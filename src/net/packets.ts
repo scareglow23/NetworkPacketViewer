@@ -207,6 +207,21 @@ export interface HttpMessage {
   path?: string;
   status?: number;
   body?: string;
+  /** Antwort mit einer Datei (Download): Dateiname und Größe in Byte, die Daten folgen in den TCP-Segmenten */
+  file?: string;
+  size?: number;
+}
+
+/** Teil einer Datei in einem TCP-Segment (Download in mehreren Segmenten) */
+export interface TcpData {
+  file: string;
+  /** Nummer des Segments (ab 1) und Anzahl aller Segmente der Übertragung */
+  part: number;
+  parts: number;
+  /** Bytes der Datei in diesem Segment (ohne HTTP-Kopf), ab welchem Byte der Datei (ab 0) und Größe der ganzen Datei */
+  bytes: number;
+  offset: number;
+  size: number;
 }
 
 export interface TcpSegment {
@@ -217,6 +232,27 @@ export interface TcpSegment {
   seq: number;
   ack: number;
   http?: HttpMessage;
+  /** Nutzdaten in Byte (HTTP-Kopf und Dateidaten); fehlt = Länge der HTTP-Nachricht */
+  len?: number;
+  /** Fenstergröße (Window), fehlt = 65535 */
+  win?: number;
+  data?: TcpData;
+}
+
+/** Länge eines Textes in Byte (UTF-8, Umlaute zählen doppelt) */
+export const byteLength = (s: string): number => new TextEncoder().encode(s).length;
+
+/** HTTP-Nachricht als Text, so wie sie auf der Leitung steht (bei einer Datei nur der Kopf) */
+export function httpText(m: HttpMessage): string {
+  if (m.method) return `${m.method} ${m.path ?? '/'} HTTP/1.1\r\nHost: ${m.host ?? ''}\r\nUser-Agent: NetworkPacketViewer\r\n\r\n`;
+  if (m.file !== undefined) return `HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ${m.size ?? 0}\r\n\r\n`;
+  const body = m.body ?? '';
+  return `HTTP/1.1 ${m.status ?? 200} ${m.status === 404 ? 'Not Found' : 'OK'}\r\nContent-Type: text/html\r\nContent-Length: ${byteLength(body)}\r\n\r\n${body}`;
+}
+
+/** Nutzdaten eines TCP-Segments in Byte */
+export function tcpLen(seg: TcpSegment): number {
+  return seg.len ?? (seg.http ? byteLength(httpText(seg.http)) : 0);
 }
 
 export interface Ipv4Packet {
@@ -352,6 +388,7 @@ export function isReply(f: Frame): boolean {
     return m.response;
   }
   if (l4.http) return l4.http.status !== undefined;
+  if (l4.data) return true;
   return l4.flags.includes('SYN') && l4.flags.includes('ACK');
 }
 
@@ -374,7 +411,7 @@ export function protoOf(f: Frame): Proto {
   if (l4.kind === 'ICMP') return 'ICMP';
   if (l4.kind === 'ESP') return 'VPN';
   if (l4.kind === 'UDP') return l4.payload.kind === 'IKE' || l4.payload.kind === 'ESP' ? 'VPN' : l4.payload.kind;
-  return l4.http ? 'HTTP' : 'TCP';
+  return l4.http || l4.data ? 'HTTP' : 'TCP';
 }
 
 const ICMP_LABEL: Readonly<Record<IcmpType, string>> = new Proxy({} as Record<IcmpType, string>, {
@@ -444,11 +481,12 @@ function summarizePayload(f: Frame): string {
     const via = m.cname?.length ? `CNAME ${m.cname.join(' → ')} → ` : '';
     return m.response ? t('pkt.dnsReply', { type: qt, name: m.name, answer: via + (m.answer ?? t('pkt.notFound')) }) : t('pkt.dnsQuery', { type: qt, name: m.name });
   }
+  if (l4.data) return t('pkt.tcpData', { file: l4.data.file, part: l4.data.part, parts: l4.data.parts, seq: l4.seq, len: tcpLen(l4) });
   if (l4.http?.method) return `HTTP GET http://${l4.http.host ?? ''}${l4.http.path ?? '/'}`;
   if (l4.http?.status !== undefined) return t('pkt.httpReply', { status: l4.http.status });
   const src = p.kind === 'IPv6' ? `[${p.src}]` : p.src;
   const dst = p.kind === 'IPv6' ? `[${p.dst}]` : p.dst;
-  return `TCP [${l4.flags.join(',')}] ${src}:${l4.srcPort} → ${dst}:${l4.dstPort}`;
+  return `TCP [${l4.flags.join(',')}] ${src}:${l4.srcPort} → ${dst}:${l4.dstPort} Seq=${l4.seq} Ack=${l4.ack}`;
 }
 
 export interface Layer {
@@ -604,6 +642,8 @@ export function layers(f: Frame): Layer[] {
         ['Flags', l4.flags.join(', ')],
         [t('pkt.seqNo'), String(l4.seq)],
         [t('pkt.ackNo'), String(l4.ack)],
+        [t('pkt.tcpLen'), t('pkt.bytes', { n: tcpLen(l4) })],
+        [t('pkt.window'), String(l4.win ?? 65535)],
       ],
     });
     if (l4.http) {
@@ -613,10 +653,17 @@ export function layers(f: Frame): Layer[] {
         fields.push([t('pkt.request'), `${h.method} ${h.path ?? '/'} HTTP/1.1`], ['Host', h.host ?? '']);
       } else {
         fields.push(['Status', String(h.status ?? '')]);
-        const body = h.body ?? '';
-        fields.push([t('pkt.content'), body.length > 160 ? body.slice(0, 160) + ' …' : body]);
+        if (h.file !== undefined) fields.push([t('pkt.file'), t('pkt.fileSize', { file: h.file, size: h.size ?? 0 })]);
+        else {
+          const body = h.body ?? '';
+          fields.push([t('pkt.content'), body.length > 160 ? body.slice(0, 160) + ' …' : body]);
+        }
       }
       out.push({ title: t('pkt.l7http'), fields });
+    }
+    if (l4.data) {
+      const d = l4.data;
+      out.push({ title: t('pkt.l7data'), fields: [[t('pkt.file'), d.file], [t('pkt.part'), `${d.part} / ${d.parts}`], [t('pkt.fileBytes'), t('pkt.fileBytesVal', { n: d.bytes, size: d.size })]] });
     }
   }
   return out;

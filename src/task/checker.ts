@@ -185,7 +185,7 @@ export function canonDevice(d: DeviceConfig): string {
   delete c.name;
   delete c.x;
   delete c.y;
-  // Mitgelieferte Webseiten übersetzt PacketViewer beim Sprachwechsel, das ist keine Änderung
+  // Mitgelieferte Webseiten übersetzt NetworkPacketViewer beim Sprachwechsel, das ist keine Änderung
   const http = c.services?.http;
   if (http) http.page = builtinPageKey(http.page) ?? http.page;
   if (isEndDevice(d.type)) {
@@ -385,7 +385,11 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
       let got = false;
       let detail = t('checker.noAnswer');
       h.browse(c.url, (r) => {
-        if (r.ok && r.body !== undefined) {
+        if (r.ok && r.file) {
+          // Datei-Download: „enthält“ prüft den Dateinamen
+          got = !c.contains || r.file.name.toLowerCase().includes(c.contains.toLowerCase());
+          detail = got ? `HTTP ${r.status}` : t('checker.noContent');
+        } else if (r.ok && r.body !== undefined) {
           got = !c.contains || r.body.toLowerCase().includes(c.contains.toLowerCase());
           detail = got ? `HTTP ${r.status}` : t('checker.noContent');
         } else {

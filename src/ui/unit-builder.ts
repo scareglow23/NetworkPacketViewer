@@ -56,7 +56,7 @@ export function openUnitBuilder(): void {
   let nameTouched = false;
 
   // ---------- Felder ----------
-  const titleIn = h('input', { type: 'text', value: 'PacketViewer' });
+  const titleIn = h('input', { type: 'text', value: 'NetworkPacketViewer' });
   const nameIn = h('input', { type: 'text', value: 'packetviewer', spellcheck: 'false' });
   titleIn.addEventListener('input', () => {
     if (!nameTouched) nameIn.value = slugOf(titleIn.value);
@@ -191,7 +191,7 @@ export function openUnitBuilder(): void {
 
   // ---------- Vorlage laden ----------
   const load = (name: string, cfg: UnitConfig) => {
-    titleIn.value = cfg.titel ?? 'PacketViewer';
+    titleIn.value = cfg.titel ?? 'NetworkPacketViewer';
     nameIn.value = name;
     nameTouched = true;
     const known = (id: string) => catalog.tasks.some((e) => e.id === id) || catalog.folders.some((e) => e.id === id);
@@ -235,7 +235,7 @@ export function openUnitBuilder(): void {
     const name = nameIn.value.trim();
     if (!/^[\w-]+$/.test(name)) return showStatus(false, t('unitBuilder.badName'));
     const cfg: UnitConfig = {
-      titel: titleIn.value.trim() || 'PacketViewer',
+      titel: titleIn.value.trim() || 'NetworkPacketViewer',
       aufgaben: order,
       dateien: files,
       beispielnetze: nets === 'all' ? true : nets === 'pick' ? [...pickedNets] : false,

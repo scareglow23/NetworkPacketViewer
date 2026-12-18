@@ -2,7 +2,7 @@
 // Reine Logik (ohne DOM) – wird von pdu-view.ts dargestellt und ist testbar.
 import type { Endpoint, Engine, LogEntry } from '../sim/engine';
 import type { Frame } from '../net/packets';
-import { espOf, frameEsp, isNdp, NATT_PORT, shortBridge, summarize } from '../net/packets';
+import { espOf, frameEsp, isNdp, NATT_PORT, shortBridge, summarize, tcpLen } from '../net/packets';
 import { BROADCAST_IP, BROADCAST_MAC } from '../net/addr';
 import { eq6, isMulticast6 } from '../net/ipv6';
 import { L3Device } from '../sim/l3';
@@ -85,6 +85,7 @@ function appData(f: Frame): { label: string; detail: string } | null {
     return { label: 'DNS', detail: `${m.response ? t('osi.reply') : t('osi.query')} ${m.qtype ?? 'A'} ${m.name}` };
   }
   if (x.kind === 'TCP') {
+    if (x.data) return { label: 'HTTP', detail: t('osi.fileData', { file: x.data.file, part: x.data.part, parts: x.data.parts, bytes: x.data.bytes }) };
     if (x.http) return { label: 'HTTP', detail: x.http.method ? `GET ${x.http.path ?? '/'}` : t('osi.page', { status: x.http.status ?? '' }) };
     return null; // reines TCP-Steuersegment (SYN, ACK …) ohne Nutzdaten
   }
@@ -512,6 +513,11 @@ export function isResponse(req: Frame, res: Frame): boolean {
     if (a.flags.includes('SYN') && !a.flags.includes('ACK')) return b.flags.includes('SYN') && b.flags.includes('ACK');
     if (a.http?.method) return !!b.http?.status;
     if (a.flags.includes('SYN') && a.flags.includes('ACK')) return !b.flags.includes('SYN') && b.ack === a.seq + 1;
+    // Download: ACK bestätigt die Daten bis hinter dieses Segment; FIN wird mit FIN bzw. ACK beantwortet
+    if (a.data) return !b.data && b.flags.includes('ACK') && b.ack >= a.seq + tcpLen(a);
+    // ACK des Clients schiebt das Fenster weiter: Der Server schickt die nächsten Daten ab der bestätigten Nummer
+    if (b.data && !a.http && !a.flags.includes('FIN')) return b.seq === a.ack;
+    if (a.flags.includes('FIN')) return b.ack === a.seq + 1;
     return false;
   }
   return false;

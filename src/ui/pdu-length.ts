@@ -2,20 +2,16 @@
 // Gezählt werden genau die Felder und Optionen, die die Header-Ansicht zeigt.
 // Reine Logik (ohne DOM) – testbar.
 import type { DhcpMessage, Dhcp6Message, DnsMessage, EapPayload, EspPacket, Frame, IkeMessage, IpPacket } from '../net/packets';
-import { NATT_PORT } from '../net/packets';
+import { NATT_PORT, byteLength, httpText, tcpLen } from '../net/packets';
 import { isValidIp } from '../net/addr';
 
-/** Länge eines Textes in Byte (UTF-8, Umlaute zählen doppelt) */
-export const byteLength = (s: string): number => new TextEncoder().encode(s).length;
+export { byteLength };
 
-/** HTTP-Nachricht als Text (Anfrage oder Antwort), leer wenn keine */
+/** HTTP-Nachricht als Text (Anfrage oder Antwort), leer wenn keine; bei einer Datei nur der HTTP-Kopf */
 export function appText(f: Frame): string {
   const p = f.payload;
   if ((p.kind !== 'IPv4' && p.kind !== 'IPv6') || p.payload.kind !== 'TCP' || !p.payload.http) return '';
-  const m = p.payload.http;
-  if (m.method) return `${m.method} ${m.path ?? '/'} HTTP/1.1\r\nHost: ${m.host ?? ''}\r\nUser-Agent: PacketViewer\r\n\r\n`;
-  const body = m.body ?? '';
-  return `HTTP/1.1 ${m.status ?? 200} ${m.status === 404 ? 'Not Found' : 'OK'}\r\nContent-Type: text/html\r\nContent-Length: ${byteLength(body)}\r\n\r\n${body}`;
+  return httpText(p.payload.http);
 }
 
 /** Testdaten eines Pings (wie bei Windows: 32 Byte) */
@@ -89,7 +85,7 @@ export function l4Length(p: IpPacket, f: Frame): number {
         return 8 + 40 + 8 + PING_DATA;
     }
   }
-  if (l4.kind === 'TCP') return 20 + byteLength(appText(f));
+  if (l4.kind === 'TCP') return 20 + tcpLen(l4);
   if (l4.kind === 'ESP') return espLength(l4, f).total;
   const m = l4.payload;
   // NAT-Traversal: ESP direkt in UDP 4500; IKE über 4500 mit 4 Null-Bytes davor (Non-ESP-Marker)

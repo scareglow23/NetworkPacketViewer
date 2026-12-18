@@ -31,8 +31,12 @@ import {
   linkAt,
   MAX_ROUTER_PORTS,
   ROUTER_BASE_PORTS,
+  MAX_FILE_SIZE,
+  fileLine,
+  parseFiles,
 } from '../model/topology';
 import { randomMac } from '../net/addr';
+import { resolveLink, siteRoot } from './browser-url';
 import { isValidIp, isValidMask, networkAddress, prefixLength, prefixToMask } from '../net/addr';
 import { isValidNet } from '../sim/vpn';
 import { isValidIp6, isValidPrefixLen, linkLocal } from '../net/ipv6';
@@ -190,6 +194,7 @@ export class DeviceDialog {
   private termOut: HTMLElement | null = null;
   private histPos = -1;
   private browserView: HTMLElement | null = null;
+  private browserUrl: HTMLInputElement | null = null;
   private browserKey = '';
   private statusKey = '';
   private readonly box: HTMLElement;
@@ -1669,6 +1674,19 @@ export class DeviceDialog {
           s.http.page = v;
           this.commit();
         }),
+        textArea(
+          t('dialog.files', { max: MAX_FILE_SIZE }),
+          (s.http.files ?? []).map(fileLine).join('\n'),
+          3,
+          (v) => {
+            const files = parseFiles(v);
+            if (files.length) s.http.files = files;
+            else delete s.http.files;
+            this.commit();
+          },
+          'bericht.pdf 5000',
+        ),
+        h('p', { class: 'muted' }, t('dialog.filesInfo', { ip: cfg.ports[0]?.ip || '192.168.1.20' })),
       ),
     ];
   }
@@ -1779,6 +1797,7 @@ export class DeviceDialog {
     url.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') go();
     });
+    this.browserUrl = url;
     this.browserView = h('div', { class: 'browser-view' });
     this.browserKey = '';
     return [h('div', { class: 'url-bar' }, h('span', { class: 'muted' }, 'http://'), url, h('button', { onClick: go }, t('dialog.open'))), this.browserView];
@@ -1787,15 +1806,38 @@ export class DeviceDialog {
   private updateBrowser(): void {
     if (!this.browserView || !this.id) return;
     const st = this.app.browser(this.id);
-    const key = `${st.loading}|${st.error ?? ''}|${st.status ?? ''}|${st.html ?? ''}`;
+    // Im pausierten Simulationsmodus läuft kein Paket los: beim Laden darauf hinweisen
+    const paused = this.app.mode === 'simulation' && !this.app.playing;
+    const key = `${st.loading}|${st.loading && paused}|${st.error ?? ''}|${st.status ?? ''}|${st.html ?? ''}|${st.file ? JSON.stringify(st.file) : ''}`;
     if (key === this.browserKey) return;
     this.browserKey = key;
+    // Nach einem Klick auf einen Link steht die neue Adresse in der Adresszeile
+    if (this.browserUrl && document.activeElement !== this.browserUrl) this.browserUrl.value = st.url;
+    const id = this.id;
+    const home = () => h('button', { class: 'mini-btn', onClick: () => this.app.browse(id, siteRoot(st.url)) }, t('dialog.backToPage'));
     if (st.loading) {
-      this.browserView.replaceChildren(h('p', { class: 'muted' }, t('dialog.loading')));
+      this.browserView.replaceChildren(h('p', { class: 'muted' }, t('dialog.loading')), ...(paused ? [h('p', { class: 'hint-paused' }, t('dialog.simPaused'))] : []));
     } else if (st.error) {
       this.browserView.replaceChildren(h('div', { class: 'error' }, st.error));
+    } else if (st.file) {
+      const f = st.file;
+      this.browserView.replaceChildren(
+        h('div', { class: 'muted' }, t('dialog.httpFrom', { status: st.status ?? '', ip: st.ip ?? '' })),
+        h('div', { class: 'download-done' }, h('b', {}, t('dialog.downloadDone', { file: f.name })), h('br'), t('dialog.downloadInfo', { size: f.size, n: f.segments })),
+        home(),
+      );
     } else if (st.html !== undefined) {
-      const frame = h('iframe', { sandbox: '', title: t('dialog.webPage') });
+      // Ohne Skripte, aber gleicher Ursprung: So lassen sich Klicks auf Links abfangen und im simulierten Browser öffnen
+      const frame = h('iframe', { sandbox: 'allow-same-origin', title: t('dialog.webPage') });
+      frame.addEventListener('load', () => {
+        frame.contentDocument?.addEventListener('click', (e) => {
+          const a = (e.target as Element | null)?.closest?.('a');
+          if (!a) return;
+          e.preventDefault();
+          const next = resolveLink(st.url, a.getAttribute('href') ?? '');
+          if (next) this.app.browse(id, next);
+        });
+      });
       frame.srcdoc = st.html;
       this.browserView.replaceChildren(h('div', { class: 'muted' }, t('dialog.httpFrom', { status: st.status ?? '', ip: st.ip ?? '' })), frame);
     } else {

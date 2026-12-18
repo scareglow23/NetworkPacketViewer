@@ -1,7 +1,8 @@
 // Server-Dienste, die von Server, Router und Internet gemeinsam genutzt werden.
 import type { L3Device } from './l3';
 import type { Dhcp6Message, DhcpMessage, DnsMessage, HttpMessage, IpPacket, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../net/packets';
-import type { Dhcp6PoolConfig, DhcpPoolConfig, DnsRecord } from '../model/topology';
+import { byteLength, httpText, tcpLen } from '../net/packets';
+import type { Dhcp6PoolConfig, DhcpPoolConfig, DnsRecord, HttpFile } from '../model/topology';
 import { BROADCAST_IP, intToIp, isValidIp, isValidMask, parseIp, sameSubnet } from '../net/addr';
 import { ALL_DHCP6_SERVERS, eq6, formatIp6, isValidIp6, norm6, parseIp6, sameNet6 } from '../net/ipv6';
 import { t } from '../i18n';
@@ -158,18 +159,159 @@ export function replyDns(dev: L3Device, pkt: IpPacket, udp: UdpDatagram, msg: Dn
   });
 }
 
-/** Minimaler Webserver: beantwortet SYN mit SYN/ACK und GET mit der Seite (IPv4 und IPv6). */
+/** Größte Nutzdatenmenge je TCP-Segment (MSS) – absichtlich klein, damit eine Datei in wenige Segmente zerfällt */
+export const TCP_MSS = 1000;
+/** Fenster, das die Endgeräte ankündigen: zwei Segmente, danach wartet der Server auf das ACK */
+export const TCP_CLIENT_WINDOW = 2 * TCP_MSS;
+
+/** Laufender Download auf dem Server */
+interface Transfer {
+  /** letztes Paket des Clients (für die Adressen der Antwort) */
+  pkt: IpPacket;
+  srcPort: number;
+  dstPort: number;
+  file: HttpFile;
+  /** Länge des HTTP-Kopfs und der ganzen Übertragung (Kopf + Datei) in Byte */
+  header: number;
+  total: number;
+  parts: number;
+  /** Byte-Stand im Datenstrom: gesendet und vom Client bestätigt (relativ, ab 0) */
+  sent: number;
+  acked: number;
+  /** nächste erwartete Sequenznummer des Clients (= eigene Ack-Nummer) */
+  ackNo: number;
+  win: number;
+  finSent: boolean;
+}
+
+/**
+ * Datei-Downloads des Webservers: Die Antwort (HTTP-Kopf + Datei) wird in Segmente zu höchstens TCP_MSS Byte zerlegt.
+ * Sequenznummern zählen Bytes, relativ ab 0 wie in Wireshark. Gesendet wird, solange das Fenster des Clients Platz hat;
+ * die ACKs des Clients schieben das Fenster weiter. Danach baut der Client die Verbindung mit FIN ab.
+ */
+export class FileServer {
+  private transfers = new Map<string, Transfer>();
+
+  constructor(private dev: L3Device) {}
+
+  reset(): void {
+    this.transfers.clear();
+  }
+
+  private key(pkt: IpPacket, seg: TcpSegment): string {
+    return `${pkt.src}|${seg.srcPort}|${seg.dstPort}`;
+  }
+
+  start(pkt: IpPacket, seg: TcpSegment, file: HttpFile): void {
+    const header = byteLength(httpText({ kind: 'HTTP', status: 200, file: file.name, size: file.size }));
+    const total = header + file.size;
+    const tr: Transfer = {
+      pkt,
+      srcPort: seg.srcPort,
+      dstPort: seg.dstPort,
+      file,
+      header,
+      total,
+      parts: Math.ceil(total / TCP_MSS),
+      sent: 0,
+      acked: 0,
+      ackNo: seg.seq + tcpLen(seg),
+      win: seg.win ?? 65535,
+      finSent: false,
+    };
+    this.transfers.set(this.key(pkt, seg), tr);
+    this.dev.note(t('sim.services.fileStart', { file: file.name, size: file.size, parts: tr.parts, mss: TCP_MSS }));
+    this.send(tr);
+  }
+
+  /** So viele Segmente senden, wie ins Fenster passen */
+  private send(tr: Transfer): void {
+    while (tr.sent < tr.total && tr.sent - tr.acked < tr.win) {
+      const off = tr.sent;
+      const len = Math.min(TCP_MSS, tr.total - off, tr.win - (tr.sent - tr.acked));
+      const bytes = Math.max(0, off + len - tr.header) - Math.max(0, off - tr.header);
+      const last = off + len >= tr.total;
+      this.dev.reply(tr.pkt, {
+        kind: 'TCP',
+        srcPort: tr.dstPort,
+        dstPort: tr.srcPort,
+        flags: last ? ['PSH', 'ACK'] : ['ACK'],
+        seq: 1 + off,
+        ack: tr.ackNo,
+        len,
+        data: { file: tr.file.name, part: Math.floor(off / TCP_MSS) + 1, parts: tr.parts, bytes, offset: Math.max(0, off - tr.header), size: tr.file.size },
+        ...(off === 0 ? { http: { kind: 'HTTP' as const, status: 200, file: tr.file.name, size: tr.file.size } } : {}),
+      });
+      tr.sent += len;
+    }
+  }
+
+  /** Segment eines laufenden Downloads (ACK, FIN, RST); false = gehört zu keinem Download */
+  handle(pkt: IpPacket, seg: TcpSegment): boolean {
+    const key = this.key(pkt, seg);
+    const tr = this.transfers.get(key);
+    if (!tr || seg.flags.includes('SYN')) {
+      if (tr) this.transfers.delete(key); // neue Verbindung mit demselben Port
+      return false;
+    }
+    tr.pkt = pkt;
+    if (seg.flags.includes('RST')) {
+      this.transfers.delete(key);
+      return true;
+    }
+    if (seg.flags.includes('FIN')) {
+      // Client baut ab: FIN bestätigen und selbst schließen (FIN, ACK)
+      tr.ackNo = seg.seq + 1;
+      tr.finSent = true;
+      this.dev.reply(pkt, { kind: 'TCP', srcPort: tr.dstPort, dstPort: tr.srcPort, flags: ['FIN', 'ACK'], seq: 1 + tr.total, ack: tr.ackNo });
+      return true;
+    }
+    if (tr.finSent) {
+      // letztes ACK des Clients auf unser FIN: Verbindung zu
+      if (seg.ack >= 2 + tr.total) this.transfers.delete(key);
+      return true;
+    }
+    tr.acked = Math.max(tr.acked, Math.min(tr.total, seg.ack - 1));
+    tr.win = seg.win ?? tr.win;
+    this.send(tr);
+    return true;
+  }
+
+  /** Laufende Downloads für den Status-Reiter */
+  rows(): string[][] {
+    return [...this.transfers.values()].map((tr) => [tr.file.name, `${tr.pkt.src}:${tr.srcPort}`, `${Math.max(0, tr.acked - tr.header)} / ${tr.file.size}`]);
+  }
+}
+
+/** Datei zum Pfad suchen (/bericht.pdf → bericht.pdf, Groß-/Kleinschreibung egal) */
+export function findFile(files: HttpFile[] | undefined, path: string): HttpFile | null {
+  const name = path.replace(/^\/+/, '').split('?')[0].toLowerCase();
+  return (name && files?.find((f) => f.name.toLowerCase() === name)) || null;
+}
+
+/**
+ * Minimaler Webserver: beantwortet SYN mit SYN/ACK und GET mit der Seite (IPv4 und IPv6).
+ * Mit Dateien: GET auf eine Datei startet einen Download in mehreren Segmenten (siehe FileServer).
+ */
 export function serveHttp(
   dev: L3Device,
   pkt: IpPacket,
   seg: TcpSegment,
   page: (host: string, path: string) => string | null,
+  files?: { server: FileServer; list: HttpFile[] | undefined },
 ): void {
+  if (files?.server.handle(pkt, seg)) return;
+  // Sequenznummern relativ ab 0: Der Server bestätigt alle Bytes, die er bekommen hat
   const reply = (flags: TcpFlag[], http?: HttpMessage) =>
-    dev.reply(pkt, { kind: 'TCP', srcPort: seg.dstPort, dstPort: seg.srcPort, flags, seq: seg.ack, ack: seg.seq + 1, http });
+    dev.reply(pkt, { kind: 'TCP', srcPort: seg.dstPort, dstPort: seg.srcPort, flags, seq: seg.ack, ack: seg.seq + Math.max(1, tcpLen(seg)), http });
   if (seg.flags.includes('SYN')) {
     reply(['SYN', 'ACK']);
   } else if (seg.http?.method === 'GET') {
+    const file = files ? findFile(files.list, seg.http.path ?? '/') : null;
+    if (file && files) {
+      files.server.start(pkt, seg, file);
+      return;
+    }
     const body = page(seg.http.host ?? '', seg.http.path ?? '/');
     reply(
       ['PSH', 'ACK'],

@@ -37,16 +37,16 @@
     { "id": "arp-schritte", "fn": "arpFolder", "i18n": "examples.xar" }
   ],
   "topics": [
-    { "id": "start", "learn": ["erstes-netz", "ip-grundlagen", "wlan-schritte"], "practice": [], "fault": ["fehlersuche-1"], "networks": ["klein", "wlan"] },
+    { "id": "start", "learn": ["erstes-netz", "ip-grundlagen", "arp-schritte", "wlan-schritte"], "practice": [], "fault": ["fehlersuche-1"], "networks": ["klein", "wlan"] },
     { "id": "switch", "learn": ["der-switch", "stp"], "practice": ["vlan-erweiterung"], "fault": ["fehlersuche-vlan"], "networks": ["hub", "sturm", "vlan"] },
     { "id": "subnetting", "learn": [], "practice": ["subnetting-planen"], "fault": ["fehlersuche-subnetting"], "networks": ["subnetze"] },
     { "id": "routing", "learn": ["routing-schritte", "router-on-a-stick", "l3switch-schritte", "rip-schritte"], "practice": ["filialen-routing"], "fault": ["fehlersuche-routing"], "networks": ["routing", "rip", "l3switch"] },
-    { "id": "services", "learn": ["dhcp-schritte", "dns-webserver", "dhcp-relay"], "practice": [], "fault": ["fehlersuche-dienste"], "networks": ["dhcp", "dns"] },
+    { "id": "services", "learn": ["dhcp-schritte", "dns-webserver", "dhcp-relay"], "practice": [], "fault": ["fehlersuche-dienste"], "networks": ["dhcp", "dns", "download"] },
     { "id": "security", "learn": ["internet", "nat-pat", "firewall", "vpn-schritte"], "practice": ["firewall-dmz"], "fault": ["fehlersuche-internet"], "networks": ["nat", "dmz", "dmzNat", "vpn", "vpnRa"] },
     { "id": "ipv6", "learn": ["ipv6-schritte", "ipv6-slaac", "ipv6-dhcp"], "practice": [], "fault": [], "networks": [] },
     { "id": "projects", "learn": [], "practice": ["firmennetz"], "fault": [], "networks": ["schule", "firmennetz"] },
     { "id": "challenges", "learn": [], "practice": [], "fault": ["challenge-1", "challenge-vpn"], "networks": [] },
-    { "id": "test", "learn": ["arp-schritte"], "practice": [], "fault": [], "networks": [] }
+    { "id": "test", "learn": [], "practice": [], "fault": [], "networks": [] }
   ],
   "networks": [
     { "id": "klein", "fn": "createStarter", "label": "toolbar.exSmall" },
@@ -66,6 +66,7 @@
     { "id": "dmzNat", "fn": "createDmzNatDemo", "label": "toolbar.exDmzNat" },
     { "id": "vpn", "fn": "createVpnDemo", "label": "toolbar.exVpn" },
     { "id": "vpnRa", "fn": "createVpnRaDemo", "label": "toolbar.exVpnRa" },
-    { "id": "firmennetz", "fn": "createFirmennetzDemo", "label": "toolbar.exFirmennetz" }
+    { "id": "firmennetz", "fn": "createFirmennetzDemo", "label": "toolbar.exFirmennetz" },
+    { "id": "download", "fn": "createDownloadDemo", "label": "toolbar.exDownload" }
   ]
 }

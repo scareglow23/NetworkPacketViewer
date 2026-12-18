@@ -66,10 +66,10 @@ function headers(f: Frame): Header[] {
       rows: [
         [c(t('pdu.hwType'), '0x0001', 16), c(t('pdu.protoType'), '0x0800', 16)],
         [c('HLEN', 6, 8), c('PLEN', 4, 8), c('Opcode', p.op === 'request' ? t('pdu.opReq') : t('pdu.opRep'), 16)],
-        [c(t('pdu.srcMac'), p.senderMac, 32)],
-        [c(t('pdu.srcIp'), p.senderIp, 32)],
-        [c(t('pdu.dstMac'), p.targetMac, 32)],
-        [c(t('pdu.dstIp'), p.targetIp, 32)],
+        [c(t('pkt.senderMac'), p.senderMac, 32)],
+        [c(t('pkt.senderIp'), p.senderIp, 32)],
+        [c(t('pkt.targetMac'), p.targetMac, 32)],
+        [c(t('pkt.targetIp'), p.targetIp, 32)],
       ],
     });
     return out;
@@ -241,6 +241,16 @@ function headers(f: Frame): Header[] {
     out.push(tcpHeader(l4));
     const text = appText(f);
     if (text) out.push({ title: 'HTTP', width: 0, rows: [], content: text.replace(/\r\n/g, '\n') });
+    if (l4.data) {
+      // Dateidaten: welcher Ausschnitt der Datei in diesem Segment steckt
+      const d = l4.data;
+      out.push({
+        title: t('pdu.fileData'),
+        width: 0,
+        rows: [],
+        content: t('pdu.fileDataText', { file: d.file, part: d.part, parts: d.parts, bytes: d.bytes, from: d.offset + 1, to: d.offset + d.bytes, size: d.size }),
+      });
+    }
   }
   return out;
 }
@@ -352,7 +362,7 @@ function tcpHeader(seg: TcpSegment): Header {
       [c(t('pdu.srcPort'), seg.srcPort, 16), c(t('pdu.dstPort'), seg.dstPort, 16)],
       [c(t('pdu.seqNo'), seg.seq, 32)],
       [c(t('pdu.ackNo'), seg.ack, 32)],
-      [c('Offset', 5, 4), c('Res.', 0, 6), c('Flags', seg.flags.join(' '), 6), c(t('pdu.window'), 65535, 16)],
+      [c('Offset', 5, 4), c('Res.', 0, 6), c('Flags', seg.flags.join(' '), 6), c(t('pdu.window'), seg.win ?? 65535, 16)],
       [c(t('pdu.checksum'), '0x0000', 16), c('Urgent-Pointer', 0, 16)],
     ],
   };

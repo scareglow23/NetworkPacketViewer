@@ -132,7 +132,7 @@ export class Toolbar {
     if (!CATALOG_NETWORKS) file[3].hidden = true; // Schülerversion ohne Beispielnetze
     this.moreBtn = null;
     this.el.replaceChildren(
-      h('div', { class: 'brand', title: 'PacketViewer' }, 'PV'),
+      h('div', { class: 'brand', title: 'NetworkPacketViewer' }, 'PV'),
       ...devices,
       divider(),
       ...tools,

@@ -881,6 +881,53 @@ export function createNatDemo(): Topology {
   return topo;
 }
 
+/** Dateien des Fileservers im Download-Beispiel */
+export const DOWNLOAD_FILES = [
+  { name: 'bericht.pdf', size: 5000 },
+  { name: 'foto.jpg', size: 12000 },
+];
+
+/** Name des Fileservers im Download-Beispiel (beim DNS-Server eingetragen) */
+export const DOWNLOAD_HOST = 'dateien.schule.lan';
+
+/**
+ * Datei-Download mit TCP: Der Fileserver zerlegt die Datei in Segmente zu 1000 Byte, der PC bestätigt jedes zweite.
+ * Der DNS-Server löst den Namen dateien.schule.lan zur Adresse des Fileservers auf.
+ *
+ *   PC0 192.168.1.10, Notebook0 192.168.1.11 ─ Switch ─ Fileserver 192.168.1.20, DNS-Server 192.168.1.53
+ */
+export function createDownloadDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const sw = add('switch', 760, 180);
+  const pc = host('pc', 600, 380, '192.168.1.10');
+  const nb = host('laptop', 760, 400, '192.168.1.11');
+  const srv = host('server', 940, 360, '192.168.1.20');
+  const dns = host('server', 960, 110, '192.168.1.53');
+  // Beide Clients fragen den Schul-DNS; im Browser ist der Fileserver schon eingetragen
+  for (const c of [pc, nb]) {
+    c.dns = '192.168.1.53';
+    c.browserUrl = DOWNLOAD_HOST;
+  }
+  dns.name = t('examples.dnsServerName');
+  if (dns.services) {
+    dns.services.dns = { enabled: true, records: [{ name: DOWNLOAD_HOST, ip: '192.168.1.20' }] };
+    dns.services.http.enabled = false;
+  }
+  srv.name = t('examples.dl.server');
+  if (srv.services) {
+    srv.services.http.page = `<!doctype html>\n<html><body style="font-family:sans-serif">\n  <h1>${t('examples.dl.server')}</h1>\n  <p>${t('examples.dl.page')}</p>\n  {{downloads}}\n</body></html>`;
+    srv.services.http.files = DOWNLOAD_FILES.map((f) => ({ ...f }));
+  }
+  link(pc, 0, sw, 0);
+  link(nb, 0, sw, 1);
+  link(srv, 0, sw, 2);
+  link(dns, 0, sw, 3);
+  // Anleitung und Beobachtungsaufträge bündig übereinander, das Netz rechts daneben
+  topo.notes = [createNote('note', 110, 40, t('examples.dl.todo')), createNote('note', 110, 190, t('examples.dl.watch'))];
+  topo.notes[1].color = 'blue';
+  return topo;
+}
+
 export const EXAMPLE_NETWORKS = {
   klein: createStarter,
   schule: createExample,
@@ -900,5 +947,6 @@ export const EXAMPLE_NETWORKS = {
   vlan: createVlanDemo,
   l3switch: createL3SwitchDemo,
   firmennetz: createFirmennetzDemo,
+  download: createDownloadDemo,
 };
 export type ExampleNetwork = keyof typeof EXAMPLE_NETWORKS;

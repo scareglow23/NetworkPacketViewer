@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PacketViewer – Kurzanleitung</title>
+<title>NetworkPacketViewer – Kurzanleitung</title>
 <style>
   :root { --accent: #1f6feb; --soft: #eef4ff; --line: #d8dee8; --text: #1f2933; --muted: #5b6776; }
   * { box-sizing: border-box; }
@@ -27,7 +27,7 @@
 </head>
 <body>
 <main>
-  <h1>PacketViewer – Kurzanleitung</h1>
+  <h1>NetworkPacketViewer – Kurzanleitung</h1>
   <p class="lead">Alle Befehle werden im Projektordner in einem Terminal eingegeben (PowerShell, Eingabeaufforderung oder das Terminal in VS Code).</p>
 
   <h2>1 · Einmalig: Vorbereitung</h2>
@@ -36,10 +36,10 @@
     <span>Lädt alles, was das Projekt braucht. Voraussetzung: <a href="https://nodejs.org">Node.js</a> ist installiert. Nach einem Update des Projekts erneut ausführen.</span>
   </div>
 
-  <h2>2 · PacketViewer starten und bauen</h2>
+  <h2>2 · NetworkPacketViewer starten und bauen</h2>
   <div class="card cmd">
     <code>npm run dev</code>
-    <span>Startet PacketViewer zum Ausprobieren im Browser unter <b>http://localhost:5173</b>. Beenden mit <kbd>Strg</kbd> + <kbd>C</kbd>.</span>
+    <span>Startet NetworkPacketViewer zum Ausprobieren im Browser unter <b>http://localhost:5173</b>. Beenden mit <kbd>Strg</kbd> + <kbd>C</kbd>.</span>
     <code>npm run build</code>
     <span>Baut die Vollversion als <b>eine einzige Datei</b>: <code>dist/index.html</code> – läuft per Doppelklick ohne Internet.</span>
     <code>npm run preview</code>
@@ -62,7 +62,7 @@
   <div class="card">
     <b>So läuft der Assistent ab</b>
     <ol class="steps">
-      <li><b>Titel</b> eingeben, z. B. „Fehlersuche Klasse 10a“ (Enter = „PacketViewer“).</li>
+      <li><b>Titel</b> eingeben, z. B. „Fehlersuche Klasse 10a“ (Enter = „NetworkPacketViewer“).</li>
       <li><b>Kurzname</b> der Einstellungsdatei bestätigen (Vorschlag mit Enter übernehmen).</li>
       <li><b>Aufgaben und Sammlungen</b> per Nummer wählen, z. B. <code>2,3,13</code> oder <code>1-4</code>.</li>
       <li><b>Eigene Aufgaben (.pva)</b> angeben – Datei einfach ins Terminal ziehen. Leere Zeile = fertig.</li>
@@ -85,7 +85,7 @@
   "start": "aufgabe"
 }</pre>
     <table>
-      <tr><td>titel</td><td>Dateiname und Titel im Browser (ohne Angabe: PacketViewer)</td></tr>
+      <tr><td>titel</td><td>Dateiname und Titel im Browser (ohne Angabe: NetworkPacketViewer)</td></tr>
       <tr><td>aufgaben</td><td>Kürzel aus <code>npm run packagebuild -- --liste</code>, Einzelaufgaben und Sammlungen gemischt. Im Menü „Aufgabe“ erscheinen sie genau in dieser Reihenfolge, die erste ist bei <code>"start": "aufgabe"</code> die Startaufgabe. Ältere Dateien mit <code>sammlungen</code> funktionieren weiter (Sammlungen dann hinter den Einzelaufgaben).</td></tr>
       <tr><td>dateien</td><td>eigene Aufgaben (Aufgabe → Aufgabe bearbeiten → Exportieren), Pfad relativ zur JSON-Datei</td></tr>
       <tr><td>beispielnetze</td><td><code>false</code> = Menü „Beispiel“ ausblenden, <code>true</code> = alle, oder eine Liste von Kürzeln</td></tr>
