@@ -438,7 +438,8 @@ export class HostDevice extends L3Device {
       const tn = this.tentative6.get(key);
       if (!tn) return;
       this.tentative6.delete(key);
-      if (!tn.linkLocal) {
+      // Inzwischen auf „Statisch“ umgestellt: die automatisch gebildete Adresse nicht mehr eintragen
+      if (!tn.linkLocal && this.ip6Mode === 'slaac') {
         const p = this.cfg.ports[0];
         p.ip6 = addr;
         p.prefix6 = prefixLen;
@@ -562,6 +563,7 @@ export class HostDevice extends L3Device {
     if (m.op === 'REPLY' && (d.state === 'request' || d.state === 'info')) {
       this.engine.clearTimer(d.timer);
       this.dhcp6 = null;
+      if (this.ip6Mode !== 'slaac') return;
       if (d.mode === 'stateful' && m.address) {
         p.ip6 = norm6(m.address);
         p.prefix6 = m.prefixLen ?? 64;

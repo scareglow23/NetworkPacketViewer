@@ -729,7 +729,13 @@ export class DeviceDialog {
         'div',
         { class: 'radio-row' },
         radio(`ip6mode-${cfg.id}`, t('dialog.static'), !slaac, () => {
+          // Wie im echten Betriebssystem: Die automatisch bezogene Adresse (SLAAC/DHCPv6), das Gateway
+          // und der DNS-Server verschwinden; die statischen Felder sind leer. Link-Local bleibt.
           cfg.ip6Mode = 'static';
+          delete p.ip6;
+          delete p.prefix6;
+          delete cfg.gateway6;
+          delete cfg.dns6;
           this.commit();
           this.renderTab();
         }),

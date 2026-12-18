@@ -106,3 +106,15 @@ it('OSI-Ansicht: erstes Router Advertisement bildet die Adresse, ein späteres f
   expect(text(ras[0])).toBe(t('osi.in.raNew', { prefix: '2001:db8:1::/64', addr }));
   expect(text(ras[ras.length - 1])).toBe(t('osi.in.raKnown', { prefix: '2001:db8:1::/64', addr }));
 });
+
+it('Während DAD auf „Statisch“ umgestellt: Die automatische Adresse wird nicht mehr eingetragen', () => {
+  const topo = ipv6Slaac().solution();
+  const pc0 = named(topo, 'PC0');
+  const e = new Engine(topo);
+  e.startIpv6();
+  // Bis das Router Advertisement da ist und DAD für die globale Adresse läuft
+  for (let i = 0; i < 4; i++) e.advance();
+  pc0.ip6Mode = 'static';
+  e.runUntilIdle();
+  expect(pc0.ports[0].ip6).toBeUndefined();
+});
