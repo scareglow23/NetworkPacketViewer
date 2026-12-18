@@ -399,7 +399,20 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint, 
         else s(3, t('osi.in.rsOther'), 'drop');
         break;
       case 'ra':
-        s(3, t('osi.in.ra', { prefix: `${m.prefix}/${m.prefixLen}` }), 'deliver');
+        {
+          // Was das Gerät tatsächlich damit gemacht hat: neue Adresse, schon vorhanden oder statisch
+          const prefix = `${m.prefix}/${m.prefixLen}`;
+          const r = dev instanceof HostDevice ? dev.raResult.get(f) : undefined;
+          const text =
+            r?.kind === 'known'
+              ? t('osi.in.raKnown', { prefix, addr: r.addr ?? '' })
+              : r?.kind === 'new'
+                ? t('osi.in.raNew', { prefix, addr: r.addr ?? '' })
+                : r?.kind === 'static'
+                  ? t('osi.in.raStatic', { prefix })
+                  : t('osi.in.ra', { prefix });
+          s(3, text, 'deliver');
+        }
         break;
       case 'echo-request':
         s(3, t('osi.in.echo6'), 'deliver');

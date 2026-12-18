@@ -1558,7 +1558,10 @@
       "vpnOutRa": "VPN: Ziel ist die VPN-Adresse von {user} → verschlüsseln und als ESP an {ip} (kein NAT)",
       "toSvi": "Die Ziel-MAC {mac} gehört der eigenen VLAN-Schnittstelle {svi} → der Frame wird nicht weitergeswitcht, sondern an den Router-Teil des Switches übergeben.",
       "sviCopy": "Zusätzlich bekommt die eigene VLAN-Schnittstelle {svi} eine Kopie, und sie ist gemeint: Der Router-Teil packt die Kopie weiter aus.",
-      "mcastMacNotJoined": "Ziel-MAC {mac} ist eine IPv6-Multicast-MAC, aber diese Netzwerkkarte ist nicht Mitglied dieser Gruppe. Sie verwirft den Rahmen schon auf Schicht 2."
+      "mcastMacNotJoined": "Ziel-MAC {mac} ist eine IPv6-Multicast-MAC, aber diese Netzwerkkarte ist nicht Mitglied dieser Gruppe. Sie verwirft den Rahmen schon auf Schicht 2.",
+      "raKnown": "NDP: Router Advertisement mit Präfix {prefix}. Die Adresse {addr} hat das Gerät schon, sie bleibt einfach gültig (kein neues DAD). Der Router bleibt Standard-Gateway.",
+      "raNew": "NDP: Router Advertisement mit Präfix {prefix} → das Gerät bildet daraus die Adresse {addr} (Präfix + EUI-64 aus der MAC) und prüft sie zuerst per DAD. Der Router wird Standard-Gateway.",
+      "raStatic": "NDP: Router Advertisement mit Präfix {prefix}. Das Gerät steht bei IPv6 auf „Statisch“ und bildet daraus keine Adresse."
     },
     "field": {
       "srcMac": "Quell-MAC",

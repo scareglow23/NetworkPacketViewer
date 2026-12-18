@@ -487,9 +487,24 @@ export class HostDevice extends L3Device {
     );
   }
 
+  /** Was dieses Gerät mit einem empfangenen Router Advertisement gemacht hat (für die OSI-Ansicht), je Frame der Ereignisliste */
+  readonly raResult = new WeakMap<object, { kind: 'known' | 'new' | 'static'; addr?: string }>();
+
+  private noteRa(r: { kind: 'known' | 'new' | 'static'; addr?: string }): void {
+    const f = this.engine.loggedFrame;
+    if (f) this.raResult.set(f, r);
+  }
+
   protected onRouterAdvert(pkt: Ipv6Packet, m: Icmp6Message, port: number): void {
     super.onRouterAdvert(pkt, m, port);
-    if (this.ip6Mode !== 'slaac') return;
+    if (this.ip6Mode !== 'slaac') {
+      this.noteRa({ kind: 'static' });
+      return;
+    }
+    if (!m.managed && m.prefix) {
+      const addr = slaacAddress(m.prefix, this.cfg.ports[0].mac);
+      this.noteRa({ kind: eq6(this.cfg.ports[0].ip6, addr) ? 'known' : 'new', addr });
+    }
     const p = this.cfg.ports[0];
     let changed = !eq6(this.cfg.gateway6, pkt.src);
     this.cfg.gateway6 = norm6(pkt.src);

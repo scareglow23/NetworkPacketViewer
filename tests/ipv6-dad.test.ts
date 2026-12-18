@@ -93,3 +93,16 @@ it('MAC-Filter: eigene MAC, Broadcast, alle Knoten und eine Solicited-Node-Grupp
   const router = topo.devices.find((d) => d.type === 'router')!;
   expect((e.device(router.id) as HostDevice).macFilter6(0).some((x) => x.kind === 'allRouters')).toBe(true);
 });
+
+it('OSI-Ansicht: erstes Router Advertisement bildet die Adresse, ein späteres findet sie schon vor', async () => {
+  const { inbound } = await import('../src/ui/osi');
+  const topo = ipv6Slaac().solution();
+  const e = run(topo);
+  const pc0 = named(topo, 'PC0');
+  const addr = slaacAddress('2001:db8:1::', pc0.ports[0].mac);
+  const ras = e.log.filter((l) => l.link?.to.device === pc0.id && l.frame?.payload.kind === 'IPv6' && l.frame.payload.payload.kind === 'ICMPv6' && l.frame.payload.payload.type === 'ra');
+  expect(ras.length).toBeGreaterThanOrEqual(2);
+  const text = (l: (typeof ras)[number]) => inbound(topo, e, l.frame!, l.link!.to).at(-1)!.text;
+  expect(text(ras[0])).toBe(t('osi.in.raNew', { prefix: '2001:db8:1::/64', addr }));
+  expect(text(ras[ras.length - 1])).toBe(t('osi.in.raKnown', { prefix: '2001:db8:1::/64', addr }));
+});

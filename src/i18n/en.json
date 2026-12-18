@@ -1558,7 +1558,10 @@
       "vpnOutRa": "VPN: destination is {user}'s VPN address → encrypt and send as ESP to {ip} (no NAT)",
       "toSvi": "The destination MAC {mac} belongs to the switch's own VLAN interface {svi} → the frame is not switched on but handed to the switch's router part.",
       "sviCopy": "In addition, the switch's own VLAN interface {svi} gets a copy, and it is meant: the router part unpacks the copy further.",
-      "mcastMacNotJoined": "Destination MAC {mac} is an IPv6 multicast MAC, but this network card is not a member of that group. It drops the frame at layer 2."
+      "mcastMacNotJoined": "Destination MAC {mac} is an IPv6 multicast MAC, but this network card is not a member of that group. It drops the frame at layer 2.",
+      "raKnown": "NDP: router advertisement with prefix {prefix}. The device already has the address {addr}, it simply stays valid (no new DAD). The router stays the default gateway.",
+      "raNew": "NDP: router advertisement with prefix {prefix} → the device builds the address {addr} from it (prefix + EUI-64 from the MAC) and checks it with DAD first. The router becomes the default gateway.",
+      "raStatic": "NDP: router advertisement with prefix {prefix}. The device is set to \"Static\" for IPv6 and does not build an address from it."
     },
     "field": {
       "srcMac": "Source MAC",

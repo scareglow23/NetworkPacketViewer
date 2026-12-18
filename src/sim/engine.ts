@@ -443,6 +443,11 @@ export class Engine {
   private current: Delivery | null = null;
 
   /** Vom Empfänger aufgerufen: Der gerade empfangene Frame wird verworfen/ignoriert. */
+  /** Der gerade zugestellte Frame, so wie er in der Ereignisliste steht (nicht die Kopie, die das Gerät bekommt) */
+  get loggedFrame(): Frame | undefined {
+    return this.current?.frame;
+  }
+
   markDropped(reason: string): void {
     if (this.current && !this.current.dropped) this.current.dropped = reason;
   }
