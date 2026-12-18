@@ -728,6 +728,11 @@ export class DeviceDialog {
       h(
         'div',
         { class: 'radio-row' },
+        radio(`ip6mode-${cfg.id}`, t('dialog.static'), !slaac, () => {
+          cfg.ip6Mode = 'static';
+          this.commit();
+          this.renderTab();
+        }),
         radio(`ip6mode-${cfg.id}`, t('dialog.automatic'), slaac, () => {
           cfg.ip6Mode = 'slaac';
           delete p.ip6;
@@ -735,11 +740,6 @@ export class DeviceDialog {
           delete cfg.dns6;
           this.commit();
           this.app.requestSlaac(cfg.id);
-          this.renderTab();
-        }),
-        radio(`ip6mode-${cfg.id}`, t('dialog.static'), !slaac, () => {
-          cfg.ip6Mode = 'static';
-          this.commit();
           this.renderTab();
         }),
         slaac ? h('button', { onClick: () => this.app.requestSlaac(cfg.id), title: t('dialog.rsTitle') }, t('dialog.rs')) : null,
@@ -771,7 +771,7 @@ export class DeviceDialog {
   /** IPv6 am Router: Adresse, Präfix und Router Advertisements je Schnittstelle, statische IPv6-Routen */
   private ipv6RouterFields(cfg: DeviceConfig): HTMLElement | null {
     if (!this.app.topo.ipv6) return null;
-    const rows = l3Ifaces(cfg).map((p) => {
+    const rows = l3Ifaces(cfg).flatMap((p) => {
       const ra = select(
         [
           ['off', t('dialog.raOff')],
@@ -791,14 +791,22 @@ export class DeviceDialog {
         isValidPrefixLen(Number(v)),
       );
       pre.classList.add('narrow');
-      return h(
-        'tr',
-        {},
-        h('td', {}, h('b', {}, p.name), h('div', { class: 'muted mono small' }, linkLocal(p.mac))),
-        h('td', {}, inlineInput(p.ip6 ?? '', (v) => ((p.ip6 = v), this.commit()), isValidIp6)),
-        h('td', {}, pre),
-        h('td', {}, ra),
-      );
+      pre.title = t('dialog.colPrefix');
+      const addr = inlineInput(p.ip6 ?? '', (v) => ((p.ip6 = v), this.commit()), isValidIp6);
+      addr.placeholder = t('dialog.ip6');
+      // Je Schnittstelle ein kleines Raster: oben Name, Adresse (volle Breite) und Präfix,
+      // darunter RA und Link-Local. Ist das Fenster breit genug, rückt RA in die erste Zeile (style.css).
+      return [
+        h(
+          'div',
+          { class: 'v6-if' },
+          h('b', { class: 'v6-name' }, p.name),
+          h('span', { class: 'v6-addr' }, addr),
+          h('span', { class: 'v6-pre' }, '/', pre),
+          h('label', { class: 'v6-ra' }, h('span', { class: 'muted' }, 'RA'), ra),
+          h('span', { class: 'v6-ll muted mono small' }, `Link-Local: ${linkLocal(p.mac)}`),
+        ),
+      ];
     });
     return h(
       'fieldset',
@@ -807,14 +815,9 @@ export class DeviceDialog {
       h(
         'p',
         { class: 'muted' },
-        t('dialog.raInfo'),
+        t('dialog.ra6Info'),
       ),
-      h(
-        'table',
-        { class: 'tbl form' },
-        h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colIfaceLl')), h('th', {}, t('dialog.ip6')), h('th', {}, t('dialog.colPrefix')), h('th', {}, 'RA'))),
-        h('tbody', {}, ...rows),
-      ),
+      h('div', { class: 'v6-grid' }, ...rows),
       textArea(
         t('dialog.routes6'),
         (cfg.routes6 ?? []).map((r) => `${r.prefix}/${r.len} ${r.nextHop}`).join('\n'),
@@ -937,14 +940,12 @@ export class DeviceDialog {
       .map((p, i) => ({ p, i }))
       .filter(({ p }) => p.parent === undefined)
       .map(({ p, i }) =>
-        h(
-          'tr',
-          {},
-          h('td', {}, h('b', {}, p.name), i === 2 ? h('div', { class: 'muted' }, t('dialog.outside')) : h('div', { class: 'muted' }, t('dialog.inside'))),
-          h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'))),
-          h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask)),
-          h('td', { class: 'mono muted small' }, p.mac),
-          h('td', {}, i >= ROUTER_BASE_PORTS ? this.removePortButton(cfg, i) : null),
+        ifRow(
+          p.name,
+          inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip')),
+          inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask),
+          i >= ROUTER_BASE_PORTS ? this.removePortButton(cfg, i) : null,
+          h('span', { class: 'muted small' }, i === 2 ? t('dialog.outside') : t('dialog.inside'), ' · ', h('span', { class: 'mono' }, `MAC ${p.mac}`)),
         ),
       );
     const canAddPort = cfg.ports.filter(isPhysical).length < MAX_ROUTER_PORTS;
@@ -965,12 +966,7 @@ export class DeviceDialog {
         'router.ifaces',
         t('dialog.interfaces'),
         t('dialog.secIfaces', { n: configured, total: cfg.ports.length }),
-        h(
-          'table',
-          { class: 'tbl form' },
-          h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colPort')), h('th', {}, t('dialog.ip')), h('th', {}, t('dialog.mask')), h('th', {}, t('dialog.colMac')), h('th', {}, ''))),
-          h('tbody', {}, ...rows),
-        ),
+        ifGrid(t('dialog.colPort'), t('dialog.ip'), t('dialog.mask'), rows),
         canAddPort ? h('div', { class: 'task-actions' }, h('button', { title: t('dialog.addPortTitle'), onClick: addPort }, t('dialog.addPort'))) : null,
         this.subinterfaceFields(cfg),
       ),
@@ -1099,15 +1095,12 @@ export class DeviceDialog {
           (v) => isValidVlan(Number(v)),
         );
         vlanIn.classList.add('narrow');
-        return h(
-          'tr',
-          {},
-          h('td', {}, vlanIn),
-          h('td', {}, h('b', {}, p.name)),
-          h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'))),
-          h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask)),
-          h('td', { class: 'mono muted small' }, p.mac),
-          h('td', {}, h('button', { class: 'icon-btn', title: t('dialog.deleteSvi'), onClick: () => (cfg.ports.splice(i, 1), redraw()) }, '🗑')),
+        return ifRow(
+          p.name,
+          inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip')),
+          inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask),
+          h('button', { class: 'icon-btn', title: t('dialog.deleteSvi'), onClick: () => (cfg.ports.splice(i, 1), redraw()) }, '🗑'),
+          h('span', { class: 'if-sub-fields' }, h('label', {}, h('span', { class: 'muted' }, 'VLAN'), vlanIn), h('span', { class: 'muted small mono' }, `MAC ${p.mac}`)),
         );
       });
     const add = () => {
@@ -1125,12 +1118,7 @@ export class DeviceDialog {
       h('legend', {}, t('dialog.svis')),
       h('p', { class: 'muted' }, t('dialog.sviInfo')),
       rows.length
-        ? h(
-            'table',
-            { class: 'tbl form svi-table' },
-            h('thead', {}, h('tr', {}, h('th', {}, 'VLAN'), h('th', {}, t('dialog.colName')), h('th', {}, t('dialog.colGwAddr')), h('th', {}, t('dialog.colMask')), h('th', {}, t('dialog.colMac')), h('th', {}, ''))),
-            h('tbody', {}, ...rows),
-          )
+        ? ifGrid(t('dialog.colName'), t('dialog.colGwAddr'), t('dialog.colMask'), rows)
         : null,
       h('div', { class: 'task-actions' }, h('button', { onClick: add }, t('dialog.addSvi'))),
     );
@@ -1348,8 +1336,8 @@ export class DeviceDialog {
   private vlanFields(cfg: DeviceConfig): HTMLElement {
     const linked = (i: number) => this.app.topo.links.some((l) => (l.a.device === cfg.id && l.a.port === i) || (l.b.device === cfg.id && l.b.port === i));
     const l3 = cfg.type === 'l3switch';
-    const rows = cfg.ports.map((p, i) => {
-      if (!isPhysical(p)) return null;
+    const rows = cfg.ports.flatMap((p, i) => {
+      if (!isPhysical(p)) return [];
       const trunk = p.mode === 'trunk';
       const routed = p.mode === 'routed';
       const vlanIn = inlineInput(String(p.vlan ?? 1), (v) => ((p.vlan = Math.max(1, Math.min(4094, parseInt(v, 10) || 1))), this.commit()), (v) => isValidVlan(Number(v)));
@@ -1382,7 +1370,12 @@ export class DeviceDialog {
       if (routed) {
         const ip = inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'));
         const mask = inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask);
-        return h('tr', { class: linked(i) ? '' : 'unlinked' }, h('td', {}, h('b', {}, p.name)), h('td', {}, mode), h('td', { colspan: 3 }, h('div', { class: 'routed-ip' }, ip, mask)));
+        // IP und Maske in einer eigenen Zeile darunter: So bleiben beide Felder auch im angedockten Fenster lesbar
+        const cls = linked(i) ? '' : 'unlinked';
+        return [
+          h('tr', { class: `${cls} routed-head` }, h('td', {}, h('b', {}, p.name)), h('td', { colspan: 4 }, mode)),
+          h('tr', { class: `${cls} routed-row` }, h('td', {}), h('td', { colspan: 4 }, h('div', { class: 'routed-ip' }, ip, mask))),
+        ];
       }
       return h(
         'tr',
@@ -1442,14 +1435,8 @@ export class DeviceDialog {
     const rename = (p: PortConfig) => {
       p.name = `${cfg.ports[p.parent ?? 0]?.name}.${p.vlan}`;
     };
-    const rows = subs.map(({ p, i }) =>
-      h(
-        'tr',
-        {},
-        h(
-          'td',
-          {},
-          select(
+    const rows = subs.map(({ p, i }) => {
+      const parentSel = select(
             physical.map(({ p: pp, i: pi }): [string, string] => [String(pi), pp.name]),
             String(p.parent),
             (v) => {
@@ -1459,24 +1446,18 @@ export class DeviceDialog {
               this.commit();
               this.renderTab();
             },
-          ),
-        ),
-        h(
-          'td',
-          {},
-          inlineInput(String(p.vlan ?? ''), (v) => {
+          );
+      const vlanIn = inlineInput(String(p.vlan ?? ''), (v) => {
             p.vlan = Math.max(1, Math.min(4094, parseInt(v, 10) || 1));
             rename(p);
             this.commit();
             this.renderTab();
-          }, (v) => isValidVlan(Number(v))),
-        ),
-        h('td', {}, h('b', {}, p.name)),
-        h('td', {}, inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip'))),
-        h('td', {}, inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask)),
-        h(
-          'td',
-          {},
+          }, (v) => isValidVlan(Number(v)));
+      vlanIn.classList.add('narrow');
+      return ifRow(
+        p.name,
+        inlineInput(p.ip, (v) => ((p.ip = v), this.commit()), isValidIp, t('dialog.ip')),
+        inlineInput(p.mask, (v) => ((p.mask = v), this.commit()), isValidMask),
           h(
             'button',
             {
@@ -1490,9 +1471,9 @@ export class DeviceDialog {
             },
             '🗑',
           ),
-        ),
-      ),
-    );
+        h('span', { class: 'if-sub-fields' }, h('label', {}, h('span', { class: 'muted' }, t('dialog.colPort')), parentSel), h('label', {}, h('span', { class: 'muted' }, 'VLAN'), vlanIn)),
+      );
+    });
     const add = () => {
       const parent = physical[0]?.i ?? 0;
       const used = new Set(subs.map(({ p }) => p.vlan));
@@ -1513,14 +1494,7 @@ export class DeviceDialog {
         { class: 'muted' },
         t('dialog.subifInfo'),
       ),
-      subs.length
-        ? h(
-            'table',
-            { class: 'tbl form' },
-            h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colPort')), h('th', {}, 'VLAN'), h('th', {}, t('dialog.colName')), h('th', {}, t('dialog.colGwAddr')), h('th', {}, t('dialog.colMask')), h('th', {}, ''))),
-            h('tbody', {}, ...rows),
-          )
-        : null,
+      subs.length ? ifGrid(t('dialog.colName'), t('dialog.colGwAddr'), t('dialog.colMask'), rows) : null,
       h('div', { class: 'task-actions' }, h('button', { onClick: add }, t('dialog.addSubif'))),
     );
   }
@@ -1858,4 +1832,29 @@ export class DeviceDialog {
       ...tables.map(renderTable),
     );
   }
+}
+
+/**
+ * Schnittstellen als Raster statt Tabelle: oben Name, IP und Maske (die Felder teilen sich die Breite),
+ * darunter klein weitere Angaben (MAC, VLAN …). So bleiben die Felder auch im angedockten Fenster lesbar.
+ */
+function ifRow(name: string, ip: HTMLElement, mask: HTMLElement, del: HTMLElement | null, sub: HTMLElement | null): HTMLElement {
+  return h(
+    'div',
+    { class: 'if-row' },
+    h('b', { class: 'if-name' }, name),
+    h('span', { class: 'if-ip' }, ip),
+    h('span', { class: 'if-mask' }, mask),
+    h('span', { class: 'if-del' }, del),
+    sub ? h('span', { class: 'if-sub' }, sub) : null,
+  );
+}
+
+function ifGrid(nameHead: string, ipHead: string, maskHead: string, rows: HTMLElement[]): HTMLElement {
+  return h(
+    'div',
+    { class: 'if-grid' },
+    h('div', { class: 'if-row if-head' }, h('span', { class: 'if-name' }, nameHead), h('span', { class: 'if-ip' }, ipHead), h('span', { class: 'if-mask' }, maskHead)),
+    ...rows,
+  );
 }

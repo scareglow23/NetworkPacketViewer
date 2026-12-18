@@ -293,6 +293,8 @@ svg.net.panning { cursor: grabbing; }
 .log tbody tr:hover { background: var(--hover); }
 .log tr.sel { background: var(--accent-soft); }
 .log tr.note td { color: var(--danger); cursor: default; }
+.log tr.note.good td { color: #17803d; }
+:root[data-theme='dark'] .log tr.note.good td { color: #6fd795; }
 .log tr.empty td { color: var(--muted); cursor: default; padding: 10px; }
 
 .detail { flex: 0 1 auto; max-height: 34vh; overflow: auto; font-size: 12px; }
@@ -396,14 +398,51 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin-bott
 .tbl th { color: var(--muted); font-weight: 600; }
 .tbl.form td { vertical-align: middle; }
 .tbl.form input.narrow { width: 70px; }
+/* IPv6 am Router: je Schnittstelle Name, Adresse, Präfix; darunter RA und Link-Local.
+   Im breiten Fenster steht RA mit in der ersten Zeile. */
+/* Schnittstellen (IPv4) am Router und Layer-3-Switch: Name, IP, Maske; darunter MAC, VLAN … */
+.if-grid { margin-bottom: 8px; font-size: 12px; }
+.if-row {
+  display: grid; grid-template-columns: 58px minmax(0, 1fr) minmax(0, 1fr) 26px; column-gap: 6px; row-gap: 3px; align-items: center;
+  grid-template-areas: "name ip mask del" ". sub sub sub";
+  padding: 6px 0; border-bottom: 1px solid var(--border);
+}
+.if-row.if-head { color: var(--muted); font-weight: 600; padding: 2px 0 4px; }
+.if-row .if-name { grid-area: name; overflow-wrap: anywhere; }
+.if-row .if-ip { grid-area: ip; }
+.if-row .if-mask { grid-area: mask; }
+.if-row .if-del { grid-area: del; }
+.if-row .if-sub { grid-area: sub; }
+.if-row .if-ip input, .if-row .if-mask input { width: 100%; min-width: 0; box-sizing: border-box; }
+.if-sub-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.if-sub-fields label { display: inline-flex; align-items: center; gap: 6px; }
+.if-sub-fields input.narrow { width: 56px; }
+
+.v6-grid { container-type: inline-size; margin-bottom: 8px; font-size: 12px; }
+.v6-if {
+  display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; column-gap: 6px; row-gap: 3px; align-items: center;
+  grid-template-areas: "name addr pre" ". ra ra" ". ll ll";
+  padding: 6px 0; border-bottom: 1px solid var(--border);
+}
+.v6-if .v6-name { grid-area: name; }
+.v6-if .v6-addr { grid-area: addr; }
+.v6-if .v6-addr input { width: 100%; min-width: 0; box-sizing: border-box; }
+.v6-if .v6-pre { grid-area: pre; display: inline-flex; align-items: center; gap: 2px; }
+.v6-if .v6-pre input { width: 44px; }
+.v6-if .v6-ra { grid-area: ra; display: inline-flex; align-items: center; gap: 6px; }
+.v6-if .v6-ll { grid-area: ll; overflow-wrap: anywhere; }
+@container (min-width: 520px) {
+  .v6-if { grid-template-columns: 52px minmax(0, 1fr) auto auto; grid-template-areas: "name addr pre ra" ". ll ll ll"; }
+}
 .vlan-table tr.unlinked td { opacity: .55; }
 .vlan-table select { width: auto; }
 .vlan-table th { width: auto; }
 .svi-table th { width: auto; }
 .svi-table td input:not(.narrow) { min-width: 125px; }
-.vlan-table input.allowed { width: 100%; min-width: 160px; box-sizing: border-box; }
+.vlan-table input.allowed { width: 100%; min-width: 70px; box-sizing: border-box; }
 .vlan-table .routed-ip { display: flex; gap: 6px; }
 .vlan-table .routed-ip input { flex: 1; min-width: 0; }
+.vlan-table tr.routed-head td { border-bottom: 0; padding-bottom: 0; }
 
 /* Eingabeaufforderung im Stil einer echten Konsole */
 .terminal {
@@ -626,7 +665,9 @@ th.layer-col, td.layer-col { width: 26px; padding-left: 2px; padding-right: 2px;
   to { opacity: 1; transform: none; }
 }
 .encap-seg-label { font-weight: 700; color: var(--lc); white-space: nowrap; }
-.encap-seg-detail { font-family: ui-monospace, Consolas, monospace; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.encap-seg-detail { font-family: ui-monospace, Consolas, monospace; color: #334155; white-space: pre; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.encap-seg.full { min-width: max-content; }
+.encap-seg.full .encap-seg-detail { max-width: none; overflow: visible; }
 .encap-seg.bits { font-family: ui-monospace, Consolas, monospace; color: #475569; letter-spacing: 1px; white-space: nowrap; overflow: hidden; }
 .encap-note {
   margin-top: 10px;
@@ -654,6 +695,13 @@ th.layer-col, td.layer-col { width: 26px; padding-left: 2px; padding-right: 2px;
 
 /* Vergleich mit dem vorigen Hop */
 .tbl.hop-diff td { font-size: 13px; }
+.tbl.mac-filter td { font-size: 13px; }
+.tbl.mac-filter tr.match td { background: #e3f6e9; font-weight: 600; }
+:root[data-theme='dark'] .tbl.mac-filter tr.match td { background: #16321f; }
+.filter-verdict { font-weight: 600; margin: 8px 0 4px; }
+.filter-verdict.ok { color: #17803d; }
+.filter-verdict.miss { color: var(--danger); }
+:root[data-theme='dark'] .filter-verdict.ok { color: #6fd795; }
 .tbl.hop-diff tr.changed td { background: #fff4d6; font-weight: 600; }
 .tbl.hop-diff tr.why td { font-size: 12px; color: #6b5200; background: #fffaeb; padding-top: 0; }
 

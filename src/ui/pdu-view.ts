@@ -7,7 +7,7 @@ import { frameEsp, isNdp, NATT_PORT, shortBridge, summarize } from '../net/packe
 import { isValidIp } from '../net/addr';
 import type { LogEntry } from '../sim/engine';
 import { encapsulation, hopChanges, inbound, isResponse, layerLabel, relabel, type LayerModel, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
-import { L3Device } from '../sim/l3';
+import { L3Device, type MacFilterEntry } from '../sim/l3';
 import { L3SwitchDevice } from '../sim/devices/l3switch';
 import { DEVICE_LABELS } from '../model/topology';
 import { t } from '../i18n';
@@ -384,7 +384,7 @@ export interface PduInfo {
   sender?: string;
 }
 
-type PduTab = 'headers' | 'osi' | 'hop';
+type PduTab = 'headers' | 'osi' | 'hop' | 'filter';
 
 /** Markierung der Teile, um die es im aktuellen Schritt geht */
 type SegMark = 'new' | 'strip' | 'inspect' | 'use' | '';
@@ -711,6 +711,7 @@ export class PduWindow {
       ['headers', t('pdu.tabHeaders')],
       ...(osiLabel ? ([['osi', osiLabel]] as [PduTab, string][]) : []),
       ...(prev ? ([['hop', t('pdu.tabHop')]] as [PduTab, string][]) : []),
+      ...(this.macFilterOf(info) ? ([['filter', t('pdu.tabFilter')]] as [PduTab, string][]) : []),
     ];
     if (!tabs.some(([id]) => id === this.tab)) this.tab = 'headers';
     this.tabsEl.replaceChildren(
@@ -730,7 +731,13 @@ export class PduWindow {
       ),
     );
     const content =
-      this.tab === 'headers' ? this.renderHeaders(info.frame) : this.tab === 'osi' && flow ? this.renderFlow(flow) : this.renderHop(info, prev);
+      this.tab === 'headers'
+        ? this.renderHeaders(info.frame)
+        : this.tab === 'osi' && flow
+          ? this.renderFlow(flow)
+          : this.tab === 'filter'
+            ? this.renderFilter(info)
+            : this.renderHop(info, prev);
     this.body.replaceChildren(...content.filter((x): x is HTMLElement => x !== null));
     this.applyModel(this.body);
     // In/Out nebeneinander braucht Platz: Popup breiter machen
@@ -851,7 +858,7 @@ export class PduWindow {
     const own = st.add.includes(sg) && !sg.kept && (m !== 'inspect' || sg === st.add[0] || !!sg.trailer);
     return h(
       'div',
-      { class: `encap-seg l${sg.layer}${own && m ? ` ${m}` : ''}${sg.kept ? ' kept' : ''}`, style, title: `${sg.label}: ${sg.detail}` },
+      { class: `encap-seg l${sg.layer}${own && m ? ` ${m}` : ''}${sg.kept ? ' kept' : ''}${sg.full ? ' full' : ''}`, style, title: `${sg.label}: ${sg.detail}` },
       h('span', { class: 'encap-seg-label' }, sg.label),
       h('span', { class: 'encap-seg-detail' }, sg.detail),
       own && m && m !== 'new' ? h('span', { class: 'encap-seg-action' }, markText(m)) : null,
@@ -1044,6 +1051,56 @@ export class PduWindow {
   }
 
   // ---------- Vergleich mit dem vorigen Hop ----------
+
+  /**
+   * MAC-Filter (Whitelist) der empfangenden Netzwerkkarte bei IPv6: Welche Ziel-MACs nimmt sie an?
+   * Nur für IPv6-Pakete, die bei einem Gerät mit IP-Adresse ankommen (nicht an Switch-Ports).
+   */
+  private macFilterOf(info: PduInfo): { name: string; port: string; list: MacFilterEntry[] } | null {
+    const to = info.link?.to;
+    if (!to || !this.app.topo.ipv6 || info.frame.payload.kind !== 'IPv6') return null;
+    const dev = this.app.engine.device(to.device);
+    if (!(dev instanceof L3Device)) return null;
+    if (dev instanceof L3SwitchDevice && dev.fabric.isL2(to.port)) return null;
+    const cfg = this.app.topo.devices.find((d) => d.id === to.device);
+    // Getaggte Frames gehören zum Subinterface mit dieser VLAN-ID
+    const vlan = info.frame.vlan;
+    const port = vlan === undefined ? to.port : (cfg?.ports.findIndex((p) => p.parent === to.port && p.vlan === vlan) ?? -1);
+    if (port < 0) return null;
+    return { name: cfg?.name ?? '?', port: cfg?.ports[port]?.name ?? '?', list: dev.macFilter6(port) };
+  }
+
+  private renderFilter(info: PduInfo): (HTMLElement | null)[] {
+    const filter = this.macFilterOf(info);
+    if (!filter) return [];
+    const dst = info.frame.dst.toUpperCase();
+    const hit = filter.list.find((x) => x.mac === dst);
+    const what = (x: MacFilterEntry) =>
+      x.kind === 'solicited'
+        ? t('pdu.filterSolicited', { group: x.group ?? '', addrs: (x.addrs ?? []).join(', ') })
+        : x.kind === 'own'
+          ? t('pdu.filterOwn')
+          : x.kind === 'broadcast'
+            ? t('pdu.filterBroadcast')
+            : t(`pdu.filter_${x.kind}` as 'pdu.filter_allNodes', { group: x.group ?? '' });
+    return [
+      h('p', {}, t('pdu.filterIntro', { name: filter.name, port: filter.port })),
+      h(
+        'table',
+        { class: 'tbl mac-filter' },
+        h('thead', {}, h('tr', {}, h('th', {}, t('pdu.filterColMac')), h('th', {}, t('pdu.filterColWhat')))),
+        h(
+          'tbody',
+          {},
+          ...filter.list.map((x) =>
+            h('tr', { class: x === hit ? 'match' : '' }, h('td', { class: 'mono' }, x === hit ? `✓ ${x.mac}` : x.mac), h('td', {}, what(x))),
+          ),
+        ),
+      ),
+      h('p', { class: hit ? 'filter-verdict ok' : 'filter-verdict miss' }, hit ? t('pdu.filterHit', { mac: dst }) : t('pdu.filterMiss', { mac: dst })),
+      h('p', { class: 'muted' }, t('pdu.filterNow')),
+    ];
+  }
 
   private renderHop(info: PduInfo, prev: LogEntry | null): (HTMLElement | null)[] {
     if (!prev?.frame || !prev.link || !info.link) return [];

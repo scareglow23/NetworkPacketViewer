@@ -6,7 +6,7 @@ import { RaClient } from '../vpn-ra';
 import { DHCP6_GROUP, TCP_CLIENT_WINDOW } from '../services';
 import { byteLength, httpText, tcpLen } from '../../net/packets';
 import { BROADCAST_IP, BROADCAST_MAC, ZERO_MAC, isValidIp } from '../../net/addr';
-import { ALL_ROUTERS, eq6, isValidIp6, norm6, slaacAddress } from '../../net/ipv6';
+import { ALL_ROUTERS, eq6, isValidIp6, multicastMac, norm6, slaacAddress, solicitedNode, stripZone, UNSPECIFIED } from '../../net/ipv6';
 import { t, tDyn } from '../../i18n';
 import type { WlanProblem } from '../../model/wireless';
 
@@ -17,6 +17,8 @@ export const DNS_TIMEOUT = 40;
 export const DHCP_TIMEOUT = 60;
 export const HTTP_TIMEOUT = 80;
 export const TRACERT_MAX_HOPS = 15;
+/** Wartezeit bei DAD: Kommt bis dahin kein Neighbor Advertisement, ist die neue IPv6-Adresse frei */
+export const DAD_WAIT = 8;
 export const APIPA_MASK = '255.255.0.0';
 
 export function isApipa(ip: string): boolean {
@@ -257,6 +259,7 @@ export class HostDevice extends L3Device {
   }
 
   ping(target: string, print: Print, done: () => void, count = 4): void {
+    target = stripZone(target); // ping fe80::…%11 wie unter Windows
     const err = this.cannotReach(target);
     const test = (ok: boolean, ip?: string) => this.engine.userTest({ kind: 'ping', from: this.cfg.id, target, ip, ok });
     if (err) {
@@ -337,6 +340,7 @@ export class HostDevice extends L3Device {
 
   /** tracert [-d] <Ziel>: -d = Adressen nicht in Namen auflösen */
   tracert(target: string, print: Print, done: () => void, names = true): void {
+    target = stripZone(target);
     // „Selbst testen“: ok = das Ziel hat geantwortet
     const test = (ok: boolean, ip?: string) => this.engine.userTest({ kind: 'tracert', from: this.cfg.id, target, ip, ok });
     const err = this.cannotReach(target);
@@ -403,9 +407,80 @@ export class HostDevice extends L3Device {
     return this.cfg.ip6Mode ?? 'slaac';
   }
 
+  // ---------- IPv6: Duplicate Address Detection (DAD) ----------
+
+  /** Vorläufige Adresse („tentative“): Erst wenn niemand sie beansprucht, wird sie gültig. */
+  private readonly tentative6 = new Map<string, { addr: string; prefixLen: number; timer: number; linkLocal: boolean; then?: () => void }>();
+  /** Link-Local-Adresse per DAD geprüft? (einmal je Start der Simulation) */
+  private llChecked = false;
+
+  protected ownAddrs6(i: number): string[] {
+    const own = super.ownAddrs6(i);
+    return i === 0 ? [...own, ...[...this.tentative6.values()].map((x) => x.addr)] : own;
+  }
+
+  /**
+   * DAD: Neighbor Solicitation von :: an die Solicited-Node-Gruppe der eigenen neuen Adresse.
+   * Antwortet niemand, ist die Adresse frei. Antwortet jemand (NA), ist sie doppelt vergeben.
+   */
+  private startDad(addr: string, prefixLen: number, linkLocal: boolean, then?: () => void): void {
+    const key = norm6(addr);
+    if (this.tentative6.has(key)) return;
+    // Eine ältere vorläufige globale Adresse (neues Präfix) wird ersetzt; die Link-Local-Prüfung läuft weiter
+    if (!linkLocal) {
+      for (const [k, x] of this.tentative6) {
+        if (x.linkLocal) continue;
+        this.engine.clearTimer(x.timer);
+        this.tentative6.delete(k);
+      }
+    }
+    const timer = this.engine.setTimer(DAD_WAIT, () => {
+      const tn = this.tentative6.get(key);
+      if (!tn) return;
+      this.tentative6.delete(key);
+      if (!tn.linkLocal) {
+        const p = this.cfg.ports[0];
+        p.ip6 = addr;
+        p.prefix6 = prefixLen;
+        this.engine.changed();
+      }
+      // Zum Protokoll NDP: erscheint mit dessen Farbe und verschwindet, wenn NDP im Filter aus ist
+      this.engine.note(this.cfg.id, t('host.dadOk', { ip: addr }), 'NDP', true);
+      tn.then?.();
+    });
+    this.tentative6.set(key, { addr, prefixLen, timer, linkLocal, then });
+    const sn = solicitedNode(addr);
+    this.sendFrame(0, multicastMac(sn), {
+      kind: 'IPv6',
+      src: UNSPECIFIED,
+      dst: sn,
+      hopLimit: 255,
+      payload: { kind: 'ICMPv6', type: 'ns', target: norm6(addr) },
+    });
+  }
+
+  protected onNeighborAdvert(target: string): void {
+    const tn = isValidIp6(target) ? this.tentative6.get(norm6(target)) : undefined;
+    if (!tn) return;
+    // Jemand anderes hat diese Adresse schon: nicht benutzen
+    this.engine.clearTimer(tn.timer);
+    this.tentative6.delete(norm6(target));
+    if (tn.linkLocal) this.llChecked = true;
+    this.engine.result(this.cfg.id, t('host.dadDuplicate', { ip: tn.addr }), 'fail', 'NDP');
+    if (tn.linkLocal) tn.then?.();
+  }
+
   /** Router Solicitation senden: "Gibt es hier einen Router?" – die Antwort (RA) liefert das Präfix für SLAAC. */
   solicitRouter(): void {
     if (!this.v6 || !this.engine.peerOf(this.cfg.id, 0)) return;
+    // Zuerst die eigene Link-Local-Adresse per DAD prüfen, dann nach dem Router fragen
+    if (!this.llChecked) {
+      this.startDad(this.linkLocalOf(0), 64, true, () => {
+        this.llChecked = true;
+        this.solicitRouter();
+      });
+      return;
+    }
     this.sendIp6(
       { kind: 'IPv6', src: this.linkLocalOf(0), dst: ALL_ROUTERS, hopLimit: 255, payload: { kind: 'ICMPv6', type: 'rs', mac: this.cfg.ports[0].mac } },
       0,
@@ -423,9 +498,8 @@ export class HostDevice extends L3Device {
       if (!this.dhcp6 && !this.global6(0)) this.startDhcp6('stateful');
     } else if (m.prefix) {
       const addr = slaacAddress(m.prefix, p.mac);
-      changed = changed || !eq6(p.ip6, addr);
-      p.ip6 = addr;
-      p.prefix6 = m.prefixLen ?? 64;
+      // Neue Adresse erst nach DAD benutzen (vorläufig, bis niemand widerspricht)
+      if (!eq6(p.ip6, addr)) this.startDad(addr, m.prefixLen ?? 64, false);
       // O-Flag: weitere Infos (DNS) per DHCPv6 holen – stateless
       if (m.other && !this.dhcp6 && !isValidIp6(this.cfg.dns6)) this.startDhcp6('stateless');
     }

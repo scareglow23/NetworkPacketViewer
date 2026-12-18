@@ -101,6 +101,12 @@ export function eui64(mac: string): bigint {
   return bytes.reduce((acc, v) => (acc << 8n) | BigInt(v & 0xff), 0n);
 }
 
+/** Zonen-Index entfernen: fe80::1%11 bzw. fe80::1%Fa0 (Windows/Linux) → fe80::1 */
+export function stripZone(target: string): string {
+  const s = target.trim();
+  return s.includes(':') && s.includes('%') ? s.slice(0, s.indexOf('%')) : s;
+}
+
 /** Link-Local-Adresse fe80::/64 + EUI-64 */
 export function linkLocal(mac: string): string {
   return formatIp6((0xfe80n << 112n) | eui64(mac));

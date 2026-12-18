@@ -136,6 +136,8 @@ export interface ViewOptions {
   logEnds?: boolean;
   /** Aufgabenbereich sichtbar (falls eine Aufgabe geladen ist) */
   taskPanel: boolean;
+  /** Markierter Text wird sofort in die Zwischenablage kopiert (Standard: an) */
+  copyOnSelect?: boolean;
   /** Farbschema; nicht gesetzt = wie im Betriebssystem eingestellt */
   theme?: 'light' | 'dark';
 }
@@ -210,6 +212,8 @@ export class App {
       this.saveTaskState();
       this.taskPanel.update();
     };
+
+    this.installCopyOnSelect();
 
     const header = h('header', { class: 'toolbar' });
     const wrap = h('div', { class: 'canvas-wrap' });
@@ -546,6 +550,33 @@ export class App {
   /** Werkzeugleiste ein-/ausblenden – nur im Präsentationsmodus (sonst ist sie immer sichtbar) */
   toggleToolbar(): void {
     if (this.present) this.setView({ presentToolbar: !this.view.presentToolbar });
+  }
+
+  /** Markieren = Kopieren (wie in vielen Terminals): nach dem Loslassen der Maus die Markierung kopieren */
+  private installCopyOnSelect(): void {
+    let last = '';
+    document.addEventListener('mouseup', (e) => {
+      if (this.view.copyOnSelect === false || e.button !== 0) return;
+      // Erst nach dem Klick auswerten: Ein einfacher Klick hebt die alte Markierung auf
+      setTimeout(() => {
+        const el = document.activeElement;
+        const field = el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && /^(text|search|url)$/.test(el.type)) ? el : null;
+        // Markierung im Text der Seite; sonst die im Eingabefeld (die zählt nicht zu getSelection)
+        let text = window.getSelection()?.toString() ?? '';
+        if (!text && field && field.selectionStart !== null && field.selectionEnd !== null && field.selectionEnd > field.selectionStart) {
+          text = field.value.slice(field.selectionStart, field.selectionEnd);
+        }
+        if (!text.trim()) {
+          last = '';
+          return;
+        }
+        if (text === last) return; // dieselbe Markierung nicht bei jedem Klick erneut melden
+        last = text;
+        const ok = () => this.toast(t('app.selCopied'));
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(ok, () => document.execCommand('copy') && ok());
+        else if (document.execCommand('copy')) ok();
+      }, 0);
+    });
   }
 
   setView(v: Partial<ViewOptions>): void {
@@ -1313,8 +1344,9 @@ export class App {
     if (tool.kind !== 'pdu') return;
     const dev = this.engine.device(id);
     const v6 = !!tool.v6 && !!this.topo.ipv6;
-    /** Erste globale IPv6-Adresse eines Geräts (oder null) */
-    const ip6Of = (x: unknown) => (x instanceof L3Device ? x.cfg.ports.map((_, i) => x.global6(i)).find((a): a is string => !!a) ?? null : null);
+    /** Erste globale IPv6-Adresse eines Geräts; Endgeräte ohne globale Adresse: ihre Link-Local-Adresse */
+    const ip6Of = (x: unknown) =>
+      x instanceof L3Device ? (x.cfg.ports.map((_, i) => x.global6(i)).find((a): a is string => !!a) ?? (x instanceof HostDevice ? x.linkLocalOf(0) : null)) : null;
     if (!tool.from) {
       if (!(dev instanceof HostDevice || dev instanceof RouterDevice)) {
         this.toast(t('app.pduSourceHost'));

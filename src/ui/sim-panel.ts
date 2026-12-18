@@ -266,7 +266,7 @@ export class SimPanel {
       const toText = members.map((m) => m.at).join(', ');
       const tr = h(
         'tr',
-        { class: (e.frame ? '' : 'note') + (selected ? ' sel' : '') + (allDropped ? ' dropped' : '') },
+        { class: (e.frame ? '' : e.good ? 'note good' : 'note') + (selected ? ' sel' : '') + (allDropped ? ' dropped' : '') },
         h('td', { class: 'mono' }, String(e.time)),
         h(
           'td',

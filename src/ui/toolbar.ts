@@ -220,6 +220,7 @@ export class Toolbar {
       check(t('toolbar.showIps'), app.view.showIps, t('toolbar.showIpsTitle'), () => app.setView({ showIps: !app.view.showIps })),
       check(t('toolbar.showMacs'), !!app.view.showMacs, t('toolbar.showMacsTitle'), () => app.setView({ showMacs: !app.view.showMacs })),
       check(t('toolbar.showPorts'), app.view.showPorts, t('toolbar.showPortsTitle'), () => app.setView({ showPorts: !app.view.showPorts })),
+      check(t('toolbar.copyOnSelect'), app.view.copyOnSelect !== false, t('toolbar.copyOnSelectTitle'), () => app.setView({ copyOnSelect: app.view.copyOnSelect === false })),
       check(t('toolbar.darkMode'), app.darkMode, t('toolbar.darkModeTitle'), () => app.setDarkMode(!app.darkMode)),
       this.item(t('toolbar.present'), () => app.setPresent(true), t('toolbar.presentTitle')),
       this.item(t('toolbar.resetLayout'), () => app.resetLayout(), t('toolbar.resetLayoutTitle')),

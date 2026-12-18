@@ -43,6 +43,8 @@ export interface LogEntry {
   frame?: Frame;
   /** Nur bei Paketen: Absender/Empfänger mit Port */
   link?: { from: Endpoint; to: Endpoint };
+  /** Meldung ohne Paket, die etwas Gutes berichtet (grün statt rot) */
+  good?: boolean;
   /** Der Empfänger hat den Frame verworfen (Grund) */
   dropped?: string;
   /** Ergebnis für die einfache Ereignisliste (Ping erfolgreich, Adresse erhalten …) */
@@ -332,8 +334,8 @@ export class Engine {
     this.timers.delete(id);
   }
 
-  note(device: string, info: string): void {
-    this.pushLog({ time: this.time, at: this.name(device), info });
+  note(device: string, info: string, proto?: Proto, good?: boolean): void {
+    this.pushLog({ time: this.time, at: this.name(device), info, ...(proto ? { proto } : {}), ...(good ? { good } : {}) });
     this.changed();
   }
 

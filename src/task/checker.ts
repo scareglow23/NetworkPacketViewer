@@ -7,7 +7,7 @@ import { RouterDevice } from '../sim/devices/router';
 import { defaultRouteOf, isEndDevice, isRouting, parseVlanList, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { answerKey, answerOk, findRef, newId, describeCheck, type Check, type CleanCheck, type ConfigCheck } from '../model/task';
 import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask, parseIp } from '../net/addr';
-import { eq6, isValidIp6 } from '../net/ipv6';
+import { eq6, isValidIp6, linkLocal } from '../net/ipv6';
 import { t } from '../i18n';
 import { builtinPageKey } from '../model/localize';
 
@@ -342,6 +342,8 @@ function runCheck(c: Check, topo: Topology, box: () => Sandbox): { ok: boolean; 
       const ips = target
         ? [...target.ports.map((p) => p.ip).filter(isValidIp), ...(s.topo.ipv6 ? target.ports.map((p) => p.ip6).filter((x): x is string => isValidIp6(x)) : [])]
         : [c.to.trim()];
+      // Ohne globale Adresse bleibt bei IPv6 die Link-Local-Adresse (nur im selben Netzsegment erreichbar)
+      if (target && ips.length === 0 && s.topo.ipv6) ips.push(...target.ports.filter((p) => p.mac).map((p) => linkLocal(p.mac)));
       if (target && ips.length === 0) return { ok: c.expect === false, detail: t('checker.noIp', { name: target.name }) };
       const reached = ips.some((ip) => s.ping(h, ip));
       return { ok: reached === c.expect, detail: reached ? t('checker.reachable') : t('checker.unreachable') };
@@ -454,9 +456,11 @@ export function applySelfTests(results: CheckResult[], tests: UserTest[], topo: 
     if (c.type === 'ping') {
       expect = c.expect;
       const target = findRef(topo, c.to);
-      const ips = target ? target.ports.flatMap((p) => [p.ip, p.ip6 ?? '']).filter(Boolean) : [c.to.trim()];
+      const ips = target ? target.ports.flatMap((p) => [p.ip, p.ip6 ?? '', topo.ipv6 && p.mac ? linkLocal(p.mac) : '']).filter(Boolean) : [c.to.trim()];
       const kind = c.tool === 'tracert' ? 'tracert' : 'ping';
-      matching = mine.filter((x) => x.kind === kind && (ips.some((ip) => ip === x.ip || ip === x.target) || (!!target && x.target.toLowerCase() === target.name.toLowerCase())));
+      // IPv6 in beliebiger Schreibweise (Groß-/Kleinschreibung, ausgelassene Nullen)
+      const same = (a: string, b?: string) => !!b && (a === b || (isValidIp6(a) && isValidIp6(b) && eq6(a, b)));
+      matching = mine.filter((x) => x.kind === kind && (ips.some((ip) => same(ip, x.ip) || same(ip, x.target)) || (!!target && x.target.toLowerCase() === target.name.toLowerCase())));
     } else if (c.type === 'http') {
       expect = c.expect;
       const host = urlHost(c.url);

@@ -1,4 +1,5 @@
 // Arbeitsfläche (SVG): Geräte, Kabel, Port-/IP-Beschriftungen, animierte Pakete, Maus-Interaktion.
+import { linkLocal } from '../net/ipv6';
 import type { App, WaitingPacket } from './app';
 import { deviceIcon } from './icons';
 import { esc, h, storageGet, storageSet } from './dom';
@@ -406,6 +407,7 @@ export class Canvas {
       const title = [
         dev.name,
         ...dev.ports.filter((p) => p.ip).map((p) => `${p.name}: ${p.ip}/${p.mask}`),
+        ...(topo.ipv6 ? macPorts(dev).flatMap((p) => [...(p.ip6 ? [`${p.name}: ${p.ip6}/${p.prefix6 ?? 64}`] : []), `${p.name}: ${linkLocal(p.mac)} (Link-Local)`]) : []),
         ...(view.showMacs ? macPorts(dev).map((p) => `${p.name}: MAC ${p.mac}`) : []),
       ].join('\n');
       const source = tool.kind === 'pdu' && tool.from === dev.id;
@@ -1393,7 +1395,8 @@ function ipLines(dev: DeviceConfig, v6: boolean): string[] {
       const lines: string[] = [];
       if (p?.ip) lines.push(`${p.ip}/${maskBits(p.mask)}${p.ip.startsWith('169.254.') ? ' (APIPA)' : ''}`);
       else if (!v6 || dev.dhcpClient) lines.push(dev.dhcpClient ? 'DHCP …' : t('canvas.noIp'));
-      if (v6) lines.push(p?.ip6 ? `${p.ip6}/${p.prefix6 ?? 64}` : (dev.ip6Mode ?? 'slaac') === 'slaac' ? 'SLAAC …' : t('canvas.noIpv6'));
+      // Ohne globale Adresse (noch kein RA, statisch leer) hat die Karte trotzdem ihre Link-Local-Adresse
+      if (v6 && p) lines.push(p.ip6 ? `${p.ip6}/${p.prefix6 ?? 64}` : linkLocal(p.mac));
       return lines;
     }
   }

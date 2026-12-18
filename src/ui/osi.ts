@@ -56,6 +56,8 @@ export interface Segment {
   detail: string;
   /** Anhang am Ende (FCS) statt Header vorne */
   trailer?: boolean;
+  /** Angabe nie abschneiden (z. B. die MAC-Adressen im Ethernet-Header) */
+  full?: boolean;
   /** von einem Zwischengerät unverändert übernommen (nicht neu erzeugt) */
   kept?: boolean;
 }
@@ -206,8 +208,15 @@ export function encapsulation(f: Frame, role: SenderRole = 'origin'): EncapStep[
   }
 
   // Schicht 2: Frame
-  const tag = f.vlan !== undefined ? `, 802.1Q VLAN ${f.vlan}` : '';
-  const l2: Segment[] = [{ layer: 2, label: p.kind === 'BPDU' ? t('osi.dot3Header') : t('osi.ethHeader'), detail: `${f.src} → ${f.dst}${tag}` }];
+  const macLines = (dst: string, src: string) => {
+    const w = Math.max(t('osi.macDst').length, t('osi.macSrc').length);
+    return `${t('osi.macDst').padEnd(w)} ${dst}\n${t('osi.macSrc').padEnd(w)} ${src}`;
+  };
+  // Ziel-MAC zuerst (wie im echten Rahmen), jede Angabe in eigener Zeile, damit nichts abgeschnitten wird
+  const tag = f.vlan !== undefined ? `\n802.1Q VLAN ${f.vlan}` : '';
+  const l2: Segment[] = [
+    { layer: 2, label: p.kind === 'BPDU' ? t('osi.dot3Header') : t('osi.ethHeader'), detail: macLines(f.dst, f.src) + tag, full: true },
+  ];
   if (p.kind === 'BPDU') l2.push({ layer: 2, label: 'STP-BPDU', detail: t('osi.bpduDetail', { root: shortBridge(p.root), cost: p.cost }) });
   if (role === 'switch' && inner) l2.push(inner);
   l2.push({ layer: 2, label: 'FCS', detail: t('osi.checksum'), trailer: true });
@@ -325,6 +334,11 @@ export function inbound(topo: Topology, engine: Engine, f: Frame, to: Endpoint, 
   }
   if (!port) return steps;
   const multicastMac = f.dst.toUpperCase().startsWith('33:33:');
+  // IPv6-Multicast-MAC einer Gruppe, in der die Karte nicht Mitglied ist (z. B. DAD für eine fremde Adresse)
+  if (multicastMac && dev instanceof L3Device && engine.topo.ipv6 && !dev.joinsMulticastMac(f.dst, sviCopy ?? to.port)) {
+    s(2, t('osi.in.mcastMacNotJoined', { mac: f.dst }), 'drop');
+    return steps;
+  }
   if (f.dst !== port.mac && f.dst !== BROADCAST_MAC && !multicastMac) {
     s(2, t('osi.in.notMyMac', { mac: f.dst, own: port.mac }), 'drop');
     return steps;

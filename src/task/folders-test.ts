@@ -599,7 +599,23 @@ export function ipv6BasicsFolder(): TaskFolder {
       if (ip6) Object.assign(d.ports[0], { ip6, prefix6: 64 });
     });
 
-  // 1: zwei PCs, IPv6-Adressen von Hand
+  // 1: Link-Local: Jede Karte hat sofort eine fe80-Adresse – ping ohne jede Konfiguration
+  const l = builder();
+  l.topo.ipv6 = true;
+  const swL = l.add('switch', 450, 130);
+  const o1 = v6pc(l, 270, 340, 'PC1');
+  const o2 = v6pc(l, 630, 340, 'PC2');
+  l.link(o1, 0, swL, 0);
+  l.link(o2, 0, swL, 1);
+  const t0 = make(
+    1,
+    l.topo,
+    [ping(o1.id, o2.id, 2, k(1, 'hPing')), { type: 'answer', question: k(1, 'qPrefix'), answers: 'fe80;fe80::;fe80::/64;fe80::/10', label: k(1, 'qPrefix'), points: 1, hint: k(1, 'hPrefix') }],
+    () => {},
+    { readonly: l.topo.devices.map((d) => d.id), observe: true },
+  );
+
+  // 2: zwei PCs, IPv6-Adressen von Hand
   const a = builder();
   a.topo.ipv6 = true;
   const sw = a.add('switch', 450, 130);
@@ -608,12 +624,12 @@ export function ipv6BasicsFolder(): TaskFolder {
   a.link(p1, 0, sw, 0);
   a.link(p2, 0, sw, 1);
   const t1 = make(
-    1,
+    2,
     a.topo,
     [
-      { type: 'config', device: p1.id, field: 'ip6', port: 0, value: '2001:db8:1::11/64', points: 1, hint: k(1, 'hAddr') },
-      { type: 'config', device: p2.id, field: 'ip6', port: 0, value: '2001:db8:1::12/64', points: 1, hint: k(1, 'hAddr') },
-      ping(p1.id, '2001:db8:1::12', 2, k(1, 'hPing')),
+      { type: 'config', device: p1.id, field: 'ip6', port: 0, value: '2001:db8:1::11/64', points: 1, hint: k(2, 'hAddr') },
+      { type: 'config', device: p2.id, field: 'ip6', port: 0, value: '2001:db8:1::12/64', points: 1, hint: k(2, 'hAddr') },
+      ping(p1.id, '2001:db8:1::12', 2, k(2, 'hPing')),
     ],
     (s) => {
       Object.assign(byId(s, p1.id).ports[0], { ip6: '2001:db8:1::11', prefix6: 64 });
@@ -621,7 +637,7 @@ export function ipv6BasicsFolder(): TaskFolder {
     },
   );
 
-  // 2: Ein Router verbindet zwei IPv6-Netze
+  // 3: Ein Router verbindet zwei IPv6-Netze
   const b = builder();
   b.topo.ipv6 = true;
   const r = b.add('router', 450, 100);
@@ -637,14 +653,14 @@ export function ipv6BasicsFolder(): TaskFolder {
   b.link(q3, 0, swB, 1);
   b.topo.notes = [areaAround([swA, q1, q2], '2001:db8:1::/64', 'green', 80), areaAround([swB, q3], '2001:db8:2::/64', 'purple', 110)];
   const t2 = make(
-    2,
+    3,
     b.topo,
     [
-      { type: 'config', device: r.id, field: 'ip6', port: 0, value: '2001:db8:1::1/64', points: 1, hint: k(2, 'hRouter') },
-      { type: 'config', device: r.id, field: 'ip6', port: 1, value: '2001:db8:2::1/64', points: 1, hint: k(2, 'hRouter') },
-      ping(q1.id, '2001:db8:1::1', 1, k(2, 'hRouter')),
-      ping(q1.id, '2001:db8:2::13', 2, k(2, 'hGw')),
-      ping(q3.id, '2001:db8:1::12', 2, k(2, 'hGw')),
+      { type: 'config', device: r.id, field: 'ip6', port: 0, value: '2001:db8:1::1/64', points: 1, hint: k(3, 'hRouter') },
+      { type: 'config', device: r.id, field: 'ip6', port: 1, value: '2001:db8:2::1/64', points: 1, hint: k(3, 'hRouter') },
+      ping(q1.id, '2001:db8:1::1', 1, k(3, 'hRouter')),
+      ping(q1.id, '2001:db8:2::13', 2, k(3, 'hGw')),
+      ping(q3.id, '2001:db8:1::12', 2, k(3, 'hGw')),
     ],
     (s) => {
       Object.assign(byId(s, r.id).ports[0], { ip6: '2001:db8:1::1', prefix6: 64 });
@@ -653,7 +669,7 @@ export function ipv6BasicsFolder(): TaskFolder {
     },
   );
 
-  return folder([t1, t2]);
+  return folder([t0, t1, t2]);
 }
 
 // ---------- 10: VPN zwischen zwei Standorten ----------

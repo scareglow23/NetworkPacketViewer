@@ -50,6 +50,16 @@ interface PendingArp {
   timer: number;
 }
 
+/** Ein Eintrag im MAC-Filter der Netzwerkkarte (IPv6) */
+export interface MacFilterEntry {
+  mac: string;
+  kind: 'own' | 'broadcast' | 'allNodes' | 'allRouters' | 'dhcp6' | 'solicited';
+  /** Multicast-Gruppe (IPv6), zu der die MAC gehört */
+  group?: string;
+  /** Solicited-Node: eigene Adressen, für die diese Gruppe abonniert ist */
+  addrs?: string[];
+}
+
 export abstract class L3Device extends SimDevice {
   readonly arp = new Map<string, { mac: string; port: number }>();
   private readonly pending = new Map<string, PendingArp>();
@@ -263,6 +273,12 @@ export abstract class L3Device extends SimDevice {
     }
     const me = this.cfg.ports[port];
     if (!me) return;
+    // IPv6-Multicast: Die Netzwerkkarte nimmt nur MACs der Gruppen an, in denen sie Mitglied ist
+    // (z. B. Solicited-Node der eigenen Adressen). Alle anderen verwirft sie schon auf Schicht 2.
+    if (this.v6 && isMulticastMac(frame.dst) && !this.joinsMulticastMac(frame.dst, port)) {
+      this.drop(t('l3.mcastMacNotJoined', { mac: frame.dst }));
+      return;
+    }
     const ipv6Multicast = this.v6 && isMulticastMac(frame.dst);
     if (frame.dst !== me.mac && frame.dst !== BROADCAST_MAC && !ipv6Multicast && !this.acceptsMulticast(frame.dst)) {
       this.drop(t('l3.notMyMac', { mac: frame.dst }));
@@ -326,6 +342,39 @@ export abstract class L3Device extends SimDevice {
       const own = [this.linkLocalOf(i), this.global6(i)].filter((x): x is string => !!x);
       return own.some((a) => eq6(ip, a) || eq6(ip, solicitedNode(a)));
     });
+  }
+
+  /** Eigene IPv6-Adressen einer Schnittstelle (Link-Local, global; Endgeräte auch die noch vorläufige bei DAD) */
+  protected ownAddrs6(i: number): string[] {
+    return [this.linkLocalOf(i), this.global6(i)].filter((x): x is string => !!x);
+  }
+
+  /**
+   * MAC-Filter der Netzwerkkarte bei IPv6 (Whitelist): eigene MAC, Broadcast und die Multicast-MACs
+   * aller abonnierten Gruppen. Mehrere eigene Adressen können dieselbe Solicited-Node-Gruppe teilen.
+   */
+  macFilter6(i: number): MacFilterEntry[] {
+    const me = this.cfg.ports[i];
+    if (!me) return [];
+    const list: MacFilterEntry[] = [
+      { mac: me.mac.toUpperCase(), kind: 'own' },
+      { mac: BROADCAST_MAC, kind: 'broadcast' },
+      { mac: multicastMac(ALL_NODES), kind: 'allNodes', group: ALL_NODES },
+    ];
+    if (this.isRouter6()) list.push({ mac: multicastMac(ALL_ROUTERS), kind: 'allRouters', group: ALL_ROUTERS });
+    if (this.servesDhcp6()) list.push({ mac: multicastMac(ALL_DHCP6_SERVERS), kind: 'dhcp6', group: ALL_DHCP6_SERVERS });
+    for (const a of this.ownAddrs6(i)) {
+      const group = solicitedNode(a);
+      const known = list.find((x) => x.kind === 'solicited' && x.group === group);
+      if (known) known.addrs!.push(a);
+      else list.push({ mac: multicastMac(group), kind: 'solicited', group, addrs: [a] });
+    }
+    return list;
+  }
+
+  /** Nimmt die Schnittstelle diese IPv6-Multicast-MAC (33:33:…) an? Nur für abonnierte Gruppen. */
+  joinsMulticastMac(mac: string, i: number): boolean {
+    return this.macFilter6(i).some((x) => x.group && x.mac === mac.toUpperCase());
   }
 
   protected isRouter6(): boolean {
@@ -488,6 +537,7 @@ export abstract class L3Device extends SimDevice {
         });
         return;
       case 'na':
+        if (m.target) this.onNeighborAdvert(m.target);
         if (m.target && m.mac) this.learn6(m.target, m.mac, port);
         return;
       case 'rs':
@@ -512,6 +562,9 @@ export abstract class L3Device extends SimDevice {
         this.onIcmp6(pkt, m, port);
     }
   }
+
+  /** Neighbor Advertisement empfangen (Endgeräte prüfen damit ihre vorläufige Adresse bei DAD) */
+  protected onNeighborAdvert(_target: string): void {}
 
   protected onRouterSolicit(_pkt: Ipv6Packet, _port: number): void {
     this.drop(t('l3.rsOnlyRouters'));

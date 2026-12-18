@@ -277,12 +277,13 @@ export function routerOnAStick(): ExampleTask {
 export function ipv6Slaac(): ExampleTask {
   const { topo, add, link } = builder();
   topo.ipv6 = true;
-  const r = add('router', 430, 80);
-  const sw1 = add('switch', 230, 230);
-  const sw2 = add('switch', 630, 230);
-  const pc0 = add('pc', 130, 400);
-  const nb0 = add('laptop', 330, 400);
-  const pc1 = add('pc', 630, 400);
+  // Weit genug auseinander: Mit SLAAC steht unter jedem Gerät eine lange globale Adresse (2001:db8:1:0:…/64)
+  const r = add('router', 480, 80);
+  const sw1 = add('switch', 220, 230);
+  const sw2 = add('switch', 760, 230);
+  const pc0 = add('pc', 60, 400);
+  const nb0 = add('laptop', 380, 400);
+  const pc1 = add('pc', 760, 400);
   link(r, 0, sw1, 0);
   link(r, 1, sw2, 0);
   link(pc0, 0, sw1, 1);
