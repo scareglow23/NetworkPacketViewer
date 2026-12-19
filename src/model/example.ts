@@ -929,27 +929,16 @@ export function createDownloadDemo(): Topology {
 }
 
 /**
- * Iteratives DNS: Der Resolver im LAN fragt nacheinander Root, TLD und autoritativen Server.
+ * Iteratives DNS mit eigenen Webservern: Der Resolver im LAN fragt nacheinander Root, TLD und autoritativen Server.
  * Zwei TLDs (.de, .com) und drei autoritative Server: je nach Name nimmt der Resolver einen anderen Weg.
+ * Die autoritativen Server liefern nur DNS, die Webseiten kommen von drei weiteren Servern
+ * (www.beispiel.de .80, www.schule.de .81, www.example.com .82). So sieht man, dass der Nameserver nur
+ * die Adresse verrät und der Browser danach einen ganz anderen Server anspricht.
  *
  *   PC0, Notebook0, Resolver (192.168.1.0/24) ─ Switch ─ Router0 ─ Switch „Internet“ (198.51.100.0/24)
  *     Root .10 · TLD .de .20 · TLD .com .21 · beispiel.de .30 · schule.de .31 · example.com .32
  */
-export function createIterativeDnsDemo(): Topology {
-  return iterativeDns(false);
-}
-
-/**
- * Iteratives DNS mit eigenen Webservern: Die autoritativen Server liefern nur DNS, die Webseiten kommen von
- * drei weiteren Servern (www.beispiel.de .80, www.schule.de .81, www.example.com .82). So sieht man, dass
- * der Nameserver nur die Adresse verrät und der Browser danach einen ganz anderen Server anspricht.
- */
 export function createIterativeDnsWebDemo(): Topology {
-  return iterativeDns(true);
-}
-
-/** Gemeinsamer Aufbau der beiden DNS-Beispiele; webServers = eigene Webserver statt Auth-Server als Webserver */
-function iterativeDns(webServers: boolean): Topology {
   const { topo, add, host, link } = builder();
   const r = add('router', 450, 340, (d) => {
     Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
@@ -967,72 +956,69 @@ function iterativeDns(webServers: boolean): Topology {
     resolver.services.dns = { enabled: true, records: [], mode: 'iterative', rootHint: '198.51.100.10' };
     resolver.services.http.enabled = false;
   }
+  /** Webseite eines eigenen Webservers */
   const page = (www: string, ip: string) =>
     `<!doctype html>\n<html>\n<body style="font-family: sans-serif">\n  <h1>${www}</h1>\n  <p>${t('examples.idns.page', { ip })}</p>\n</body>\n</html>`;
-  const ns = (name: string, x: number, y: number, ip: string, records: DnsRecord[], web: boolean) => {
+  /** Nameserver ohne Webseite */
+  const ns = (name: string, x: number, y: number, ip: string, records: DnsRecord[]) => {
     const d = host('server', x, y, ip, '198.51.100.1');
     d.name = name;
     if (d.services) {
       d.services.dns = { enabled: true, records };
-      d.services.http.enabled = web;
-      if (web) d.services.http.page = page(records.find((x) => x.ip === ip)?.name ?? name, ip);
+      d.services.http.enabled = false;
     }
     return d;
   };
-  /** Adresse von www.<zone>: eigener Webserver oder der Auth-Server selbst */
-  const wwwIp = (auth: string, web: string) => (webServers ? web : auth);
   const root = ns(t('examples.idns.root'), 1040, 90, '198.51.100.10', [
     { name: 'de', ip: '', ns: 'a.nic.de' },
     { name: 'a.nic.de', ip: '198.51.100.20' },
     { name: 'com', ip: '', ns: 'a.gtld-servers.net' },
     { name: 'a.gtld-servers.net', ip: '198.51.100.21' },
-  ], false);
+  ]);
   const tldDe = ns(t('examples.idns.tld', { tld: '.de' }), 920, 350, '198.51.100.20', [
     { name: 'beispiel.de', ip: '', ns: 'ns1.beispiel.de' },
     { name: 'ns1.beispiel.de', ip: '198.51.100.30' },
     { name: 'schule.de', ip: '', ns: 'ns.schule.de' },
     { name: 'ns.schule.de', ip: '198.51.100.31' },
-  ], false);
+  ]);
   const tldCom = ns(t('examples.idns.tld', { tld: '.com' }), 1180, 350, '198.51.100.21', [
     { name: 'example.com', ip: '', ns: 'ns1.example.com' },
     { name: 'ns1.example.com', ip: '198.51.100.32' },
-  ], false);
+  ]);
   const authBsp = ns(t('examples.idns.auth', { zone: 'beispiel.de' }), 830, 610, '198.51.100.30', [
-    { name: 'www.beispiel.de', ip: wwwIp('198.51.100.30', '198.51.100.80') },
+    { name: 'www.beispiel.de', ip: '198.51.100.80' },
     { name: 'shop.beispiel.de', ip: '', cname: 'www.beispiel.de' },
-  ], !webServers);
-  const authSchule = ns(t('examples.idns.auth', { zone: 'schule.de' }), 1010, 610, '198.51.100.31', [{ name: 'www.schule.de', ip: wwwIp('198.51.100.31', '198.51.100.81') }], !webServers);
-  const authCom = ns(t('examples.idns.auth', { zone: 'example.com' }), 1180, 610, '198.51.100.32', [{ name: 'www.example.com', ip: wwwIp('198.51.100.32', '198.51.100.82') }], !webServers);
+  ]);
+  const authSchule = ns(t('examples.idns.auth', { zone: 'schule.de' }), 1010, 610, '198.51.100.31', [{ name: 'www.schule.de', ip: '198.51.100.81' }]);
+  const authCom = ns(t('examples.idns.auth', { zone: 'example.com' }), 1180, 610, '198.51.100.32', [{ name: 'www.example.com', ip: '198.51.100.82' }]);
   link(lan, 0, r, 0);
   link(r, 1, net, 0);
   [pc0, nb, resolver].forEach((d, i) => link(d, 0, lan, i + 1));
   [root, tldDe, tldCom, authBsp, authSchule, authCom].forEach((d, i) => link(d, 0, net, i + 1));
+  // Eigene Webserver in einer Reihe unter „ihrem“ Auth-Server, über einen zweiten Switch angeschlossen
+  const webSw = add('switch', 630, 800);
+  webSw.name = t('examples.idns.webSwitch');
+  const web = (zone: string, x: number, ip: string) => {
+    const d = host('server', x, 910, ip, '198.51.100.1');
+    d.name = t('examples.idns.web', { name: `www.${zone}` });
+    if (d.services) {
+      d.services.dns.enabled = false;
+      d.services.http.page = page(`www.${zone}`, ip);
+    }
+    return d;
+  };
+  const webs = [web('beispiel.de', 830, '198.51.100.80'), web('schule.de', 1010, '198.51.100.81'), web('example.com', 1180, '198.51.100.82')];
+  link(net, 7, webSw, 0);
+  webs.forEach((d, i) => link(d, 0, webSw, i + 1));
   topo.notes = [
     // Ebenen der DNS-Hierarchie als Kästen: oben Root, darunter die TLDs, unten die autoritativen Server
     areaAround([root], t('examples.idns.levelRoot'), 'purple', 130),
     areaAround([tldDe, tldCom], t('examples.idns.levelTld'), 'blue', 110),
     areaAround([authBsp, authSchule, authCom], t('examples.idns.levelAuth'), 'green', 90),
+    areaAround(webs, t('examples.idns.levelWeb'), 'red', 90),
     areaAround([pc0, nb, lan, resolver], t('examples.zone.lan'), 'yellow', 90),
-    createNote('note', 20, 720, t(webServers ? 'examples.idns.todoWeb' : 'examples.idns.todo')),
+    createNote('note', 20, 720, t('examples.idns.todoWeb')),
   ];
-  if (webServers) {
-    // Eigene Webserver in einer Reihe unter „ihrem“ Auth-Server, über einen zweiten Switch angeschlossen
-    const webSw = add('switch', 630, 800);
-    webSw.name = t('examples.idns.webSwitch');
-    const web = (zone: string, x: number, ip: string) => {
-      const d = host('server', x, 910, ip, '198.51.100.1');
-      d.name = t('examples.idns.web', { name: `www.${zone}` });
-      if (d.services) {
-        d.services.dns.enabled = false;
-        d.services.http.page = page(`www.${zone}`, ip);
-      }
-      return d;
-    };
-    const webs = [web('beispiel.de', 830, '198.51.100.80'), web('schule.de', 1010, '198.51.100.81'), web('example.com', 1180, '198.51.100.82')];
-    link(net, 7, webSw, 0);
-    webs.forEach((d, i) => link(d, 0, webSw, i + 1));
-    topo.notes.splice(4, 0, areaAround(webs, t('examples.idns.levelWeb'), 'red', 90));
-  }
   return topo;
 }
 
@@ -1050,7 +1036,6 @@ export const EXAMPLE_NETWORKS = {
   vpn: createVpnDemo,
   vpnRa: createVpnRaDemo,
   dns: createDnsDemo,
-  dnsIterativ: createIterativeDnsDemo,
   dnsIterativWeb: createIterativeDnsWebDemo,
   dhcp: createDhcpDemo,
   subnetze: createSubnetDemo,

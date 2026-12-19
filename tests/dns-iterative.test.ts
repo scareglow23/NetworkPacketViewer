@@ -1,6 +1,6 @@
-// Iteratives DNS: Resolver fragt Root, TLD und autoritativen Server nacheinander (mit Cache).
+// Iteratives DNS (Beispiel mit Webservern): Resolver fragt Root, TLD und autoritativen Server nacheinander (mit Cache).
 import { describe, expect, it } from 'vitest';
-import { createIterativeDnsDemo } from '../src/model/example';
+import { createIterativeDnsWebDemo } from '../src/model/example';
 import { Engine } from '../src/sim/engine';
 import type { HostDevice } from '../src/sim/devices/host';
 import type { ServerDevice } from '../src/sim/devices/server';
@@ -8,8 +8,8 @@ import type { DnsMessage, Frame } from '../src/net/packets';
 import { t } from '../src/i18n';
 import { runCommands } from '../src/sim/headless';
 
-function setup(change?: (topo: ReturnType<typeof createIterativeDnsDemo>) => void) {
-  const topo = createIterativeDnsDemo();
+function setup(change?: (topo: ReturnType<typeof createIterativeDnsWebDemo>) => void) {
+  const topo = createIterativeDnsWebDemo();
   change?.(topo);
   const engine = new Engine(topo);
   engine.runUntilIdle();
@@ -52,11 +52,14 @@ const TLD_COM = '198.51.100.21';
 const AUTH_BSP = '198.51.100.30';
 const AUTH_SCHULE = '198.51.100.31';
 const AUTH_COM = '198.51.100.32';
+const WWW_BSP = '198.51.100.80';
+const WWW_SCHULE = '198.51.100.81';
+const WWW_COM = '198.51.100.82';
 
 describe('Iteratives DNS', () => {
   it('www.beispiel.de: Root → TLD .de → Auth beispiel.de, ohne RD', () => {
     const { resolve, queries, replies } = setup();
-    expect(resolve('PC0', 'www.beispiel.de').ip).toBe('198.51.100.30');
+    expect(resolve('PC0', 'www.beispiel.de').ip).toBe(WWW_BSP);
     expect(queries.map((q) => q.dst)).toEqual([ROOT, TLD_DE, AUTH_BSP]);
     expect(queries.every((q) => q.rd === false)).toBe(true);
     const fromRoot = replies.find((r) => r.src === ROOT)!.msg;
@@ -69,9 +72,9 @@ describe('Iteratives DNS', () => {
 
   it('je nach Name ein anderer TLD- und Auth-Server', () => {
     const { resolve, queries } = setup();
-    expect(resolve('PC0', 'www.example.com').ip).toBe(AUTH_COM);
+    expect(resolve('PC0', 'www.example.com').ip).toBe(WWW_COM);
     expect(queries.map((q) => q.dst)).toEqual([ROOT, TLD_COM, AUTH_COM]);
-    expect(resolve('Notebook0', 'www.schule.de').ip).toBe(AUTH_SCHULE);
+    expect(resolve('Notebook0', 'www.schule.de').ip).toBe(WWW_SCHULE);
     // .de kennt der Resolver noch nicht (nur .com): wieder beim Root
     expect(queries.map((q) => q.dst)).toEqual([ROOT, TLD_DE, AUTH_SCHULE]);
   });
@@ -79,11 +82,11 @@ describe('Iteratives DNS', () => {
   it('Cache: zweite Anfrage ohne Root/TLD, gelernte Delegation für die Zone', () => {
     const { resolve, queries } = setup();
     resolve('PC0', 'www.beispiel.de');
-    expect(resolve('Notebook0', 'www.beispiel.de').ip).toBe('198.51.100.30');
+    expect(resolve('Notebook0', 'www.beispiel.de').ip).toBe(WWW_BSP);
     expect(queries).toEqual([]);
     // shop.beispiel.de: Zone beispiel.de ist bekannt → direkt zum Auth-Server (CNAME → www.beispiel.de)
     const shop = resolve('PC0', 'shop.beispiel.de');
-    expect(shop.ip).toBe('198.51.100.30');
+    expect(shop.ip).toBe(WWW_BSP);
     expect(shop.chain).toEqual(['www.beispiel.de']);
     expect(queries.map((q) => q.dst)).toEqual([AUTH_BSP]);
     // www.schule.de: .de ist bekannt → Root wird übersprungen
@@ -97,7 +100,7 @@ describe('Iteratives DNS', () => {
       auth.services!.dns.records.push({ name: 'blog.beispiel.de', ip: '', cname: 'www.example.com' });
     });
     const r = resolve('PC0', 'blog.beispiel.de');
-    expect(r.ip).toBe(AUTH_COM);
+    expect(r.ip).toBe(WWW_COM);
     expect(r.chain).toEqual(['www.example.com']);
     expect(queries.map((q) => q.dst)).toEqual([ROOT, TLD_DE, AUTH_BSP, ROOT, TLD_COM, AUTH_COM]);
   });
@@ -132,7 +135,7 @@ describe('Iteratives DNS', () => {
   });
 
   it('nslookup: über den Resolver nicht autorisierend, direkt beim Auth-Server autorisierend', () => {
-    const r = runCommands(createIterativeDnsDemo(), [
+    const r = runCommands(createIterativeDnsWebDemo(), [
       { device: 'PC0', command: 'nslookup www.beispiel.de' },
       { device: 'PC0', command: `nslookup www.beispiel.de ${AUTH_BSP}` },
       { device: 'PC0', command: `nslookup www.beispiel.de ${ROOT}` },
@@ -141,10 +144,10 @@ describe('Iteratives DNS', () => {
     const out = r.results.map((x) => x.output.join('\n'));
     const nonAuth = t('host.nslookupNonAuth');
     expect(out[0]).toContain(nonAuth);
-    expect(out[0]).toMatch(/Address:\s+198\.51\.100\.30/);
+    expect(out[0]).toMatch(/Address:\s+198\.51\.100\.80/);
     expect(out[1]).not.toContain(nonAuth);
     expect(out[1]).toMatch(/Server:\s+198\.51\.100\.30/);
-    expect(out[1]).toMatch(/Address:\s+198\.51\.100\.30/);
+    expect(out[1]).toMatch(/Address:\s+198\.51\.100\.80/);
     // Root kennt nur den Verweis auf .de
     expect(out[2]).toContain('de  nameserver = a.nic.de  (198.51.100.20)');
     expect(out[2]).not.toMatch(/Address:/);
@@ -154,8 +157,7 @@ describe('Iteratives DNS', () => {
 });
 
 describe('Iteratives DNS mit eigenen Webservern', () => {
-  it('Auth-Server nennen nur die Adresse, die Seite kommt vom eigenen Webserver', async () => {
-    const { createIterativeDnsWebDemo } = await import('../src/model/example');
+  it('Auth-Server nennen nur die Adresse, die Seite kommt vom eigenen Webserver', () => {
     const topo = createIterativeDnsWebDemo();
     const engine = new Engine(topo);
     engine.runUntilIdle();
