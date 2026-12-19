@@ -3,6 +3,8 @@ import type { L3Device } from './l3';
 import type { Dhcp6Message, DhcpMessage, DnsMessage, HttpMessage, IpPacket, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../net/packets';
 import { byteLength, httpText, tcpLen } from '../net/packets';
 import type { Dhcp6PoolConfig, DhcpPoolConfig, DnsRecord, HttpFile } from '../model/topology';
+import { DEFAULT_LEASE } from '../model/topology';
+import { formatClock, formatDuration } from './engine';
 import { BROADCAST_IP, intToIp, isValidIp, isValidMask, parseIp, sameSubnet } from '../net/addr';
 import { ALL_DHCP6_SERVERS, eq6, formatIp6, isValidIp6, norm6, parseIp6, sameNet6 } from '../net/ipv6';
 import { t } from '../i18n';
@@ -10,28 +12,73 @@ import { t } from '../i18n';
 export class DhcpServer {
   /** MAC → vergebene IP */
   readonly leases = new Map<string, string>();
+  /** MAC → Ablauf der Lease (Uhrzeit in Sekunden, siehe Engine.clock) */
+  readonly expires = new Map<string, number>();
   /** Von Clients per DECLINE gemeldete, bereits benutzte Adressen */
   readonly declined = new Set<string>();
+
+  /** now: aktuelle Uhrzeit in Sekunden */
+  constructor(readonly now: () => number = () => 0) {}
+
+  /** Ist die Lease dieses Clients abgelaufen? (Die Adresse ist dann wieder frei) */
+  expired(mac: string): boolean {
+    const e = this.expires.get(mac);
+    return e !== undefined && e <= this.now();
+  }
+
+  /** Wer hat die Adresse gerade (nicht abgelaufen)? */
+  holder(ip: string): string | undefined {
+    for (const [mac, x] of this.leases) if (x === ip && !this.expired(mac)) return mac;
+    return undefined;
+  }
 
   allocate(pool: DhcpPoolConfig, mac: string, isTaken: (ip: string) => boolean): string | null {
     const start = parseIp(pool.start);
     if (start === null) return null;
     // Bestehende Vergabe nur, wenn sie zu diesem Bereich gehört (Gerät kann das Netz gewechselt haben)
     const existing = this.leases.get(mac);
-    const n = existing ? parseIp(existing) : null;
-    if (existing && n !== null && n >= start && n < start + Math.max(1, pool.count) && !this.declined.has(existing)) return existing;
-    const used = new Set(this.leases.values());
+    if (existing && inPool(pool, existing) && !this.declined.has(existing) && (this.holder(existing) ?? mac) === mac) return existing;
     for (let i = 0; i < Math.max(1, pool.count); i++) {
       const ip = intToIp(start + i);
-      if (!used.has(ip) && !this.declined.has(ip) && !isTaken(ip)) return ip;
+      if (!this.holder(ip) && !this.declined.has(ip) && !isTaken(ip)) return ip;
     }
     return null;
   }
 
+  /** Lease vergeben oder verlängern */
+  grant(mac: string, ip: string, seconds: number): void {
+    // Eine abgelaufene Lease eines anderen Clients mit derselben Adresse ist damit erledigt
+    for (const [m, x] of this.leases) if (x === ip && m !== mac) (this.leases.delete(m), this.expires.delete(m));
+    this.leases.set(mac, ip);
+    this.expires.set(mac, this.now() + seconds);
+  }
+
+  release(mac: string): void {
+    this.leases.delete(mac);
+    this.expires.delete(mac);
+  }
+
+  /** Zeilen für den Status: MAC, IP, Ablauf */
+  rows(): string[][] {
+    return [...this.leases].map(([mac, ip]) => {
+      const e = this.expires.get(mac);
+      const left = e === undefined ? '' : e - this.now();
+      return [mac, ip, e === undefined ? '–' : left === '' || left > 0 ? t('sim.services.leaseUntil', { at: formatClock(e), left: formatDuration(Number(left)) }) : t('sim.services.leaseExpired')];
+    });
+  }
+
   reset(): void {
     this.leases.clear();
+    this.expires.clear();
     this.declined.clear();
   }
+}
+
+/** Liegt die Adresse im Bereich (Start + Anzahl)? */
+export function inPool(pool: DhcpPoolConfig, ip: string): boolean {
+  const start = parseIp(pool.start);
+  const n = parseIp(ip);
+  return start !== null && n !== null && n >= start && n < start + Math.max(1, pool.count);
 }
 
 /** Der passende Bereich für ein Netz (erster aktiver Pool, dessen Start-Adresse im Netz liegt). */
@@ -51,13 +98,25 @@ export function serveDhcp(
   msg: DhcpMessage,
   port: number,
   serverIp: string,
+  /** Die Anfrage ging direkt an diesen Server (Renew per Unicast), nicht als Broadcast */
+  unicast = false,
 ): void {
+  const mac = msg.clientMac;
   if (msg.op === 'DECLINE') {
     if (msg.serverIp && msg.serverIp !== serverIp) return;
     if (msg.yourIp) {
       server.declined.add(msg.yourIp);
-      if (server.leases.get(msg.clientMac) === msg.yourIp) server.leases.delete(msg.clientMac);
+      if (server.leases.get(mac) === msg.yourIp) server.release(mac);
       dev.note(t('sim.services.declined', { ip: msg.yourIp ?? '' }));
+    }
+    return;
+  }
+  if (msg.op === 'RELEASE') {
+    // Client gibt seine Adresse zurück (ipconfig /release): sofort wieder frei
+    if (msg.serverIp && msg.serverIp !== serverIp) return;
+    if (msg.clientIp && server.leases.get(mac) === msg.clientIp) {
+      server.release(mac);
+      dev.note(t('sim.services.released', { ip: msg.clientIp, mac }), 'DHCP', 'neutral');
     }
     return;
   }
@@ -69,42 +128,79 @@ export function serveDhcp(
     dev.drop(t('sim.services.otherServer', { server: msg.serverIp ?? '' })); // Client hat anderen Server gewählt
     return;
   }
+  // REQUEST ohne Server-Kennung: Der Client hat schon eine Adresse und möchte sie behalten.
+  // Renew (Unicast an „seinen“ Server, CIADDR gesetzt), Rebind (Broadcast an alle, CIADDR gesetzt)
+  // oder Neustart (INIT-REBOOT: Broadcast, gewünschte Adresse in Option 50)
+  const keep = msg.op === 'REQUEST' && !msg.serverIp ? (msg.clientIp ?? msg.yourIp ?? '') : '';
   // Bereichsauswahl wie bei echten Servern: Der Pool muss zum Netz des Clients passen –
-  // ohne Relay ist das das eigene Netz, mit Relay das Netz der GIADDR.
-  const scope = msg.relayIp ?? serverIp;
+  // ohne Relay ist das das eigene Netz, mit Relay das Netz der GIADDR, beim Erneuern die Adresse des Clients.
+  const scope = msg.relayIp ?? (msg.clientIp || serverIp);
   const pool = selectPool(pools, scope);
   if (!pool) {
     if (msg.relayIp && msg.op === 'DISCOVER') dev.note(t('sim.services.noPoolRelay', { relay: msg.relayIp }));
     dev.drop(t('sim.services.noPool', { scope }));
     return;
   }
-  // Belegt: Gateway, DNS, eigene Adressen und Adressen, die laut ARP-Tabelle ein anderes Gerät nutzt
-  const ip = server.allocate(pool, msg.clientMac, (x) => {
+  const lease = pool.leaseTime && pool.leaseTime > 0 ? pool.leaseTime : DEFAULT_LEASE;
+  const isTaken = (x: string) => {
     if (x === pool.gateway || x === pool.dns || dev.isLocalIp(x)) return true;
     const known = dev.arp.get(x);
-    return !!known && known.mac !== msg.clientMac;
-  });
+    return !!known && known.mac !== mac;
+  };
+  let ip: string | null;
+  if (keep) {
+    const mine = server.leases.get(mac) === keep;
+    const ok = inPool(pool, keep) && (server.holder(keep) ?? mac) === mac && !server.declined.has(keep) && (mine || !isTaken(keep));
+    if (!ok) {
+      // Nur ablehnen (NAK), wenn sicher ist, dass die Adresse falsch ist: Anfrage direkt an mich, eigener Client, anderes Netz oder
+      // Adresse aus dem eigenen Bereich, aber vergeben. Sonst schweigen, sie kann von einem anderen Server stammen.
+      const mask = isValidMask(pool.mask) ? pool.mask : '255.255.255.0';
+      const sure = unicast || server.leases.has(mac) || !sameSubnet(keep, pool.start, mask) || inPool(pool, keep);
+      if (!sure) {
+        dev.drop(t('sim.services.notMine', { ip: keep }));
+        return;
+      }
+      dev.note(t('sim.services.nak', { ip: keep }), 'DHCP');
+      sendDhcpReply(dev, msg, { kind: 'DHCP', op: 'NAK', xid: msg.xid, clientMac: mac, serverIp }, serverIp, port);
+      return;
+    }
+    ip = keep;
+    if (mine && msg.clientIp) dev.note(t('sim.services.renewed', { ip, lease: formatDuration(lease) }), 'DHCP', 'neutral');
+  } else {
+    // Belegt: Gateway, DNS, eigene Adressen und Adressen, die laut ARP-Tabelle ein anderes Gerät nutzt
+    ip = server.allocate(pool, mac, isTaken);
+  }
   if (!ip) {
     dev.note(t('sim.services.poolFull', { name: pool.name ? t('sim.services.poolName', { name: pool.name }) : '' }));
     return;
   }
-  server.leases.set(msg.clientMac, ip);
+  server.grant(mac, ip, lease);
   const reply: DhcpMessage = {
     kind: 'DHCP',
     op: msg.op === 'DISCOVER' ? 'OFFER' : 'ACK',
     xid: msg.xid,
-    clientMac: msg.clientMac,
+    clientMac: mac,
     yourIp: ip,
     serverIp,
     mask: isValidMask(pool.mask) ? pool.mask : '255.255.255.0',
     gateway: pool.gateway,
     dns: pool.dns,
+    leaseTime: lease,
   };
+  sendDhcpReply(dev, msg, reply, serverIp, port);
+}
+
+/** Antwort zustellen: über das Relay, per Unicast an einen Client mit Adresse (Renew) oder als Broadcast */
+function sendDhcpReply(dev: L3Device, msg: DhcpMessage, reply: DhcpMessage, serverIp: string, port: number): void {
   if (msg.relayIp) {
     // Antwort per Unicast an das Relay (Router), das sie ins Netz des Clients weitergibt
     reply.relayIp = msg.relayIp;
     reply.hops = msg.hops;
     dev.sendIp({ kind: 'IPv4', src: serverIp, dst: msg.relayIp, ttl: 64, payload: { kind: 'UDP', srcPort: 67, dstPort: 67, payload: reply } });
+    return;
+  }
+  if (msg.clientIp) {
+    dev.sendIp({ kind: 'IPv4', src: serverIp, dst: msg.clientIp, ttl: 64, payload: { kind: 'UDP', srcPort: 67, dstPort: 68, payload: reply } });
     return;
   }
   dev.sendIp(

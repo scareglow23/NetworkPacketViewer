@@ -534,7 +534,9 @@
     "dnsModeForward": "weiterleiten (rekursiv)",
     "dnsModeIterative": "selbst auflösen (iterativ über Root, TLD, Auth)",
     "dnsRootHint": "Root-Server (IP)",
-    "dnsIterative": "Der Server fragt zuerst den Root-Server, folgt dessen Verweis zum TLD-Server und dann zum autoritativen Server. Antworten und Verweise merkt er sich im DNS-Cache (Status), bis die Simulation zurückgesetzt wird."
+    "dnsIterative": "Der Server fragt zuerst den Root-Server, folgt dessen Verweis zum TLD-Server und dann zum autoritativen Server. Antworten und Verweise merkt er sich im DNS-Cache (Status), bis die Simulation zurückgesetzt wird.",
+    "leaseTime": "Lease-Dauer (Sekunden)",
+    "leaseHint": "Lease-Dauer leer = 1 Tag (86400 s). Kurze Zeiten ab {min} s zeigen im Echtzeitmodus, wie Clients nach der Hälfte erneuern (T1), nach 87,5 % alle Server fragen (T2) und die Adresse am Ende verlieren."
   },
   "examples": {
     "dnsServerName": "Schul-DNS",
@@ -1367,6 +1369,10 @@
       "webSwitch": "Switch Webserver",
       "web": "Web {name}",
       "todoWeb": "Iteratives DNS\n1. Simulationsmodus einschalten, Filter auf DNS und HTTP.\n2. Am PC0 im Browser www.example.com öffnen.\n3. Verfolgen: Der Resolver fragt Root, TLD .com\n    und Auth example.com nach der Adresse.\n4. Auth example.com nennt nur die Adresse 198.51.100.82,\n    die Webseite liefert danach der Server „Web www.example.com“.\n5. Vergleichen: nslookup www.beispiel.de 198.51.100.30\n    (autoritativ) und nslookup www.beispiel.de (über den Resolver)."
+    },
+    "lease": {
+      "server": "DHCP-Server",
+      "todo": "DHCP mit Lease-Zeit (2 Minuten)\n1. Echtzeitmodus: Die Clients holen sich eine Adresse.\n    Unter „Alles zurücksetzen“ zeigt die Uhr den nächsten Termin.\n2. PC0: Der Befehl lease zeigt T1, T2 und Ablauf.\n3. Nach 60 s (T1): Jeder Client erneuert per Unicast\n    REQUEST, der Server antwortet mit ACK.\n4. Am DHCP-Server DHCP ausschalten: Das Erneuern\n    bleibt unbeantwortet, nach 105 s (T2) fragt der Client\n    per Broadcast alle Server, nach 120 s ist die Adresse weg.\n5. DHCP wieder einschalten, am PC0: ipconfig /renew\n6. Start des Bereichs auf 192.168.1.200 ändern:\n    Beim nächsten Erneuern antwortet der Server mit NAK.\n7. PC1: ipconfig /release gibt die Adresse zurück (Status).\nIm Simulationsmodus steht die Uhr: „⏭ Vorspulen“."
     }
   },
   "file": {
@@ -1437,7 +1443,24 @@
     "dadDuplicate": "IPv6-Adresse {ip} ist doppelt vergeben (DAD), wird nicht benutzt",
     "nslookupNonAuth": "Nicht autorisierende Antwort:",
     "nslookupReferral": "*** {server} kennt keine Adresse für {name}, verweist aber auf die Zuständigen für {zone}:",
-    "nslookupBadServer": "*** {server} ist keine gültige IP-Adresse eines DNS-Servers."
+    "nslookupBadServer": "*** {server} ist keine gültige IP-Adresse eines DNS-Servers.",
+    "leaseT1Label": "{name} erneuert die Lease (T1)",
+    "leaseRetryLabel": "{name} versucht es noch einmal",
+    "leaseT2Label": "{name} fragt alle DHCP-Server (T2)",
+    "leaseEndLabel": "Lease von {name} läuft ab",
+    "leaseRenew": "DHCP: Die Hälfte der Lease ist um (T1). Erneuern per Unicast bei {server}, damit {ip} bleibt (noch {left})",
+    "leaseRenewAgain": "DHCP: {server} hat nicht geantwortet. Neuer Versuch, {ip} zu erneuern (noch {left})",
+    "leaseRebind": "DHCP: {server} antwortet nicht (T2). Rebinding: Anfrage per Broadcast an jeden DHCP-Server, damit {ip} bleibt (noch {left})",
+    "leaseRebindAgain": "DHCP: Kein Server hat geantwortet. Letzter Versuch, {ip} zu behalten (noch {left})",
+    "leaseExtended": "DHCP: Lease für {ip} verlängert bis {until}",
+    "leaseExpired": "DHCP: Lease für {ip} abgelaufen. Die Adresse ist weg, neuer Versuch mit DISCOVER",
+    "dhcpNak": "DHCP: Der Server lehnt {ip} ab (NAK). Neuer Versuch mit DISCOVER",
+    "stDhcpServer": "DHCP-Server",
+    "stLeaseObtained": "Lease erhalten",
+    "stLeaseExpires": "Lease läuft ab",
+    "stLeasePhase": "Erneuerung",
+    "stRenewing": "läuft (Renew, Unicast an den Server)",
+    "stRebinding": "läuft (Rebind, Broadcast an alle Server)"
   },
   "l3": {
     "taggedNoSubif": "getaggter Frame (VLAN {vlan}): kein Subinterface für dieses VLAN",
@@ -1697,7 +1720,7 @@
     "optMask": "   1 Subnetzmaske: {mask}",
     "optRouter": "   3 Router (Gateway): {gw}",
     "optDns": "   6 DNS-Server: {dns}",
-    "optLease": "  51 Lease-Dauer: 86400 s",
+    "optLease": "  51 Lease-Dauer: {s} s ({d})",
     "optEnd": " 255 Ende",
     "dhcpPadding": "Padding: {n} Byte (Mindestlänge 300 Byte)",
     "dataBytes": "{n} Byte",
@@ -1826,7 +1849,10 @@
     "dnsFlagQuery": "Anfrage",
     "dnsFlagIterative": "ohne RD, iterativ",
     "authorityNs": "Authority: {zone}  NS  {ns}  (TTL 172800)",
-    "additionalGlue": "Additional: {name}  {type}  {ip}  (Glue, TTL 172800)"
+    "additionalGlue": "Additional: {name}  {type}  {ip}  (Glue, TTL 172800)",
+    "optT1": "  58 Erneuern (T1): {s} s ({d})",
+    "optT2": "  59 Rebinding (T2): {s} s ({d})",
+    "optRequested": "  50 Gewünschte Adresse: {ip}"
   },
   "pkt": {
     "icmp": {
@@ -1941,7 +1967,10 @@
     "dnsRdYes": "ja",
     "dnsRdNo": "nein (iterative Anfrage)",
     "dnsReferralField": "Verweis (Authority)",
-    "dnsAa": "Autoritativ (AA)"
+    "dnsAa": "Autoritativ (AA)",
+    "clientIp": "Client-IP (CIADDR)",
+    "leaseTime": "Lease-Dauer",
+    "leaseTimeValue": "{s} s (erneuern nach {t1} s, Rebinding nach {t2} s)"
   },
   "sim": {
     "common": {
@@ -1969,7 +1998,8 @@
       "dnsServer": "DHCP-Server",
       "dnsServerLabel": "(DNS-Server)",
       "hint": "Hinweis",
-      "rangeN": "Bereich {n}"
+      "rangeN": "Bereich {n}",
+      "leaseExpires": "Läuft ab"
     },
     "arpNotMe": "ARP-Anfrage gilt nicht mir (gesucht: {ip})",
     "arpReplyNotMe": "ARP-Antwort ist nicht für mich",
@@ -2108,7 +2138,13 @@
       "serverReply6": "DHCPv6 {op} ist eine Server-Antwort, hier ignoriert",
       "otherServer6": "DHCPv6 REQUEST gilt dem Server {server}",
       "poolFull6": "DHCPv6: Keine freie Adresse mehr im Bereich",
-      "fileStart": "Download {file}: {size} Byte + HTTP-Kopf in {parts} Segmenten zu höchstens {mss} Byte"
+      "fileStart": "Download {file}: {size} Byte + HTTP-Kopf in {parts} Segmenten zu höchstens {mss} Byte",
+      "leaseUntil": "{at} (noch {left})",
+      "leaseExpired": "abgelaufen, Adresse wieder frei",
+      "released": "DHCP: {mac} gibt {ip} zurück (RELEASE), die Adresse ist wieder frei",
+      "notMine": "DHCP: {ip} stammt nicht von diesem Server, keine Antwort",
+      "nak": "DHCP: {ip} darf nicht mehr verwendet werden (nicht im Bereich oder vergeben), Antwort NAK",
+      "renewed": "DHCP: Lease für {ip} erneuert, wieder {lease} gültig"
     },
     "wlan": {
       "connected": "WLAN: verbunden mit {ap} (SSID „{ssid}“)",
@@ -2290,7 +2326,10 @@
     "endsTitle": "Nur Pakete zeigen, die beim Empfänger selbst ankommen, ohne das Weiterleiten an Switches und Routern. Als Absender steht das Gerät, das das Paket erzeugt hat (z. B. PC0 → Fileserver).",
     "clear": "Leeren",
     "clearTitle": "Ereignisliste leeren. Das Netz bleibt, wie es ist (ARP-Tabellen, Adressen, Verbindungen).",
-    "clearBusy": "Leeren geht erst, wenn kein Paket mehr unterwegs ist."
+    "clearBusy": "Leeren geht erst, wenn kein Paket mehr unterwegs ist.",
+    "clock": "Uhr {time} · als Nächstes: {what} in {in}",
+    "clockSkip": "⏭ Vorspulen",
+    "clockSkipTitle": "Uhr bis zum nächsten Termin vorspulen (z. B. Lease erneuern). In Echtzeit läuft die Uhr von selbst, im Simulationsmodus steht sie"
   },
   "task": {
     "field": {
@@ -2601,6 +2640,8 @@
     "copyOnSelect": "Markieren kopiert",
     "copyOnSelectTitle": "Markierter Text (z. B. in der Eingabeaufforderung) kommt sofort in die Zwischenablage. Einfügen mit Strg+V.",
     "exDnsIterativeWeb": "DNS iterativ",
-    "exDnsIterativeWebTitle": "Der Resolver im LAN fragt Root-Server, TLD-Server (.de oder .com) und den zuständigen autoritativen Server nacheinander, beim zweiten Mal hilft der Cache. Die autoritativen Server liefern nur DNS, die Webseiten kommen von drei eigenen Webservern"
+    "exDnsIterativeWebTitle": "Der Resolver im LAN fragt Root-Server, TLD-Server (.de oder .com) und den zuständigen autoritativen Server nacheinander, beim zweiten Mal hilft der Cache. Die autoritativen Server liefern nur DNS, die Webseiten kommen von drei eigenen Webservern",
+    "exDhcpLease": "DHCP mit Lease-Zeit",
+    "exDhcpLeaseTitle": "Der DHCP-Server vergibt Adressen nur für 2 Minuten. Im Echtzeitmodus erneuern die Clients nach 1 Minute (T1), ohne Antwort fragen sie nach 105 s alle Server (T2) und verlieren die Adresse nach 120 s. Dazu NAK und RELEASE"
   }
 }

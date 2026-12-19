@@ -4,7 +4,7 @@ import type { StatusTable } from '../device';
 import type { IpPacket, TcpSegment, UdpDatagram } from '../../net/packets';
 import { DhcpServer, Dhcp6Server, FileServer, escapeHtml, lookupDelegation, lookupDns, replyDns, serveDhcp, serveDhcp6, serveHttp } from '../services';
 import { IterativeResolver } from '../dns-resolver';
-import { isValidIp } from '../../net/addr';
+import { BROADCAST_IP, isValidIp } from '../../net/addr';
 import { eq6, isValidIp6, norm6 } from '../../net/ipv6';
 import { serverPools, type HttpFile } from '../../model/topology';
 import { t } from '../../i18n';
@@ -17,7 +17,7 @@ export function downloadList(files: HttpFile[] | undefined): string {
 }
 
 export class ServerDevice extends HostDevice {
-  readonly dhcpServer = new DhcpServer();
+  readonly dhcpServer = new DhcpServer(() => this.engine.clock);
   readonly dhcp6Server = new Dhcp6Server();
   readonly fileServer = new FileServer(this);
   readonly resolver = new IterativeResolver(this);
@@ -39,7 +39,7 @@ export class ServerDevice extends HostDevice {
     const m = udp.payload;
     if (s && udp.dstPort === 67 && m.kind === 'DHCP') {
       const pools = serverPools(s).filter((p) => p.enabled);
-      if (pools.length && this.hasIp()) serveDhcp(this, this.dhcpServer, pools, m, port, this.ip);
+      if (pools.length && this.hasIp()) serveDhcp(this, this.dhcpServer, pools, m, port, this.ip, pkt.kind === 'IPv4' && pkt.dst !== BROADCAST_IP);
       else this.drop(t('sim.server.dhcpOff', { op: m.op }));
       return;
     }
@@ -137,8 +137,8 @@ export class ServerDevice extends HostDevice {
       });
       tables.push({
         title: t('sim.common.dhcpLeases'),
-        head: [t('sim.common.mac'), t('sim.common.ip')],
-        rows: [...this.dhcpServer.leases],
+        head: [t('sim.common.mac'), t('sim.common.ip'), t('sim.common.leaseExpires')],
+        rows: this.dhcpServer.rows(),
       });
     }
     if (this.v6 && s?.dhcp6?.enabled) {

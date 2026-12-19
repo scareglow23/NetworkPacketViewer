@@ -1,5 +1,5 @@
 // Simulation ohne Oberfläche: Befehle auf Geräten ausführen und Ausgaben sammeln (für MCP und Tests).
-import { Engine } from './engine';
+import { Engine, formatClock } from './engine';
 import { HostDevice } from './devices/host';
 import { TCP_MSS } from './services';
 import type { Topology } from '../model/topology';
@@ -22,7 +22,7 @@ export interface HeadlessResult {
 
 /**
  * Führt Befehle nacheinander in einer Kopie des Netzes aus.
- * Unterstützt: ipconfig, ipconfig /renew, ping [-n N] <ziel>, tracert [-d] <ziel>, nslookup <name> [server], arp -a, browse <url>.
+ * Unterstützt: ipconfig, ipconfig /renew, ipconfig /release, lease, wait <Sekunden> (Uhr für DHCP-Leases), ping [-n N] <ziel>, tracert [-d] <ziel>, nslookup <name> [server], arp -a, browse <url>.
  */
 export function runCommands(topo: Topology, commands: CommandSpec[], opts: { maxEvents?: number } = {}): HeadlessResult {
   const engine = new Engine(structuredClone(topo));
@@ -61,7 +61,11 @@ export function runCommands(topo: Topology, commands: CommandSpec[], opts: { max
     switch (cmd) {
       case 'ipconfig':
         if ((args[0] ?? '').toLowerCase() === '/renew') dev.renew(print, done);
+        else if ((args[0] ?? '').toLowerCase() === '/release') dev.release(print);
         else dev.ipconfigLines().forEach(print);
+        break;
+      case 'lease':
+        dev.leaseLines().forEach(print);
         break;
       case 'ping': {
         let count = 4;
@@ -125,8 +129,26 @@ export function runCommands(topo: Topology, commands: CommandSpec[], opts: { max
         else print('Syntax: vpn connect <Gateway-IP> <Benutzer> <Passwort> | vpn disconnect');
         break;
       }
+      case 'wait':
+      case 'warte': {
+        // Uhr weiterdrehen (Sekunden), z. B. bis eine DHCP-Lease erneuert wird oder abläuft
+        const sec = Number(args[0]);
+        if (!(sec > 0)) {
+          print('Syntax: wait <Sekunden>');
+          break;
+        }
+        // Termine einzeln abarbeiten: Die Pakete eines Termins laufen durch, bevor der nächste kommt
+        const end = engine.clock + sec;
+        for (let next = engine.nextClockEvent(); next && next.at <= end; next = engine.nextClockEvent()) {
+          engine.advanceClock(next.at - engine.clock);
+          engine.runUntilIdle();
+        }
+        engine.advanceClock(end - engine.clock);
+        print(`Uhr jetzt ${formatClock(engine.clock)}`);
+        break;
+      }
       default:
-        print(`Unbekannter Befehl „${cmdRaw}“. Erlaubt: ipconfig, ipconfig /renew, ping, tracert, nslookup, arp -a, browse <url>, download <url>, vpn connect|disconnect.`);
+        print(`Unbekannter Befehl „${cmdRaw}“. Erlaubt: ipconfig, ipconfig /renew, ipconfig /release, lease, ping, tracert, nslookup, arp -a, browse <url>, download <url>, vpn connect|disconnect, wait <Sekunden>.`);
     }
     engine.runUntilIdle();
     return { device: cfg?.name ?? device, command, output };

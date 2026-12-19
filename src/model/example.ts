@@ -540,6 +540,28 @@ export function createDhcpDemo(): Topology {
 }
 
 /**
+ * DHCP mit Lease-Zeit: Ein Server vergibt Adressen für nur 2 Minuten. Im Echtzeitmodus sieht man, wie die Clients
+ * nach der Hälfte erneuern (T1, Unicast), ohne Antwort alle Server fragen (T2, Broadcast) und die Adresse am Ende
+ * verlieren. Dazu NAK (Bereich geändert) und RELEASE (ipconfig /release).
+ */
+export function createDhcpLeaseDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const srv = host('server', 460, 110, '192.168.1.10', '');
+  srv.name = t('examples.lease.server');
+  if (srv.services) {
+    srv.services.dhcp = { enabled: true, start: '192.168.1.100', count: 20, mask: '255.255.255.0', gateway: '', dns: '', leaseTime: 120 };
+    srv.services.dns.enabled = false;
+    srv.services.http.enabled = false;
+  }
+  const sw = add('switch', 460, 270);
+  const clients = [add('pc', 220, 450, (d) => (d.dhcpClient = true)), add('pc', 460, 470, (d) => (d.dhcpClient = true)), add('laptop', 700, 450, (d) => (d.dhcpClient = true))];
+  link(srv, 0, sw, 0);
+  clients.forEach((d, i) => link(d, 0, sw, i + 1));
+  topo.notes = [createNote('note', 790, 40, t('examples.lease.todo'))];
+  return topo;
+}
+
+/**
  * DNS: Drei Clients mit unterschiedlichem DNS-Server zum Vergleichen (nslookup, Browser).
  * - PC0 fragt den Schul-DNS: kennt die internen Namen und leitet alles andere an 8.8.8.8 weiter
  * - Notebook0 fragt direkt 8.8.8.8: Internetseiten ja, www.schule.lan nicht (kennt nur der Schul-DNS)
@@ -1038,6 +1060,7 @@ export const EXAMPLE_NETWORKS = {
   dns: createDnsDemo,
   dnsIterativWeb: createIterativeDnsWebDemo,
   dhcp: createDhcpDemo,
+  dhcpLease: createDhcpLeaseDemo,
   subnetze: createSubnetDemo,
   vlan: createVlanDemo,
   l3switch: createL3SwitchDemo,

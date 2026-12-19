@@ -34,6 +34,8 @@ import {
   MAX_FILE_SIZE,
   fileLine,
   parseFiles,
+  DEFAULT_LEASE,
+  MIN_LEASE,
 } from '../model/topology';
 import { randomMac } from '../net/addr';
 import { resolveLink, siteRoot } from './browser-url';
@@ -1591,8 +1593,20 @@ export class DeviceDialog {
         textField(t('dialog.mask'), pool.mask, (v) => ((pool.mask = v), this.commit()), { validate: isValidMask }),
         textField(t('dialog.gateway'), pool.gateway, (v) => ((pool.gateway = v), this.commit()), { validate: isValidIp }),
         textField(t('dialog.dns'), pool.dns, (v) => ((pool.dns = v), this.commit()), { validate: isValidIp }),
+        textField(
+          t('dialog.leaseTime'),
+          pool.leaseTime ? String(pool.leaseTime) : '',
+          (v) => {
+            const n = parseInt(v, 10);
+            if (n >= MIN_LEASE) pool.leaseTime = n;
+            else delete pool.leaseTime;
+            this.commit();
+          },
+          { validate: (v) => /^\d+$/.test(v) && Number(v) >= MIN_LEASE, placeholder: String(DEFAULT_LEASE) },
+        ),
       ),
       h('p', { class: 'muted' }, note),
+      h('p', { class: 'muted' }, t('dialog.leaseHint', { min: MIN_LEASE })),
     );
   }
 

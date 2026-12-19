@@ -86,7 +86,14 @@ export interface DhcpPoolConfig {
   mask: string;
   gateway: string;
   dns: string;
+  /** Lease-Dauer in Sekunden (Standard DEFAULT_LEASE = 1 Tag) */
+  leaseTime?: number;
 }
+
+/** Standard-Lease-Dauer eines DHCP-Bereichs: 1 Tag (wie bei vielen Routern) */
+export const DEFAULT_LEASE = 86400;
+/** Kürzeste einstellbare Lease-Dauer in Sekunden (kürzer wäre im Echtzeitmodus kaum zu verfolgen) */
+export const MIN_LEASE = 20;
 
 export interface DnsRecord {
   name: string;

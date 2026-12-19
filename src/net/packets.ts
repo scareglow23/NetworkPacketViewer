@@ -25,13 +25,16 @@ export interface IcmpMessage {
   original?: { dst: string; id: number; seq: number };
 }
 
-export type DhcpOp = 'DISCOVER' | 'OFFER' | 'REQUEST' | 'ACK' | 'DECLINE';
+export type DhcpOp = 'DISCOVER' | 'OFFER' | 'REQUEST' | 'ACK' | 'NAK' | 'DECLINE' | 'RELEASE';
 
 export interface DhcpMessage {
   kind: 'DHCP';
   op: DhcpOp;
   xid: number;
   clientMac: string;
+  /** CIADDR: eigene Adresse des Clients beim Erneuern (Renew/Rebind) und bei RELEASE */
+  clientIp?: string;
+  /** YIADDR (Antworten) bzw. gewünschte Adresse, Option 50 (REQUEST) */
   yourIp?: string;
   serverIp?: string;
   mask?: string;
@@ -40,6 +43,8 @@ export interface DhcpMessage {
   /** GIADDR: Adresse des DHCP-Relays (Router-Schnittstelle im Netz des Clients) */
   relayIp?: string;
   hops?: number;
+  /** Option 51: Lease-Dauer in Sekunden (OFFER/ACK) */
+  leaseTime?: number;
 }
 
 export interface DnsMessage {
@@ -392,7 +397,7 @@ export function isReply(f: Frame): boolean {
   if (l4.kind === 'UDP') {
     const m = l4.payload;
     if (m.kind === 'ESP') return false;
-    if (m.kind === 'DHCP') return m.op === 'OFFER' || m.op === 'ACK';
+    if (m.kind === 'DHCP') return m.op === 'OFFER' || m.op === 'ACK' || m.op === 'NAK';
     if (m.kind === 'DHCPv6') return m.op === 'ADVERTISE' || m.op === 'REPLY';
     if (m.kind === 'RIP') return false;
     return m.response;
@@ -484,7 +489,7 @@ function summarizePayload(f: Frame): string {
     const m = l4.payload;
     if (m.kind === 'IKE') return summarizeIke(m);
     if (m.kind === 'ESP') return t('pkt.espUdp', { src: p.src, dst: p.dst, spi: m.spi, inner: summarizePayload({ ...f, payload: m.inner }) });
-    if (m.kind === 'DHCP') return `DHCP ${m.op}${m.yourIp ? ' ' + m.yourIp : ''}${m.relayIp ? t('pkt.viaRelay', { relay: m.relayIp }) : ''}`;
+    if (m.kind === 'DHCP') return `DHCP ${m.op}${m.yourIp || m.clientIp ? ' ' + (m.yourIp ?? m.clientIp) : ''}${m.relayIp ? t('pkt.viaRelay', { relay: m.relayIp }) : ''}`;
     if (m.kind === 'DHCPv6') return `DHCPv6 ${m.op}${m.address ? ' ' + m.address : ''}${m.dns && !m.address && m.op === 'REPLY' ? ` (DNS ${m.dns})` : ''}`;
     if (m.kind === 'RIP') return t('pkt.rip', { n: m.routes.length, routes: m.routes.map((r) => `${r.network}/${maskBits(r.mask)} (${r.metric})`).join(', ') });
     const qt = m.qtype ?? 'A';
@@ -605,12 +610,14 @@ export function layers(f: Frame): Layer[] {
         [t('pkt.xid'), '0x' + m.xid.toString(16)],
         [t('pkt.clientMac'), m.clientMac],
       ];
+      if (m.clientIp) fields.push([t('pkt.clientIp'), m.clientIp]);
       if (m.relayIp) fields.push([t('pkt.relayAgent'), m.relayIp], ['Hops', String(m.hops ?? 0)]);
       if (m.yourIp) fields.push([t('pkt.offeredIp'), m.yourIp]);
       if (m.serverIp) fields.push([t('pkt.dhcpServer'), m.serverIp]);
       if (m.mask) fields.push([t('pkt.mask'), m.mask]);
       if (m.gateway) fields.push(['Gateway', m.gateway]);
       if (m.dns) fields.push([t('pkt.dnsServer'), m.dns]);
+      if (m.leaseTime) fields.push([t('pkt.leaseTime'), t('pkt.leaseTimeValue', { s: m.leaseTime, t1: m.leaseTime / 2, t2: m.leaseTime * 0.875 })]);
       out.push({ title: t('pkt.l7dhcp'), fields });
     } else if (m.kind === 'DHCPv6') {
       const fields: [string, string][] = [

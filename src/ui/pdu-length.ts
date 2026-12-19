@@ -28,6 +28,7 @@ export function dhcpLength(m: DhcpMessage): { length: number; options: number; p
   if (m.gateway) options += 6; // 3 Router
   if (m.dns) options += 6; // 6 DNS
   if (server) options += 6; // 51 Lease Time
+  if (server && m.leaseTime) options += 12; // 58 Renewal (T1), 59 Rebinding (T2)
   options += 1; // 255 End
   const raw = 236 + 4 + options;
   return { length: Math.max(raw, DHCP_MIN), options, padding: Math.max(0, DHCP_MIN - raw) };

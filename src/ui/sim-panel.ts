@@ -3,10 +3,13 @@ import type { App } from './app';
 import { h } from './dom';
 import { FILTER_PROTOS, frameColor, shownBy, IPV6_PROTOS, PROTO_COLORS, RIP_PROTOS, STP_PROTOS, VPN_PROTOS, type Frame, type Proto } from '../net/packets';
 import { eq6 } from '../net/ipv6';
-import type { LogEntry } from '../sim/engine';
+import { formatClock, formatDuration, type LogEntry } from '../sim/engine';
 import type { Topology } from '../model/topology';
 import { inbound, LAYER_NAMES } from './osi';
 import { t } from '../i18n';
+
+/** Die Uhr erscheint erst, wenn der nächste Termin höchstens so viele Sekunden entfernt ist */
+const CLOCK_HORIZON = 3600;
 
 export class SimPanel {
   private readonly modeRt: HTMLButtonElement;
@@ -40,6 +43,8 @@ export class SimPanel {
   private readonly closeMaxBtn: HTMLButtonElement;
   private readonly logToolbar: HTMLElement;
   private readonly filtersHome: HTMLElement;
+  private readonly clockRow: HTMLElement;
+  private readonly clockText: HTMLElement;
 
   constructor(
     private readonly app: App,
@@ -62,6 +67,10 @@ export class SimPanel {
     });
     this.simControls = h('div', { class: 'sim-controls' }, this.playBtn, stepBtn, h('label', { class: 'speed' }, t('simPanel.speed'), speed));
     this.timeEl = h('div', { class: 'muted' });
+    // Lease-Uhr (Sekunden): nur sichtbar, wenn etwas auf ihr ansteht (z. B. DHCP-Leases)
+    this.clockText = h('div', { class: 'muted clock-text' });
+    const skipBtn = h('button', { class: 'mini-btn', title: t('simPanel.clockSkipTitle'), onClick: () => app.skipClock() }, t('simPanel.clockSkip'));
+    this.clockRow = h('div', { class: 'sim-row clock-row' }, this.clockText, skipBtn);
     const resetBtn = h(
       'button',
       {
@@ -134,6 +143,7 @@ export class SimPanel {
       h('div', { class: 'segmented' }, this.modeRt, this.modeSim),
       this.simControls,
       h('div', { class: 'sim-row' }, this.timeEl, resetBtn),
+      this.clockRow,
       this.filtersHome,
       h('div', { class: 'log-head-row' }, this.logHead, this.maxBtn),
       this.logSection,
@@ -145,6 +155,16 @@ export class SimPanel {
         this.toggleMax();
       }
     });
+  }
+
+  /** Uhrzeit und nächster Termin (wird in Echtzeit jede Sekunde aufgerufen) */
+  renderClock(): void {
+    const e = this.app.engine;
+    const next = e.nextClockEvent();
+    // Nur zeigen, wenn bald etwas ansteht: Bei der Standard-Lease (1 Tag) wäre T1 erst in 12 Stunden
+    this.clockRow.hidden = !next || next.at - e.clock > CLOCK_HORIZON;
+    if (!next || next.at - e.clock > CLOCK_HORIZON) return;
+    this.clockText.textContent = t('simPanel.clock', { time: formatClock(e.clock), what: next.label, in: formatDuration(next.at - e.clock) });
   }
 
   private toggleMax(): void {
@@ -167,6 +187,7 @@ export class SimPanel {
     this.simControls.inert = !sim;
     this.playBtn.textContent = app.playing ? t('simPanel.pause') : t('simPanel.play');
     this.timeEl.textContent = t('simPanel.time', { time: app.engine.time, n: app.engine.inFlight().length });
+    this.renderClock();
     const simple = !!app.view.logSimple;
     this.simpleBtn.classList.toggle('active', simple);
     this.detailBtn.classList.toggle('active', !simple);

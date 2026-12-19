@@ -5,11 +5,11 @@ import type { Endpoint } from '../sim/engine';
 import type { DnsMessage, EspPacket, Frame, IkeMessage, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
 import { frameEsp, isNdp, NATT_PORT, shortBridge, summarize } from '../net/packets';
 import { isValidIp } from '../net/addr';
-import type { LogEntry } from '../sim/engine';
+import { formatDuration, type LogEntry } from '../sim/engine';
 import { encapsulation, hopChanges, inbound, isResponse, layerLabel, relabel, type LayerModel, previousHop, samePacket, segmentsAfter, type InStep, type Segment, type SenderRole } from './osi';
 import { L3Device, type MacFilterEntry } from '../sim/l3';
 import { L3SwitchDevice } from '../sim/devices/l3switch';
-import { DEVICE_LABELS } from '../model/topology';
+import { DEFAULT_LEASE, DEVICE_LABELS } from '../model/topology';
 import { t } from '../i18n';
 import { appText, dhcpLength, espLength, ethernetData, ikeLength, l4Length } from './pdu-length';
 import { prfHex } from '../sim/vpn';
@@ -178,14 +178,15 @@ function headers(f: Frame): Header[] {
       out.push(ikeHeader(m));
     } else if (m.kind === 'DHCP') {
       const server = m.op === 'OFFER' || m.op === 'ACK';
+      const lease = m.leaseTime ?? DEFAULT_LEASE;
       out.push({
         title: 'DHCP',
         width: 32,
         rows: [
-          [c('OP', server ? t('pdu.opReply') : t('pdu.opRequest'), 8), c('HTYPE', 1, 8), c('HLEN', 6, 8), c('HOPS', m.hops ?? 0, 8)],
+          [c('OP', server || m.op === 'NAK' ? t('pdu.opReply') : t('pdu.opRequest'), 8), c('HTYPE', 1, 8), c('HLEN', 6, 8), c('HOPS', m.hops ?? 0, 8)],
           [c(t('pdu.xid'), hex(m.xid, 8), 32)],
           [c('SECS', 0, 16), c('FLAGS', '0x8000 (Broadcast)', 16)],
-          [c(t('pdu.ciaddr'), '0.0.0.0', 32)],
+          [c(t('pdu.ciaddr'), m.clientIp ?? '0.0.0.0', 32)],
           [c(t('pdu.yiaddr'), m.yourIp ?? '0.0.0.0', 32)],
           [c(t('pdu.siaddr'), m.serverIp ?? '0.0.0.0', 32)],
           [c('GIADDR (Relay)', m.relayIp ?? '0.0.0.0', 32)],
@@ -194,11 +195,14 @@ function headers(f: Frame): Header[] {
         content: [
           t('pdu.optionsHead'),
           t('pdu.optMsgType', { op: m.op }),
+          m.op === 'REQUEST' && m.yourIp ? t('pdu.optRequested', { ip: m.yourIp }) : '',
           m.serverIp ? t('pdu.optServer', { ip: m.serverIp }) : '',
           m.mask ? t('pdu.optMask', { mask: m.mask }) : '',
           m.gateway ? t('pdu.optRouter', { gw: m.gateway }) : '',
           m.dns ? t('pdu.optDns', { dns: m.dns }) : '',
-          server ? t('pdu.optLease') : '',
+          server ? t('pdu.optLease', { s: lease, d: formatDuration(lease) }) : '',
+          server && m.leaseTime ? t('pdu.optT1', { s: lease / 2, d: formatDuration(lease / 2) }) : '',
+          server && m.leaseTime ? t('pdu.optT2', { s: lease * 0.875, d: formatDuration(lease * 0.875) }) : '',
           t('pdu.optEnd'),
           dhcpLength(m).padding ? t('pdu.dhcpPadding', { n: dhcpLength(m).padding }) : '',
         ]

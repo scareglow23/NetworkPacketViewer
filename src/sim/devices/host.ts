@@ -1,5 +1,5 @@
 // Endgerät (PC, Notebook, Handy): Ping, Tracert, DHCP-Client, DNS-Resolver, Browser (HTTP über TCP).
-import { L3Device } from '../l3';
+import { ARP_TIMEOUT, L3Device } from '../l3';
 import type { StatusTable } from '../device';
 import type { ArpPacket, Dhcp6Message, DhcpMessage, DnsMessage, EspPacket, HttpMessage, Icmp6Message, IcmpMessage, IpPacket, Ipv4Packet, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../../net/packets';
 import { RaClient } from '../vpn-ra';
@@ -9,6 +9,8 @@ import { BROADCAST_IP, BROADCAST_MAC, ZERO_MAC, isValidIp } from '../../net/addr
 import { ALL_ROUTERS, eq6, isValidIp6, multicastMac, norm6, slaacAddress, solicitedNode, stripZone, UNSPECIFIED } from '../../net/ipv6';
 import { t, tDyn } from '../../i18n';
 import type { WlanProblem } from '../../model/wireless';
+import { DEFAULT_LEASE } from '../../model/topology';
+import { formatClock, formatDuration } from '../engine';
 
 export type Print = (line: string) => void;
 
@@ -77,6 +79,22 @@ interface DhcpState {
   attempt: number;
   /** Bestätigtes Angebot, das gerade per ARP-Probe geprüft wird */
   offer?: DhcpMessage;
+  /** Neustart (INIT-REBOOT): Der Client fragt nur, ob er seine bisherige Adresse behalten darf */
+  reboot?: boolean;
+}
+
+/** Bezogene DHCP-Adresse mit Laufzeit (Uhrzeiten in Sekunden, siehe Engine.clock) */
+interface DhcpLease {
+  ip: string;
+  server: string;
+  obtained: number;
+  expires: number;
+  seconds: number;
+  /** Termine auf der Uhr: T1, Wiederholung, T2, Wiederholung, Ablauf */
+  timers: number[];
+  /** Laufende Erneuerung: Renew (Unicast an den Server) oder Rebind (Broadcast an alle Server) */
+  phase?: 'renew' | 'rebind';
+  xid?: number;
 }
 
 /** Wartezeit auf eine Antwort auf die ARP-Probe (RFC 5227), bevor die Adresse übernommen wird */
@@ -90,12 +108,14 @@ const WLAN_PROBLEM_DE: Record<WlanProblem, string> = {
   key: 'falsches Passwort',
 };
 const DHCP_MAX_ATTEMPTS = 4;
+const newXid = () => Math.floor(Math.random() * 0xffffff) + 1;
 
 export class HostDevice extends L3Device {
   private dnsWaiters = new Map<number, (msg: DnsMessage | null) => void>();
   private tcpConns = new Map<number, TcpConn>();
   private tcpClosing = new Map<number, TcpClosing>();
   private dhcp: DhcpState | null = null;
+  private lease: DhcpLease | null = null;
   /** VPN-Client (End-to-Site): Einwahl ins Firmennetz per „vpn connect“ */
   readonly vpnClient = new RaClient(
     {
@@ -129,6 +149,7 @@ export class HostDevice extends L3Device {
     this.tcpConns.clear();
     this.tcpClosing.clear();
     this.dhcp = null;
+    this.lease = null; // die Termine auf der Uhr löscht engine.reset()
     this.vpnClient.reset();
   }
 
@@ -703,6 +724,7 @@ export class HostDevice extends L3Device {
       return;
     }
     const port = this.cfg.ports[0];
+    this.stopLease();
     port.ip = '';
     this.cfg.gateway = '';
     this.cfg.dns = '';
@@ -713,7 +735,7 @@ export class HostDevice extends L3Device {
   private startDiscover(print: Print, done: () => void, attempt: number): void {
     if (this.dhcp) this.engine.clearTimer(this.dhcp.timer);
     const port = this.cfg.ports[0];
-    const xid = Math.floor(Math.random() * 0xffffff) + 1;
+    const xid = newXid();
     const timer = this.engine.setTimer(DHCP_TIMEOUT, () => {
       if (this.dhcp?.xid !== xid) return;
       this.dhcp = null;
@@ -784,6 +806,7 @@ export class HostDevice extends L3Device {
   /** Wie beim Neustart: per DHCP bezogene Adresse (samt Gateway und DNS) vergessen – statische Adressen bleiben */
   forgetLease(): void {
     if (!this.cfg.dhcpClient) return;
+    this.stopLease();
     this.cfg.ports[0].ip = '';
     this.cfg.gateway = '';
     this.cfg.dns = '';
@@ -795,11 +818,177 @@ export class HostDevice extends L3Device {
       print('Die Schnittstelle ist statisch konfiguriert – nichts freizugeben.');
       return;
     }
-    this.cfg.ports[0].ip = '';
+    // DHCPRELEASE an den Server: Er gibt die Adresse sofort wieder frei
+    const l = this.lease;
+    if (l && l.ip === this.ip && l.server) {
+      this.sendIp({
+        kind: 'IPv4',
+        src: l.ip,
+        dst: l.server,
+        ttl: 128,
+        payload: { kind: 'UDP', srcPort: 68, dstPort: 67, payload: { kind: 'DHCP', op: 'RELEASE', xid: newXid(), clientMac: this.cfg.ports[0].mac, clientIp: l.ip, serverIp: l.server } },
+      });
+    }
+    this.stopLease();
+    const drop = () => {
+      this.cfg.ports[0].ip = '';
+      this.cfg.gateway = '';
+      this.cfg.dns = '';
+      this.configUpdated();
+      this.engine.changed();
+    };
+    // Muss für RELEASE erst per ARP die MAC des Servers geholt werden, die Adresse bis zum Absenden behalten
+    const ip = this.ip;
+    const later = (n: number) =>
+      this.engine.setTimer(1, () => {
+        if (this.ip !== ip || this.lease) return; // inzwischen neu bezogen oder umgestellt
+        if (this.waiting().length && n < ARP_TIMEOUT) later(n + 1);
+        else drop();
+      });
+    if (this.waiting().length) later(0);
+    else drop();
+    print(l ? `DHCPRELEASE an ${l.server} gesendet. Die IP-Adresse wurde freigegeben.` : 'Die IP-Adresse wurde freigegeben.');
+  }
+
+  /**
+   * Nach dem Neuladen oder Einstecken des Kabels (INIT-REBOOT): Das Gerät hat noch eine DHCP-Adresse, aber keine
+   * bekannte Lease. Es fragt per Broadcast, ob es die Adresse behalten darf: ACK bestätigt, NAK schickt es zu DISCOVER.
+   */
+  rebootLease(): boolean {
+    const ip = this.ip;
+    if (!this.cfg.dhcpClient || !ip || isApipa(ip) || this.lease || this.dhcp) return false;
+    const xid = newXid();
+    const timer = this.engine.setTimer(DHCP_TIMEOUT, () => {
+      if (this.dhcp?.xid === xid) this.dhcp = null; // keine Antwort: Adresse vorerst behalten
+    });
+    this.dhcp = { xid, state: 'request', timer, print: () => {}, done: () => {}, attempt: 1, reboot: true };
+    this.sendDhcp({ kind: 'DHCP', op: 'REQUEST', xid, clientMac: this.cfg.ports[0].mac, yourIp: ip });
+    this.engine.changed();
+    return true;
+  }
+
+  /** Lease übernehmen und die Termine T1 (50 %), T2 (87,5 %) und Ablauf auf die Uhr legen */
+  private startLease(m: DhcpMessage): void {
+    this.stopLease();
+    const now = this.engine.clock;
+    const seconds = m.leaseTime && m.leaseTime > 0 ? m.leaseTime : DEFAULT_LEASE;
+    const lease: DhcpLease = { ip: m.yourIp ?? '', server: m.serverIp ?? '', obtained: now, expires: now + seconds, seconds, timers: [] };
+    this.lease = lease;
+    this.scheduleLease(lease);
+  }
+
+  private stopLease(): void {
+    if (this.lease) for (const id of this.lease.timers) this.engine.clearClockTimer(id);
+    this.lease = null;
+  }
+
+  private scheduleLease(l: DhcpLease): void {
+    for (const id of l.timers) this.engine.clearClockTimer(id);
+    l.timers = [];
+    const t1 = l.obtained + l.seconds * 0.5;
+    const t2 = l.obtained + l.seconds * 0.875;
+    const name = this.cfg.name;
+    const at = (time: number, fn: () => void, label: string) =>
+      l.timers.push(
+        this.engine.setClockTimer(time - this.engine.clock, () => {
+          // Gerät inzwischen gelöscht, neu angelegt oder umgestellt (statisch, andere Adresse): Lease ist hinfällig
+          if (this.lease !== l || this.engine.devices.get(this.cfg.id) !== this) return;
+          if (!this.cfg.dhcpClient || this.ip !== l.ip) {
+            this.stopLease();
+            return;
+          }
+          fn();
+        }, label),
+      );
+    at(t1, () => this.renewLease(l, 'renew'), t('host.leaseT1Label', { name }));
+    at((t1 + t2) / 2, () => this.renewLease(l, 'renew'), t('host.leaseRetryLabel', { name }));
+    at(t2, () => this.renewLease(l, 'rebind'), t('host.leaseT2Label', { name }));
+    at((t2 + l.expires) / 2, () => this.renewLease(l, 'rebind'), t('host.leaseRetryLabel', { name }));
+    at(l.expires, () => this.leaseExpired(l), t('host.leaseEndLabel', { name }));
+  }
+
+  /** Lease verlängern: Renew per Unicast an den eigenen Server, Rebind per Broadcast an alle */
+  private renewLease(l: DhcpLease, phase: 'renew' | 'rebind'): void {
+    const again = l.phase === phase;
+    l.phase = phase;
+    l.xid = newXid();
+    const msg: DhcpMessage = { kind: 'DHCP', op: 'REQUEST', xid: l.xid, clientMac: this.cfg.ports[0].mac, clientIp: l.ip };
+    const left = formatDuration(l.expires - this.engine.clock);
+    if (phase === 'renew') {
+      this.note(t(again ? 'host.leaseRenewAgain' : 'host.leaseRenew', { ip: l.ip, server: l.server, left }), 'DHCP', again ? undefined : 'neutral');
+      this.sendIp({ kind: 'IPv4', src: l.ip, dst: l.server, ttl: 128, payload: { kind: 'UDP', srcPort: 68, dstPort: 67, payload: msg } });
+    } else {
+      this.note(t(again ? 'host.leaseRebindAgain' : 'host.leaseRebind', { ip: l.ip, server: l.server, left }), 'DHCP');
+      this.sendIp({ kind: 'IPv4', src: l.ip, dst: BROADCAST_IP, ttl: 128, payload: { kind: 'UDP', srcPort: 68, dstPort: 67, payload: msg } }, 0);
+    }
+    this.engine.changed();
+  }
+
+  private onRenewReply(l: DhcpLease, m: DhcpMessage): void {
+    if (m.op === 'ACK' && m.yourIp === l.ip) {
+      const now = this.engine.clock;
+      l.server = m.serverIp ?? l.server;
+      l.phase = undefined;
+      l.xid = undefined;
+      l.obtained = now;
+      l.seconds = m.leaseTime && m.leaseTime > 0 ? m.leaseTime : l.seconds;
+      l.expires = now + l.seconds;
+      this.scheduleLease(l);
+      this.engine.result(this.cfg.id, t('host.leaseExtended', { ip: l.ip, until: formatClock(l.expires) }), 'ok', 'DHCP');
+      this.note(t('host.leaseExtended', { ip: l.ip, until: formatClock(l.expires) }), 'DHCP', 'good');
+      this.engine.changed();
+    } else if (m.op === 'NAK') {
+      this.note(t('host.dhcpNak', { ip: l.ip }), 'DHCP');
+      this.loseLease();
+    } else {
+      this.drop(t('host.dhcpUnexpected', { op: m.op }));
+    }
+  }
+
+  /** Lease abgelaufen: Adresse aufgeben und neu suchen (DISCOVER, ohne Server am Ende APIPA) */
+  private leaseExpired(l: DhcpLease): void {
+    this.note(t('host.leaseExpired', { ip: l.ip }), 'DHCP');
+    this.engine.result(this.cfg.id, t('host.leaseExpired', { ip: l.ip }), 'fail', 'DHCP');
+    this.loseLease();
+  }
+
+  private loseLease(): void {
+    this.stopLease();
+    const port = this.cfg.ports[0];
+    port.ip = '';
     this.cfg.gateway = '';
     this.cfg.dns = '';
     this.configUpdated();
-    print('Die IP-Adresse wurde freigegeben.');
+    this.startDiscover(() => {}, () => {}, 1);
+  }
+
+  /** Befehl „lease“: die DHCP-Lease mit allen Zeitpunkten (eigener Befehl des Simulators, kein Windows-Befehl) */
+  leaseLines(): string[] {
+    const p = this.cfg.ports[0];
+    const l = this.lease;
+    if (!this.cfg.dhcpClient) return ['Die Schnittstelle ist statisch konfiguriert, es gibt keine DHCP-Lease.'];
+    if (!l || l.ip !== p.ip) return [isApipa(p.ip) ? `Keine DHCP-Lease: ${p.ip} ist eine APIPA-Adresse.` : 'Keine DHCP-Lease vorhanden.'];
+    const now = this.engine.clock;
+    const phase = l.phase === 'renew' ? 'läuft (Renew, Unicast an den Server)' : l.phase === 'rebind' ? 'läuft (Rebind, Broadcast an alle Server)' : '';
+    return [
+      `DHCP-Lease ${p.name}:`,
+      '',
+      `   IPv4-Adresse  . . . . . . : ${l.ip}`,
+      `   DHCP-Server . . . . . . . : ${l.server}`,
+      `   Lease-Dauer . . . . . . . : ${l.seconds} s (${formatDuration(l.seconds)})`,
+      `   Lease erhalten  . . . . . : ${formatClock(l.obtained)}`,
+      `   Erneuern (T1, 1/2)  . . . : ${formatClock(l.obtained + l.seconds * 0.5)}`,
+      `   Rebinding (T2, 7/8) . . . : ${formatClock(l.obtained + l.seconds * 0.875)}`,
+      `   Lease läuft ab  . . . . . : ${formatClock(l.expires)} (noch ${formatDuration(l.expires - now)})`,
+      ...(phase ? [`   Erneuerung  . . . . . . . : ${phase}`] : []),
+      `   Uhr jetzt . . . . . . . . : ${formatClock(now)}`,
+    ];
+  }
+
+  /** Lease-Daten für Status und Tests */
+  leaseInfo(): { ip: string; server: string; obtained: number; expires: number; seconds: number; phase?: 'renew' | 'rebind' } | null {
+    const l = this.lease;
+    return l ? { ip: l.ip, server: l.server, obtained: l.obtained, expires: l.expires, seconds: l.seconds, phase: l.phase } : null;
   }
 
   private sendDhcp(msg: DhcpMessage): void {
@@ -812,6 +1001,24 @@ export class HostDevice extends L3Device {
   private onDhcpReply(m: DhcpMessage): void {
     const d = this.dhcp;
     const port = this.cfg.ports[0];
+    const l = this.lease;
+    if (l?.xid !== undefined && m.xid === l.xid && m.clientMac === port.mac) {
+      this.onRenewReply(l, m);
+      return;
+    }
+    if (d && m.xid === d.xid && m.clientMac === port.mac && m.op === 'NAK') {
+      // Server lehnt ab (Adresse passt nicht mehr): ganz von vorn mit DISCOVER
+      this.engine.clearTimer(d.timer);
+      this.dhcp = null;
+      d.print(`Ablehnung (NAK) von ${m.serverIp ?? '?'}: Die Adresse darf nicht verwendet werden.`);
+      this.note(t('host.dhcpNak', { ip: d.reboot ? this.ip : (d.offer?.yourIp ?? '') }), 'DHCP');
+      port.ip = '';
+      this.cfg.gateway = '';
+      this.cfg.dns = '';
+      this.configUpdated();
+      this.startDiscover(d.print, d.done, 1);
+      return;
+    }
     if (!d || m.xid !== d.xid || m.clientMac !== port.mac) {
       this.drop(t('host.dhcpOther', { op: m.op, mac: m.clientMac }));
       return;
@@ -820,6 +1027,10 @@ export class HostDevice extends L3Device {
       d.state = 'request';
       d.print(`Angebot (OFFER) von ${m.serverIp}: ${m.yourIp}`);
       this.sendDhcp({ kind: 'DHCP', op: 'REQUEST', xid: d.xid, clientMac: port.mac, yourIp: m.yourIp, serverIp: m.serverIp });
+    } else if (m.op === 'ACK' && d.state === 'request' && m.yourIp && d.reboot) {
+      // Neustart: Die bisherige Adresse ist bestätigt, keine ARP-Probe nötig
+      this.engine.clearTimer(d.timer);
+      this.applyLease(d, m);
     } else if (m.op === 'ACK' && d.state === 'request' && m.yourIp) {
       // Vor dem Übernehmen per ARP prüfen, ob die Adresse frei ist (RFC 2131 / 5227)
       this.engine.clearTimer(d.timer);
@@ -844,7 +1055,8 @@ export class HostDevice extends L3Device {
     this.cfg.gateway = m.gateway ?? '';
     this.cfg.dns = m.dns ?? '';
     this.configUpdated();
-    d.print(`Keine Antwort auf die ARP-Probe – Adresse ${port.ip} wird verwendet.`);
+    this.startLease(m);
+    d.print(d.reboot ? `Adresse ${port.ip} vom Server bestätigt.` : `Keine Antwort auf die ARP-Probe – Adresse ${port.ip} wird verwendet.`);
     this.engine.result(this.cfg.id, t('host.dhcpOk', { ip: port.ip }), 'ok', 'DHCP');
     d.print('');
     this.ipconfigLines().forEach(d.print);
@@ -1030,6 +1242,14 @@ export class HostDevice extends L3Device {
           [t('host.stMask'), p.ip ? p.mask : '–'],
           [t('host.stGateway'), this.cfg.gateway || '–'],
           [t('host.stDns'), this.cfg.dns || '–'],
+          ...(this.lease && this.lease.ip === p.ip
+            ? [
+                [t('host.stDhcpServer'), this.lease.server],
+                [t('host.stLeaseObtained'), `${formatClock(this.lease.obtained)} (${formatDuration(this.lease.seconds)})`],
+                [t('host.stLeaseExpires'), formatClock(this.lease.expires)],
+                ...(this.lease.phase ? [[t('host.stLeasePhase'), t(this.lease.phase === 'renew' ? 'host.stRenewing' : 'host.stRebinding')]] : []),
+              ]
+            : []),
         ],
       },
       ...this.vpnStatus(),

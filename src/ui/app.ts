@@ -1453,6 +1453,13 @@ export class App {
     this.renderAll();
   }
 
+  /** Lease-Uhr bis zum nächsten Termin vorspulen (z. B. T1 eines Clients) */
+  skipClock(): void {
+    if (!this.engine.skipToNextClockEvent()) return;
+    this.sim.renderClock();
+    this.scheduleUi();
+  }
+
   resetSim(): void {
     this.engine.reset();
     for (const d of this.topo.devices) {
@@ -1584,8 +1591,18 @@ export class App {
     if (s) this.pdu.open({ frame: s.frame, title: s.title, link: s.link, sentAt: s.sentAt, phase: s.phase, sender: s.sender });
   }
 
+  private lastFrame = 0;
+
   private loop = (now: number): void => {
     const e = this.engine;
+    // Lease-Uhr: läuft in Echtzeit mit der echten Zeit (Hintergrund-Tab: höchstens 1 s je Bild), im Simulationsmodus steht sie
+    const dt = this.lastFrame ? Math.min(1, (now - this.lastFrame) / 1000) : 0;
+    this.lastFrame = now;
+    if (this.mode === 'realtime' && dt > 0) {
+      const sec = Math.floor(e.clock);
+      e.advanceClock(dt);
+      if (Math.floor(e.clock) !== sec) this.sim.renderClock();
+    }
     if (!this.anim) {
       const run = this.mode === 'realtime' || this.playing || this.stepRequested;
       // Nächster Schritt, Abspielen oder Echtzeit: stehen gebliebene Markierungen (angekommen/verworfen) entfernen
@@ -1758,8 +1775,13 @@ export class App {
   /** Holt automatisch eine Adresse per DHCP, wenn das Gerät auf DHCP steht und verbunden ist. */
   autoDhcp(id: string): void {
     const dev = this.engine.device(id);
-    if (!(dev instanceof HostDevice) || !dev.cfg.dhcpClient || dev.hasIp() || dev.dhcpRunning) return;
+    if (!(dev instanceof HostDevice) || !dev.cfg.dhcpClient || dev.dhcpRunning) return;
     if (!this.engine.peerOf(id, 0) || this.terminal(id).busy) return;
+    // Adresse noch da (z. B. nach dem Neuladen), aber keine Lease bekannt: beim Server bestätigen lassen
+    if (dev.hasIp()) {
+      if (!dev.leaseInfo()) dev.rebootLease();
+      return;
+    }
     executeCommand(this, id, 'ipconfig /renew');
   }
 

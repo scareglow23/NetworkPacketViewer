@@ -53,7 +53,7 @@ const FORMAT_DOC = `# NetworkPacketViewer – Netz-Format (für build_network, s
 Gerätetypen und Felder (alle optional außer name/type; x/y optional → automatisches Layout):
 - pc | laptop | phone | server:  "ip", "mask", "gateway", "dns", "dhcp": true (DHCP-Client),
                                   "browser": "dateien.schule.lan" (Adresse, die im Browser schon eingetragen ist)
-- server zusätzlich:  "services": { "dhcp": {name,start,count,mask,gateway,dns} | [mehrere Bereiche, je Netz einer] | false,
+- server zusätzlich:  "services": { "dhcp": {name,start,count,mask,gateway,dns,leaseTime (Sekunden, Standard 86400)} | [mehrere Bereiche, je Netz einer] | false,
                                     "dns": [ {"name":"www.schule.lan","ip":"192.168.1.10"}, {"name":"x.lan","cname":"www.schule.lan"},
                                              {"name":"de","ns":"a.nic.de"} (Delegation, Adresse von a.nic.de als eigener Eintrag) ] | false,
                                     "dnsMode": "iterative", "rootHint": "198.51.100.10" (Resolver fragt selbst Root, TLD, Auth),
@@ -66,7 +66,7 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
                     "Gi0/1": {"ip":"192.168.2.1","relay":"192.168.1.10"},   // relay = DHCP-Relay → Server-IP
                     "WAN":   {"ip":"203.0.113.2"} },
     "defaultRoute": "203.0.113.1" (= statische Route 0.0.0.0 0.0.0.0 203.0.113.1), "routes": [{"network":"10.0.0.0","mask":"255.0.0.0","nextHop":"192.168.2.2"}],
-    "nat": true (PAT am WAN-Port), "dhcpPool": {start,count,mask,gateway,dns}
+    "nat": true (PAT am WAN-Port), "dhcpPool": {start,count,mask,gateway,dns,leaseTime}
     "portForwards": [ {"proto":"tcp","port":80,"to":"172.16.0.10:80"} ] (mit "nat": Destination NAT/Portweiterleitung –
                  Pakete an WAN-Adresse:port gehen an den inneren Server, Antworten bekommen die WAN-Adresse; die Firewall
                  prüft danach, Regeln also mit der inneren Adresse)
@@ -194,7 +194,7 @@ async function main(): Promise<void> {
     {
       title: 'Simulieren',
       description:
-        'Führt Befehle in der echten NetworkPacketViewer-Simulation aus und liefert die Ausgaben plus die Paket-Ereignisse. Endgeräte: ping [-n N], tracert, nslookup, ipconfig, ipconfig /renew, arp -a, browse <url>, download <url>, vpn connect <gateway> <user> <passwort>, vpn disconnect. Jedes Gerät (auch Switch/Router): status (ARP-, MAC-, Routing-, NAT-, STP-Tabellen). Ideal, um ein Netz vor dem Speichern zu testen.',
+        'Führt Befehle in der echten NetworkPacketViewer-Simulation aus und liefert die Ausgaben plus die Paket-Ereignisse. Endgeräte: ping [-n N], tracert, nslookup, ipconfig, ipconfig /renew, ipconfig /release, lease (DHCP-Lease mit T1, T2, Ablauf), wait <Sekunden> (Uhr weiterdrehen: DHCP-Leases erneuern oder laufen ab), arp -a, browse <url>, download <url>, vpn connect <gateway> <user> <passwort>, vpn disconnect. Jedes Gerät (auch Switch/Router): status (ARP-, MAC-, Routing-, NAT-, STP-Tabellen). Ideal, um ein Netz vor dem Speichern zu testen.',
       inputSchema: {
         spec: z.any().optional().describe('Netzbeschreibung (alternativ path)'),
         path: z.string().optional().describe('Netz- oder Aufgabendatei (.json/.pva/.pvr)'),

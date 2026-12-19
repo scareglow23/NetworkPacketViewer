@@ -56,6 +56,14 @@ export interface LogEntry {
   result?: 'ok' | 'fail' | 'info';
 }
 
+interface ClockTimer {
+  id: number;
+  /** Uhrzeit in Sekunden */
+  at: number;
+  fn: () => void;
+  label: string;
+}
+
 interface Timer {
   id: number;
   time: number;
@@ -115,6 +123,13 @@ export class Engine {
   private deliveries: Delivery[] = [];
   private timers = new Map<number, Timer>();
   private seq = 0;
+  /**
+   * Uhr in Sekunden für lange Zeiten wie DHCP-Leases. Sie läuft getrennt von den Paketschritten (time):
+   * In Echtzeit treibt die Oberfläche sie mit der echten Zeit an, im Simulationsmodus wird vorgespult.
+   * Ihre Termine zählen nicht als ausstehende Arbeit, runUntilIdle bleibt also endlich.
+   */
+  clock = 0;
+  private clockTimers = new Map<number, ClockTimer>();
   private listeners = new Set<() => void>();
 
   constructor(public topo: Topology) {
@@ -191,6 +206,8 @@ export class Engine {
     this.devices.clear();
     this.deliveries = [];
     this.timers.clear();
+    this.clock = 0;
+    this.clockTimers.clear();
     this.log = [];
     this.alerts.length = 0;
     this.time = 0;
@@ -339,6 +356,50 @@ export class Engine {
     this.timers.delete(id);
   }
 
+  /** Termin auf der Uhr (Sekunden), z. B. Lease erneuern; label erscheint als „nächstes Ereignis“ */
+  setClockTimer(delaySec: number, fn: () => void, label = ''): number {
+    const id = ++this.seq;
+    this.clockTimers.set(id, { id, at: this.clock + Math.max(0, delaySec), fn, label });
+    return id;
+  }
+
+  clearClockTimer(id: number | undefined): void {
+    if (id !== undefined) this.clockTimers.delete(id);
+  }
+
+  /** Nächster Termin auf der Uhr (oder null) */
+  nextClockEvent(): { at: number; label: string } | null {
+    let next: ClockTimer | null = null;
+    for (const c of this.clockTimers.values()) if (!next || c.at < next.at || (c.at === next.at && c.id < next.id)) next = c;
+    return next ? { at: next.at, label: next.label } : null;
+  }
+
+  /** Uhr um sec Sekunden weiterdrehen; fällige Termine laufen der Reihe nach (ihre Pakete werden normal verschickt) */
+  advanceClock(sec: number): void {
+    const target = this.clock + Math.max(0, sec);
+    let fired = false;
+    for (;;) {
+      let next: ClockTimer | null = null;
+      for (const c of this.clockTimers.values()) if (c.at <= target && (!next || c.at < next.at || (c.at === next.at && c.id < next.id))) next = c;
+      if (!next) break;
+      this.clockTimers.delete(next.id);
+      this.clock = Math.max(this.clock, next.at);
+      next.fn();
+      fired = true;
+    }
+    this.clock = target;
+    // Nur bei ausgelösten Terminen: In Echtzeit läuft die Uhr in jedem Bild weiter
+    if (fired) this.changed();
+  }
+
+  /** Bis zum nächsten Termin vorspulen (Simulationsmodus, Tests) */
+  skipToNextClockEvent(): boolean {
+    const next = this.nextClockEvent();
+    if (!next) return false;
+    this.advanceClock(next.at - this.clock);
+    return true;
+  }
+
   /** Meldung ohne Paket; tone: good = grün, neutral = erklärend, sonst rot (Problem) */
   note(device: string, info: string, proto?: Proto, tone?: NoteTone): void {
     this.pushLog({ time: this.time, at: this.name(device), info, ...(proto ? { proto } : {}), ...(tone === 'good' ? { good: true } : tone === 'neutral' ? { neutral: true } : {}) });
@@ -430,6 +491,8 @@ export class Engine {
   reset(): void {
     this.deliveries = [];
     this.timers.clear();
+    this.clockTimers.clear();
+    this.clock = 0;
     this.log = [];
     this.alerts.length = 0;
     this.time = 0;
@@ -457,4 +520,19 @@ export class Engine {
   markDropped(reason: string): void {
     if (this.current && !this.current.dropped) this.current.dropped = reason;
   }
+}
+
+/** Uhrzeit der Lease-Uhr als h:mm:ss */
+export function formatClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Dauer kurz und lesbar: 45 s, 2 min, 1 min 30 s, 1 h, 1 Tag */
+export function formatDuration(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  if (s % 86400 === 0 && s >= 86400) return s === 86400 ? '1 d' : `${s / 86400} d`;
+  if (s % 3600 === 0 && s >= 3600) return `${s / 3600} h`;
+  if (s >= 60) return s % 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s / 60} min`;
+  return `${s} s`;
 }

@@ -528,7 +528,7 @@ export function isResponse(req: Frame, res: Frame): boolean {
     if (m.kind === 'DNS' && n.kind === 'DNS') return !m.response && n.response && m.id === n.id && m.name === n.name;
     if (m.kind === 'DHCP' && n.kind === 'DHCP') {
       const next: Record<string, string> = { DISCOVER: 'OFFER', REQUEST: 'ACK' };
-      return m.xid === n.xid && next[m.op] === n.op;
+      return m.xid === n.xid && (next[m.op] === n.op || (m.op === 'REQUEST' && n.op === 'NAK'));
     }
     if (m.kind === 'DHCPv6' && n.kind === 'DHCPv6') {
       const next: Record<string, string> = { SOLICIT: 'ADVERTISE', REQUEST: 'REPLY', 'INFORMATION-REQUEST': 'REPLY' };

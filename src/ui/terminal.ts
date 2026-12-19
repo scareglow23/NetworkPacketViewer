@@ -9,6 +9,7 @@ const HELP = [
   '  ipconfig              IP-Konfiguration anzeigen',
   '  ipconfig /renew       Adresse per DHCP anfordern',
   '  ipconfig /release     DHCP-Adresse freigeben',
+  '  lease                 DHCP-Lease anzeigen (Server, T1, T2, Ablauf)',
   '  ping [-n Anzahl] <Ziel>   Erreichbarkeit testen (IPv4/IPv6-Adresse oder Name)',
   '  tracert [-d] <Ziel>   Weg zum Ziel verfolgen (-d: ohne Gerätenamen)',
   '  nslookup <Name> [Server]  Namen per DNS auflösen (optional bei einem bestimmten Server)',
@@ -130,6 +131,9 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
       }
       break;
     }
+    case 'lease':
+      dev.leaseLines().forEach(print);
+      break;
     case 'ping': {
       let count = 4;
       const rest = [...args];

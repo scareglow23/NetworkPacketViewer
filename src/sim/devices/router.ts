@@ -61,7 +61,7 @@ interface NatEntry {
 
 export class RouterDevice extends L3Device {
   protected defaultTtl = 255;
-  readonly dhcpServer = new DhcpServer();
+  readonly dhcpServer = new DhcpServer(() => this.engine.clock);
   readonly dhcp6Server = new Dhcp6Server();
   private natOut = new Map<string, NatEntry>();
   private natIn = new Map<string, NatEntry>();
@@ -889,7 +889,7 @@ export class RouterDevice extends L3Device {
     }
 
     // 1) Antwort eines DHCP-Servers an dieses Relay → als Broadcast ins Netz des Clients
-    if ((m.op === 'OFFER' || m.op === 'ACK') && m.relayIp && this.isLocalIp(m.relayIp)) {
+    if ((m.op === 'OFFER' || m.op === 'ACK' || m.op === 'NAK') && m.relayIp && this.isLocalIp(m.relayIp)) {
       const out = this.cfg.ports.findIndex((p) => p.ip === m.relayIp);
       if (out < 0) return;
       this.note(t('sim.router.relayBack', { op: m.op, server: pkt.src, port: this.cfg.ports[out].name }));
@@ -900,7 +900,7 @@ export class RouterDevice extends L3Device {
       return;
     }
 
-    if (!this.portConfigured(port) || (m.op !== 'DISCOVER' && m.op !== 'REQUEST' && m.op !== 'DECLINE')) {
+    if (!this.portConfigured(port) || (m.op !== 'DISCOVER' && m.op !== 'REQUEST' && m.op !== 'DECLINE' && m.op !== 'RELEASE')) {
       this.drop(t('sim.router.dhcpIgnored', { op: m.op }));
       return;
     }
@@ -909,7 +909,7 @@ export class RouterDevice extends L3Device {
     // 2) Eigener DHCP-Server: bedient nur das Netz, in dem der Pool liegt
     const pool = this.cfg.dhcpPool;
     if (pool?.enabled && isValidIp(pool.start) && sameSubnet(pool.start, iface.ip, iface.mask)) {
-      serveDhcp(this, this.dhcpServer, [pool], m, port, iface.ip);
+      serveDhcp(this, this.dhcpServer, [pool], m, port, iface.ip, pkt.dst !== BROADCAST_IP);
       return;
     }
 
@@ -1089,7 +1089,7 @@ export class RouterDevice extends L3Device {
       });
     }
     if (this.cfg.dhcpPool?.enabled) {
-      tables.push({ title: t('sim.common.dhcpLeases'), head: [t('sim.common.mac'), t('sim.common.ip')], rows: [...this.dhcpServer.leases] });
+      tables.push({ title: t('sim.common.dhcpLeases'), head: [t('sim.common.mac'), t('sim.common.ip'), t('sim.common.leaseExpires')], rows: this.dhcpServer.rows() });
     }
     if (this.v6 && this.cfg.dhcp6Pool?.enabled) {
       tables.push({ title: t('sim.common.dhcp6Leases'), head: [t('sim.common.clientMac'), t('sim.common.ip6')], rows: [...this.dhcp6Server.leases] });
