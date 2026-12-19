@@ -1,6 +1,6 @@
 // Standard-Webseiten werden beim Laden in die aktuelle Sprache übersetzt, eigene Seiten und Namen bleiben.
 import { describe, expect, it } from 'vitest';
-import { createDmzDemo, createExample, dmzPage } from '../src/model/example';
+import { createDmzDemo, createExample, createIterativeDnsWebDemo, createDownloadDemo, dmzPage } from '../src/model/example';
 import { localizeDefaults } from '../src/model/localize';
 import { createDevice, defaultPage } from '../src/model/topology';
 import { getLang, inLang } from '../src/i18n';
@@ -33,5 +33,18 @@ describe('Standardtexte übersetzen', () => {
     web.services!.http.page = '<h1>My own page</h1>';
     localizeDefaults(topo);
     expect(web.services!.http.page).toBe('<h1>My own page</h1>');
+  });
+
+  it('Notizen, Bereiche und Webseiten der Beispiele werden übersetzt, geänderte bleiben', () => {
+    for (const build of [createIterativeDnsWebDemo, createDownloadDemo]) {
+      const topo = inLang('en', build);
+      const de = build();
+      topo.notes![0].text += ' (eigene Ergänzung)';
+      const own = topo.notes![0].text;
+      localizeDefaults(topo);
+      expect(topo.notes![0].text).toBe(own);
+      expect(topo.notes!.slice(1).map((n) => n.text)).toEqual(de.notes!.slice(1).map((n) => n.text));
+      expect(topo.devices.map((d) => d.services?.http.page)).toEqual(de.devices.map((d) => d.services?.http.page));
+    }
   });
 });
