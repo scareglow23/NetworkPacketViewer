@@ -94,6 +94,11 @@ export interface DnsRecord {
   ip: string;
   /** CNAME (Alias): der Name zeigt auf diesen anderen Namen, z. B. ftp.firma.example → ftp1.firma.example */
   cname?: string;
+  /**
+   * NS (Delegation): die Zone (name) wird von diesem Nameserver verwaltet, z. B. de NS a.nic.de.
+   * Ziel ist ein Name (seine Adresse steht als A/AAAA-Eintrag daneben, „Glue“) oder direkt eine IP.
+   */
+  ns?: string;
 }
 
 /** Datei zum Herunterladen am Webserver: http://server/<name>, Größe in Byte */
@@ -125,7 +130,14 @@ export interface ServicesConfig {
   dhcp: DhcpPoolConfig;
   /** Weitere DHCP-Bereiche, z. B. für Netze hinter einem DHCP-Relay */
   dhcpExtra?: DhcpPoolConfig[];
-  dns: { enabled: boolean; records: DnsRecord[] };
+  dns: {
+    enabled: boolean;
+    records: DnsRecord[];
+    /** forward (Standard): unbekannte Namen beim eigenen DNS-Server nachfragen; iterative: selbst über Root, TLD und Auth auflösen */
+    mode?: 'forward' | 'iterative';
+    /** Iterativ: Adresse des Root-Servers (Root Hint) */
+    rootHint?: string;
+  };
   http: { enabled: boolean; page: string; files?: HttpFile[] };
   /** DHCPv6-Server (nur bei eingeschaltetem IPv6 wirksam) */
   dhcp6?: Dhcp6PoolConfig;

@@ -2,9 +2,11 @@
 import { HostDevice } from './host';
 import type { StatusTable } from '../device';
 import type { IpPacket, TcpSegment, UdpDatagram } from '../../net/packets';
-import { DhcpServer, Dhcp6Server, FileServer, escapeHtml, lookupDns, replyDns, serveDhcp, serveDhcp6, serveHttp } from '../services';
+import { DhcpServer, Dhcp6Server, FileServer, escapeHtml, lookupDelegation, lookupDns, replyDns, serveDhcp, serveDhcp6, serveHttp } from '../services';
+import { IterativeResolver } from '../dns-resolver';
+import { isValidIp } from '../../net/addr';
+import { eq6, isValidIp6, norm6 } from '../../net/ipv6';
 import { serverPools, type HttpFile } from '../../model/topology';
-import { eq6 } from '../../net/ipv6';
 import { t } from '../../i18n';
 
 /** Platzhalter {{downloads}}: alle Dateien des Webservers als Links (ein Klick im Browser lädt sie herunter) */
@@ -18,12 +20,14 @@ export class ServerDevice extends HostDevice {
   readonly dhcpServer = new DhcpServer();
   readonly dhcp6Server = new Dhcp6Server();
   readonly fileServer = new FileServer(this);
+  readonly resolver = new IterativeResolver(this);
 
   reset(): void {
     super.reset();
     this.dhcpServer.reset();
     this.dhcp6Server.reset();
     this.fileServer.reset();
+    this.resolver.reset();
   }
 
   protected servesDhcp6(): boolean {
@@ -50,18 +54,56 @@ export class ServerDevice extends HostDevice {
         return;
       }
       const qtype = m.qtype ?? 'A';
+      // rd fehlt bei älteren Anfragen: dann wie bisher rekursiv
+      const rd = m.rd !== false;
       const local = lookupDns(s.dns.records, m.name, qtype);
+      // 1. Eigener Eintrag (auch CNAME): autoritative Antwort
+      if (local.answer || (local.chain.length && (!local.pending || !rd))) {
+        replyDns(this, pkt, udp, m, local.answer, local.chain, { aa: true });
+        return;
+      }
+      // 2. Delegation (NS-Eintrag) für den Namen: Verweis auf den zuständigen Nameserver
+      const deleg = lookupDelegation(s.dns.records, local.pending ?? m.name);
+      const toSelf = deleg?.ns.some((n) => this.isMine(n)) || deleg?.glue.some((g) => this.isMine(g.ip));
+      if (deleg && !toSelf && !local.chain.length) {
+        this.note(t('sim.server.dnsReferral', { name: m.name, zone: deleg.zone, ns: deleg.ns.join(', ') }));
+        replyDns(this, pkt, udp, m, null, [], {
+          authority: deleg.ns.map((ns) => ({ zone: deleg.zone, ns })),
+          ...(deleg.glue.length ? { additional: deleg.glue } : {}),
+        });
+        return;
+      }
+      // 3. Iterativer Resolver: selbst über Root, TLD und autoritativen Server auflösen
+      const root = s.dns.rootHint?.trim() ?? '';
+      if (rd && s.dns.mode === 'iterative') {
+        if (!isValidIp(root) && !isValidIp6(root)) {
+          this.note(t('sim.server.dnsNoRootHint'));
+          replyDns(this, pkt, udp, m, null, local.chain);
+          return;
+        }
+        this.resolver.resolve(isValidIp6(root) ? norm6(root) : root, local.pending ?? m.name, qtype, (ip, chain) =>
+          replyDns(this, pkt, udp, m, ip, [...local.chain, ...chain], ip ? {} : { nxdomain: true }),
+        );
+        return;
+      }
+      // 4. Weiterleitung (rekursiv) an den eigenen DNS-Server, aber nur wenn der Fragende das will
       const upstream = this.dnsServer();
-      const isSelf = !upstream || this.isLocalIp(upstream) || (this.v6 && this.isLocalIp6(upstream)) || eq6(upstream, this.global6(0) ?? undefined);
-      if (local.answer || isSelf || (local.chain.length && !local.pending)) {
-        replyDns(this, pkt, udp, m, local.answer, local.chain);
-      } else {
+      const isSelf = !upstream || this.isMine(upstream);
+      if (rd && !isSelf) {
         // Unbekannter Name (oder CNAME auf einen fremden Namen): beim eigenen DNS-Server nachfragen (z. B. 8.8.8.8 im Internet)
         this.resolve(local.pending ?? m.name, (ip, chain = []) => replyDns(this, pkt, udp, m, ip, [...local.chain, ...chain]), qtype);
+        return;
       }
+      // 5. Nicht bekannt, kein Verweis: Name gibt es nicht
+      replyDns(this, pkt, udp, m, null, local.chain, rd ? {} : { aa: true, nxdomain: true });
       return;
     }
     super.onUdp(pkt, udp, port);
+  }
+
+  /** Eigene Adresse (IPv4 oder IPv6)? */
+  private isMine(ip: string): boolean {
+    return this.isLocalIp(ip) || (this.v6 && isValidIp6(ip) && (this.isLocalIp6(ip) || eq6(ip, this.global6(0) ?? undefined)));
   }
 
   protected onTcpServer(pkt: IpPacket, seg: TcpSegment, port: number): void {
@@ -106,8 +148,11 @@ export class ServerDevice extends HostDevice {
       tables.push({
         title: t('sim.server.dnsRecords'),
         head: [t('sim.common.name'), t('sim.common.type'), t('sim.common.address')],
-        rows: s.dns.records.map((r) => (r.cname ? [r.name, 'CNAME', r.cname] : [r.name, r.ip.includes(':') ? 'AAAA' : 'A', r.ip])),
+        rows: s.dns.records.map((r) => (r.ns ? [r.name, 'NS', r.ns] : r.cname ? [r.name, 'CNAME', r.cname] : [r.name, r.ip.includes(':') ? 'AAAA' : 'A', r.ip])),
       });
+      if (s.dns.mode === 'iterative') {
+        tables.push({ title: t('sim.server.dnsCache'), head: [t('sim.common.name'), t('sim.common.type'), t('sim.common.address')], rows: this.resolver.rows() });
+      }
     }
     if (s?.http.enabled && s.http.files?.length) {
       tables.push({ title: t('sim.server.files'), head: [t('sim.common.name'), t('sim.server.colSize')], rows: s.http.files.map((f) => [f.name, `${f.size} Byte`]) });

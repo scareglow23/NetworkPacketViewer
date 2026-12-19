@@ -52,6 +52,16 @@ export interface DnsMessage {
   answer?: string | null;
   /** Antwort über CNAME: die Kette der kanonischen Namen (Alias → … → Name mit Adresse) */
   cname?: string[];
+  /** Recursion Desired: Clients wollen eine fertige Antwort; ein iterativer Resolver fragt ohne (rd: false) */
+  rd?: boolean;
+  /** Authoritative Answer: die Antwort kommt vom zuständigen Server */
+  aa?: boolean;
+  /** Name existiert nicht (bzw. der Server kennt ihn nicht und verweist nicht weiter) */
+  nxdomain?: boolean;
+  /** Verweis (Referral): zuständige Nameserver der nächsten Zone */
+  authority?: { zone: string; ns: string }[];
+  /** Adressen der Nameserver aus dem Verweis (Glue) */
+  additional?: { name: string; ip: string }[];
 }
 
 export type Dhcp6Op = 'SOLICIT' | 'ADVERTISE' | 'REQUEST' | 'REPLY' | 'INFORMATION-REQUEST';
@@ -479,6 +489,7 @@ function summarizePayload(f: Frame): string {
     if (m.kind === 'RIP') return t('pkt.rip', { n: m.routes.length, routes: m.routes.map((r) => `${r.network}/${maskBits(r.mask)} (${r.metric})`).join(', ') });
     const qt = m.qtype ?? 'A';
     const via = m.cname?.length ? `CNAME ${m.cname.join(' → ')} → ` : '';
+    if (m.response && !m.answer && m.authority?.length) return t('pkt.dnsReferral', { type: qt, name: m.name, zone: m.authority[0].zone, ns: m.authority.map((a) => a.ns).join(', ') });
     return m.response ? t('pkt.dnsReply', { type: qt, name: m.name, answer: via + (m.answer ?? t('pkt.notFound')) }) : t('pkt.dnsQuery', { type: qt, name: m.name });
   }
   if (l4.data) return t('pkt.tcpData', { file: l4.data.file, part: l4.data.part, parts: l4.data.parts, seq: l4.seq, len: tcpLen(l4) });
@@ -630,7 +641,12 @@ export function layers(f: Frame): Layer[] {
         [t('pkt.type'), m.qtype === 'AAAA' ? t('pkt.typeAAAA') : t('pkt.typeA')],
       ];
       if (m.response && m.cname?.length) fields.push(['CNAME', m.cname.join(' → ')]);
-      if (m.response) fields.push([t('pkt.reply'), m.answer ?? t('pkt.notFound')]);
+      if (!m.response && m.rd !== undefined) fields.push([t('pkt.dnsRd'), m.rd ? t('pkt.dnsRdYes') : t('pkt.dnsRdNo')]);
+      if (m.response && m.authority?.length && !m.answer) {
+        fields.push([t('pkt.dnsReferralField'), m.authority.map((a) => `${a.zone} NS ${a.ns}`).join(', ')]);
+        if (m.additional?.length) fields.push(['Glue', m.additional.map((a) => `${a.name} ${a.ip}`).join(', ')]);
+      } else if (m.response) fields.push([t('pkt.reply'), m.answer ?? t('pkt.notFound')]);
+      if (m.response && m.aa) fields.push([t('pkt.dnsAa'), t('pkt.dnsRdYes')]);
       out.push({ title: t('pkt.l7dns'), fields });
     }
   } else {

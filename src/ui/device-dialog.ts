@@ -146,7 +146,7 @@ function parseRoutes(text: string): RouteConfig[] {
     });
 }
 
-/** DNS-Einträge: „Name Adresse“ (A/AAAA) oder „Name CNAME Zielname“ (Alias) */
+/** DNS-Einträge: „Name Adresse“ (A/AAAA), „Name CNAME Zielname“ (Alias) oder „Zone NS Nameserver“ (Delegation) */
 function parseRecords(text: string): DnsRecord[] {
   return text
     .split('\n')
@@ -154,6 +154,7 @@ function parseRecords(text: string): DnsRecord[] {
     .filter((t) => t.length >= 2 && t[0])
     .map(([name, a, b]): DnsRecord => {
       if (a.toUpperCase() === 'CNAME' && b) return { name, ip: '', cname: b };
+      if (a.toUpperCase() === 'NS' && b) return { name, ip: '', ns: b };
       if ((a.toUpperCase() === 'A' || a.toUpperCase() === 'AAAA') && b) return { name, ip: b };
       return { name, ip: a };
     });
@@ -161,7 +162,7 @@ function parseRecords(text: string): DnsRecord[] {
 
 /** Ein DNS-Eintrag als Textzeile (Gegenstück zu parseRecords) */
 function recordLine(r: DnsRecord): string {
-  return r.cname ? `${r.name} CNAME ${r.cname}` : `${r.name} ${r.ip}`;
+  return r.ns ? `${r.name} NS ${r.ns}` : r.cname ? `${r.name} CNAME ${r.cname}` : `${r.name} ${r.ip}`;
 }
 
 function renderTable(tbl: StatusTable): HTMLElement {
@@ -1639,7 +1640,34 @@ export class DeviceDialog {
           },
           'intranet.lan 192.168.1.50',
         ),
-        h('p', { class: 'muted' }, t('dialog.dnsForward')),
+        h('p', { class: 'muted' }, t('dialog.dnsNsHint')),
+        h(
+          'label',
+          { class: 'field' },
+          h('span', {}, t('dialog.dnsMode')),
+          select(
+            [
+              ['forward', t('dialog.dnsModeForward')],
+              ['iterative', t('dialog.dnsModeIterative')],
+            ],
+            s.dns.mode ?? 'forward',
+            (v) => {
+              if (v === 'iterative') s.dns.mode = 'iterative';
+              else delete s.dns.mode;
+              this.commit();
+              this.renderTab();
+            },
+          ),
+        ),
+        ...(s.dns.mode === 'iterative'
+          ? [
+              textField(t('dialog.dnsRootHint'), s.dns.rootHint ?? '', (v) => ((s.dns.rootHint = v), this.commit()), {
+                validate: (v) => isValidIp(v) || isValidIp6(v),
+                placeholder: '198.51.100.10',
+              }),
+              h('p', { class: 'muted' }, t('dialog.dnsIterative')),
+            ]
+          : [h('p', { class: 'muted' }, t('dialog.dnsForward'))]),
       ),
       this.section(
         'server.web',

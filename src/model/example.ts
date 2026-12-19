@@ -1,5 +1,5 @@
 // Beispielnetz: PC, Notebook, Handy, Server → Switch → Router (NAT, DHCP) → Internet
-import { areaAround, connect, createDevice, createNote, defaultFirewall, setDefaultRoute, setWlanMode, sviName, type DeviceConfig, type DeviceType, type Topology } from './topology';
+import { areaAround, connect, createDevice, createNote, defaultFirewall, setDefaultRoute, setWlanMode, sviName, type DeviceConfig, type DeviceType, type DnsRecord, type Topology } from './topology';
 import { randomMac } from '../net/addr';
 import { t } from '../i18n';
 
@@ -928,6 +928,81 @@ export function createDownloadDemo(): Topology {
   return topo;
 }
 
+/**
+ * Iteratives DNS: Der Resolver im LAN fragt nacheinander Root, TLD und autoritativen Server.
+ * Zwei TLDs (.de, .com) und drei autoritative Server: je nach Name nimmt der Resolver einen anderen Weg.
+ *
+ *   PC0, Notebook0, Resolver (192.168.1.0/24) ─ Switch ─ Router0 ─ Switch „Internet“ (198.51.100.0/24)
+ *     Root .10 · TLD .de .20 · TLD .com .21 · beispiel.de .30 · schule.de .31 · example.com .32
+ */
+export function createIterativeDnsDemo(): Topology {
+  const { topo, add, host, link } = builder();
+  const r = add('router', 450, 340, (d) => {
+    Object.assign(d.ports[0], { ip: '192.168.1.1', mask: '255.255.255.0' });
+    Object.assign(d.ports[1], { ip: '198.51.100.1', mask: '255.255.255.0' });
+  });
+  const lan = add('switch', 280, 340);
+  const net = add('switch', 630, 340);
+  net.name = t('examples.idns.internet');
+  const pc0 = host('pc', 110, 230, '192.168.1.10', '192.168.1.1');
+  const nb = host('laptop', 110, 450, '192.168.1.11', '192.168.1.1');
+  for (const d of [pc0, nb]) d.dns = '192.168.1.53';
+  const resolver = host('server', 280, 560, '192.168.1.53', '192.168.1.1');
+  resolver.name = t('examples.idns.resolver');
+  if (resolver.services) {
+    resolver.services.dns = { enabled: true, records: [], mode: 'iterative', rootHint: '198.51.100.10' };
+    resolver.services.http.enabled = false;
+  }
+  const ns = (name: string, x: number, y: number, ip: string, records: DnsRecord[], web: boolean) => {
+    const d = host('server', x, y, ip, '198.51.100.1');
+    d.name = name;
+    if (d.services) {
+      d.services.dns = { enabled: true, records };
+      d.services.http.enabled = web;
+      if (web) {
+        const www = records.find((x) => x.ip === ip)?.name ?? name;
+        d.services.http.page = `<!doctype html>\n<html>\n<body style="font-family: sans-serif">\n  <h1>${www}</h1>\n  <p>${t('examples.idns.page', { ip })}</p>\n</body>\n</html>`;
+      }
+    }
+    return d;
+  };
+  const root = ns(t('examples.idns.root'), 1040, 90, '198.51.100.10', [
+    { name: 'de', ip: '', ns: 'a.nic.de' },
+    { name: 'a.nic.de', ip: '198.51.100.20' },
+    { name: 'com', ip: '', ns: 'a.gtld-servers.net' },
+    { name: 'a.gtld-servers.net', ip: '198.51.100.21' },
+  ], false);
+  const tldDe = ns(t('examples.idns.tld', { tld: '.de' }), 920, 350, '198.51.100.20', [
+    { name: 'beispiel.de', ip: '', ns: 'ns1.beispiel.de' },
+    { name: 'ns1.beispiel.de', ip: '198.51.100.30' },
+    { name: 'schule.de', ip: '', ns: 'ns.schule.de' },
+    { name: 'ns.schule.de', ip: '198.51.100.31' },
+  ], false);
+  const tldCom = ns(t('examples.idns.tld', { tld: '.com' }), 1180, 350, '198.51.100.21', [
+    { name: 'example.com', ip: '', ns: 'ns1.example.com' },
+    { name: 'ns1.example.com', ip: '198.51.100.32' },
+  ], false);
+  const authBsp = ns(t('examples.idns.auth', { zone: 'beispiel.de' }), 830, 610, '198.51.100.30', [
+    { name: 'www.beispiel.de', ip: '198.51.100.30' },
+    { name: 'shop.beispiel.de', ip: '', cname: 'www.beispiel.de' },
+  ], true);
+  const authSchule = ns(t('examples.idns.auth', { zone: 'schule.de' }), 1010, 610, '198.51.100.31', [{ name: 'www.schule.de', ip: '198.51.100.31' }], true);
+  const authCom = ns(t('examples.idns.auth', { zone: 'example.com' }), 1180, 610, '198.51.100.32', [{ name: 'www.example.com', ip: '198.51.100.32' }], true);
+  link(lan, 0, r, 0);
+  link(r, 1, net, 0);
+  [pc0, nb, resolver].forEach((d, i) => link(d, 0, lan, i + 1));
+  [root, tldDe, tldCom, authBsp, authSchule, authCom].forEach((d, i) => link(d, 0, net, i + 1));
+  topo.notes = [
+    // Ebenen der DNS-Hierarchie als Kästen: oben Root, darunter die TLDs, unten die autoritativen Server
+    areaAround([root], t('examples.idns.levelRoot'), 'purple', 130),
+    areaAround([tldDe, tldCom], t('examples.idns.levelTld'), 'blue', 110),
+    areaAround([authBsp, authSchule, authCom], t('examples.idns.levelAuth'), 'green', 90),
+    areaAround([pc0, nb, lan, resolver], t('examples.zone.lan'), 'yellow', 90),
+    createNote('note', 20, 720, t('examples.idns.todo')),
+  ];
+  return topo;
+}
+
 export const EXAMPLE_NETWORKS = {
   klein: createStarter,
   schule: createExample,
@@ -942,6 +1017,7 @@ export const EXAMPLE_NETWORKS = {
   vpn: createVpnDemo,
   vpnRa: createVpnRaDemo,
   dns: createDnsDemo,
+  dnsIterativ: createIterativeDnsDemo,
   dhcp: createDhcpDemo,
   subnetze: createSubnetDemo,
   vlan: createVlanDemo,

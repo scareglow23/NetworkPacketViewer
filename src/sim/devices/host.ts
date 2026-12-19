@@ -1,7 +1,7 @@
 // Endgerät (PC, Notebook, Handy): Ping, Tracert, DHCP-Client, DNS-Resolver, Browser (HTTP über TCP).
 import { L3Device } from '../l3';
 import type { StatusTable } from '../device';
-import type { ArpPacket, Dhcp6Message, DhcpMessage, EspPacket, HttpMessage, Icmp6Message, IcmpMessage, IpPacket, Ipv4Packet, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../../net/packets';
+import type { ArpPacket, Dhcp6Message, DhcpMessage, DnsMessage, EspPacket, HttpMessage, Icmp6Message, IcmpMessage, IpPacket, Ipv4Packet, Ipv6Packet, TcpFlag, TcpSegment, UdpDatagram } from '../../net/packets';
 import { RaClient } from '../vpn-ra';
 import { DHCP6_GROUP, TCP_CLIENT_WINDOW } from '../services';
 import { byteLength, httpText, tcpLen } from '../../net/packets';
@@ -14,6 +14,8 @@ export type Print = (line: string) => void;
 
 export { PING_TIMEOUT } from '../l3';
 export const DNS_TIMEOUT = 40;
+/** Rekursive Anfrage (Client an Resolver): länger warten, ein iterativer Resolver fragt dafür mehrere Server nacheinander */
+export const DNS_RECURSIVE_TIMEOUT = 240;
 export const DHCP_TIMEOUT = 60;
 export const HTTP_TIMEOUT = 80;
 export const TRACERT_MAX_HOPS = 15;
@@ -90,7 +92,7 @@ const WLAN_PROBLEM_DE: Record<WlanProblem, string> = {
 const DHCP_MAX_ATTEMPTS = 4;
 
 export class HostDevice extends L3Device {
-  private dnsWaiters = new Map<number, (ip: string | null, cname?: string[]) => void>();
+  private dnsWaiters = new Map<number, (msg: DnsMessage | null) => void>();
   private tcpConns = new Map<number, TcpConn>();
   private tcpClosing = new Map<number, TcpClosing>();
   private dhcp: DhcpState | null = null;
@@ -609,24 +611,42 @@ export class HostDevice extends L3Device {
       cb(null);
       return;
     }
+    this.queryDns(dns, n, qtype, true, (m) => cb(m?.answer ?? null, m?.cname));
+  }
+
+  /**
+   * Eine DNS-Anfrage an einen bestimmten Server; cb bekommt die ganze Antwort (null bei Zeitüberschreitung).
+   * rd = Recursion Desired: Clients fragen rekursiv, ein iterativer Resolver ohne (er will Verweise).
+   */
+  queryDns(server: string, name: string, qtype: 'A' | 'AAAA', rd: boolean, cb: (msg: DnsMessage | null) => void): void {
     const id = this.nextEchoId();
     let finished = false;
     let timer = 0;
-    const finish = (ip: string | null, cname?: string[]) => {
+    const finish = (m: DnsMessage | null) => {
       if (finished) return;
       finished = true;
       this.dnsWaiters.delete(id);
       this.engine.clearTimer(timer);
-      cb(ip, cname);
+      cb(m);
     };
-    timer = this.engine.setTimer(DNS_TIMEOUT, () => finish(null));
+    timer = this.engine.setTimer(rd ? DNS_RECURSIVE_TIMEOUT : DNS_TIMEOUT, () => finish(null));
     this.dnsWaiters.set(id, finish);
-    const ok = this.sendL4(dns, { kind: 'UDP', srcPort: this.nextEphemeral(), dstPort: 53, payload: { kind: 'DNS', id, name: n, qtype, response: false } }, this.ip);
+    const ok = this.sendL4(server, { kind: 'UDP', srcPort: this.nextEphemeral(), dstPort: 53, payload: { kind: 'DNS', id, name, qtype, rd, response: false } }, this.ip);
     if (!ok) finish(null);
   }
 
-  nslookup(name: string, print: Print, done: () => void): void {
-    const dns = this.dnsServer();
+  /**
+   * nslookup wie unter Windows: „nslookup Name [Server]“. Ohne Server fragt es den eingetragenen DNS-Server.
+   * Kommt die Antwort nicht vom zuständigen (autoritativen) Server, sondern z. B. von einem Resolver
+   * oder aus dessen Cache, steht wie bei Windows „Nicht autorisierende Antwort:“ davor.
+   */
+  nslookup(name: string, print: Print, done: () => void, server?: string): void {
+    if (server && !isValidIp(server) && !isValidIp6(server)) {
+      print(t('host.nslookupBadServer', { server }));
+      done();
+      return;
+    }
+    const dns = server ? (isValidIp6(server) ? norm6(server) : server) : this.dnsServer();
     if (!dns) {
       print('Kein DNS-Server konfiguriert.');
       done();
@@ -634,29 +654,44 @@ export class HostDevice extends L3Device {
     }
     print(`Server:  ${dns}`);
     print('');
-    this.resolve(
-      name,
-      (ip4, cname4) => {
-        const finish = (ip6: string | null, cname6?: string[]) => {
-          if (ip4 || ip6) {
-            // Alias (CNAME): Windows zeigt den kanonischen Namen unter „Name“ und den gefragten unter „Aliases“
-            const chain = cname4?.length ? cname4 : cname6 ?? [];
-            const canonical = chain.length ? chain[chain.length - 1] : name;
-            print(`Name:    ${canonical}`);
-            const addrs = [ip4, ip6].filter((x): x is string => !!x);
-            print(`Address${addrs.length > 1 ? 'es' : ''}: ${addrs.join('\n          ')}`);
-            if (chain.length) print(`Aliases:  ${[name, ...chain.slice(0, -1)].join('\n          ')}`);
+    const n = name.trim();
+    const literal = isValidIp(n) || isValidIp6(n);
+    const ask = (qtype: 'A' | 'AAAA', cb: (m: DnsMessage | null) => void) => {
+      if (literal) cb(null);
+      else this.queryDns(dns, n, qtype, true, cb);
+    };
+    ask('A', (m4) => {
+      const finish = (m6: DnsMessage | null) => {
+        const ip4 = literal && isValidIp(n) ? n : m4?.answer ?? null;
+        const ip6 = literal && isValidIp6(n) ? norm6(n) : m6?.answer ?? null;
+        if (ip4 || ip6) {
+          // Autoritativ nur, wenn der zuständige Server selbst geantwortet hat (AA-Flag)
+          const aa = literal || (ip4 ? !!m4?.aa : !!m6?.aa);
+          if (!aa) print(t('host.nslookupNonAuth'));
+          // Alias (CNAME): Windows zeigt den kanonischen Namen unter „Name“ und den gefragten unter „Aliases“
+          const chain = m4?.cname?.length ? m4.cname : m6?.cname ?? [];
+          const canonical = chain.length ? chain[chain.length - 1] : n;
+          print(`Name:    ${canonical}`);
+          const addrs = [ip4, ip6].filter((x): x is string => !!x);
+          print(`Address${addrs.length > 1 ? 'es' : ''}: ${addrs.join('\n          ')}`);
+          if (chain.length) print(`Aliases:  ${[n, ...chain.slice(0, -1)].join('\n          ')}`);
+        } else {
+          const ref = m4?.authority?.length ? m4 : m6?.authority?.length ? m6 : null;
+          if (ref?.authority) {
+            // Direkt bei Root oder TLD gefragt: keine Adresse, nur ein Verweis auf den zuständigen Server
+            const glue = (ns: string) => ref.additional?.find((g) => g.name.toLowerCase() === ns.toLowerCase())?.ip;
+            print(t('host.nslookupReferral', { server: dns, name: n, zone: ref.authority[0].zone }));
+            for (const a of ref.authority) print(`    ${a.zone}  nameserver = ${a.ns}${glue(a.ns) ? `  (${glue(a.ns)})` : ''}`);
           } else {
-            print(`*** ${dns} findet ${name} nicht (kein Eintrag oder keine Antwort).`);
+            print(`*** ${dns} findet ${n} nicht (kein Eintrag oder keine Antwort).`);
           }
-          this.engine.userTest({ kind: 'dns', from: this.cfg.id, target: name, ip: ip4 || ip6 || undefined, ok: !!(ip4 || ip6) });
-          done();
-        };
-        if (this.v6) this.resolve(name, finish, 'AAAA');
-        else finish(null);
-      },
-      'A',
-    );
+        }
+        this.engine.userTest({ kind: 'dns', from: this.cfg.id, target: n, ip: ip4 || ip6 || undefined, ok: !!(ip4 || ip6) });
+        done();
+      };
+      if (this.v6 && !literal) ask('AAAA', finish);
+      else finish(null);
+    });
   }
 
   // ---------- DHCP-Client ----------
@@ -838,7 +873,7 @@ export class HostDevice extends L3Device {
       this.drop(t('host.dhcp6NoServerHere', { op: m.op }));
     } else if (m.kind === 'DNS' && m.response) {
       const w = this.dnsWaiters.get(m.id);
-      if (w) w(m.answer ?? null, m.cname);
+      if (w) w(m);
       else this.drop(t('host.dnsNoRequest'));
     } else {
       this.drop(t('host.dnsNoServerHere'));

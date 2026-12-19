@@ -130,6 +130,10 @@ export interface DeviceSpec {
     /** ein Bereich oder mehrere (z. B. eigenes Netz + Netz hinter einem Relay) */
     dhcp?: Partial<DhcpPoolConfig> | Partial<DhcpPoolConfig>[] | false;
     dns?: DnsRecord[] | false;
+    /** DNS iterativ auflösen (über Root, TLD und autoritativen Server) statt weiterleiten */
+    dnsMode?: 'forward' | 'iterative';
+    /** Iterativ: Adresse des Root-Servers */
+    rootHint?: string;
     http?: string | false;
     /** Dateien zum Herunterladen, z. B. [{ "name": "bericht.pdf", "size": 5000 }] → http://server/bericht.pdf */
     files?: HttpFile[];
@@ -151,8 +155,9 @@ export interface DeviceSpec {
   ports?: Record<string, { mode?: 'access' | 'trunk' | 'routed'; vlan?: number; allowed?: string; native?: number }>;
 }
 
-/** DNS-Eintrag: {"name","ip"} (A/AAAA) oder {"name","cname"} (Alias) */
+/** DNS-Eintrag: {"name","ip"} (A/AAAA), {"name","cname"} (Alias) oder {"name","ns"} (Delegation der Zone) */
 function recordFromSpec(r: DnsRecord): DnsRecord {
+  if (r.ns) return { name: r.name, ip: '', ns: r.ns };
   return r.cname ? { name: r.name, ip: '', cname: r.cname } : { name: r.name, ip: r.ip ?? '' };
 }
 
@@ -397,6 +402,8 @@ export function specToTopology(spec: NetworkSpec): BuildResult {
       } else if (sv.dhcp) d.services.dhcp = { ...defaultPool(), enabled: true, ...sv.dhcp };
       if (sv.dns === false) d.services.dns.enabled = false;
       else if (sv.dns) d.services.dns = { enabled: true, records: sv.dns.map(recordFromSpec) };
+      if (sv.dnsMode === 'iterative') d.services.dns.mode = 'iterative';
+      if (sv.rootHint) d.services.dns.rootHint = sv.rootHint;
       if (sv.http === false) d.services.http.enabled = false;
       else if (typeof sv.http === 'string') d.services.http = { ...d.services.http, enabled: true, page: sv.http };
       if (sv.files?.length) d.services.http.files = parseFiles(sv.files.map(fileLine).join('\n'));
@@ -570,6 +577,8 @@ export function topologyToSpec(topo: Topology): NetworkSpec {
       s.services = {
         dhcp: pools.length > 1 ? pools : pools.length === 1 ? pools[0] : false,
         dns: d.services.dns.enabled ? d.services.dns.records : false,
+        ...(d.services.dns.enabled && d.services.dns.mode === 'iterative' ? { dnsMode: 'iterative' as const } : {}),
+        ...(d.services.dns.enabled && d.services.dns.rootHint ? { rootHint: d.services.dns.rootHint } : {}),
         http: d.services.http.enabled ? d.services.http.page : false,
         ...(d.services.http.files?.length ? { files: d.services.http.files } : {}),
         ...(topo.ipv6 && d.services.dhcp6?.enabled ? { dhcp6: pool6ToSpec(d.services.dhcp6) } : {}),

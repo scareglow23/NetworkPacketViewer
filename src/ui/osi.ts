@@ -84,6 +84,8 @@ function appData(f: Frame): { label: string; detail: string } | null {
     if (m.kind === 'RIP') return { label: 'RIP', detail: t('osi.ripRoutes', { n: m.routes.length }) };
     if (m.kind === 'IKE') return { label: 'IKEv2', detail: `${m.exchange} ${m.response ? t('osi.reply') : t('osi.query')}` };
     if (m.kind === 'ESP') return null; // NAT-Traversal: verschlüsseltes Paket, keine Anwendungsdaten
+    if (m.response && !m.answer && m.authority?.length) return { label: 'DNS', detail: t('osi.dnsReferral', { name: m.name, zone: m.authority[0].zone }) };
+    if (m.response && m.nxdomain) return { label: 'DNS', detail: t('osi.dnsNx', { name: m.name }) };
     return { label: 'DNS', detail: `${m.response ? t('osi.reply') : t('osi.query')} ${m.qtype ?? 'A'} ${m.name}` };
   }
   if (x.kind === 'TCP') {

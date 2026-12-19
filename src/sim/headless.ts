@@ -22,7 +22,7 @@ export interface HeadlessResult {
 
 /**
  * Führt Befehle nacheinander in einer Kopie des Netzes aus.
- * Unterstützt: ipconfig, ipconfig /renew, ping [-n N] <ziel>, tracert [-d] <ziel>, nslookup <name>, arp -a, browse <url>.
+ * Unterstützt: ipconfig, ipconfig /renew, ping [-n N] <ziel>, tracert [-d] <ziel>, nslookup <name> [server], arp -a, browse <url>.
  */
 export function runCommands(topo: Topology, commands: CommandSpec[], opts: { maxEvents?: number } = {}): HeadlessResult {
   const engine = new Engine(structuredClone(topo));
@@ -85,7 +85,7 @@ export function runCommands(topo: Topology, commands: CommandSpec[], opts: { max
         }
         break;
       case 'nslookup':
-        if (args[0]) dev.nslookup(args[0], print, done);
+        if (args[0]) dev.nslookup(args[0], print, done, args[1]);
         else print('Syntax: nslookup <name>');
         break;
       case 'arp':

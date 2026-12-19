@@ -445,8 +445,8 @@
     "rangeOtherNote": "Für ein anderes Netz: Gateway = Router-Adresse in diesem Netz; am Router dort das DHCP-Relay auf diesen Server einschalten.",
     "addRange": "+ Weiterer DHCP-Bereich",
     "dhcp6ServerNote": "Clients fragen per DHCPv6, wenn das Router Advertisement das M-Flag (Adresse) oder O-Flag (nur DNS) setzt.",
-    "dnsRecords6": "Einträge, eine pro Zeile: Name Adresse (IPv4 = A-Record, IPv6 = AAAA-Record) oder Name CNAME Zielname (Alias)",
-    "dnsRecords": "Einträge, eine pro Zeile: Name IP-Adresse (A-Record) oder Name CNAME Zielname (Alias)",
+    "dnsRecords6": "Einträge, eine pro Zeile: Name Adresse (IPv4 = A-Record, IPv6 = AAAA-Record), Name CNAME Zielname (Alias) oder Zone NS Nameserver",
+    "dnsRecords": "Einträge, eine pro Zeile: Name IP-Adresse (A-Record), Name CNAME Zielname (Alias) oder Zone NS Nameserver",
     "dnsForward": "Unbekannte Namen leitet der Server an den DNS-Server weiter, der in seiner eigenen IP-Konfiguration eingetragen ist (z. B. 8.8.8.8).",
     "webServer": "Webserver (HTTP, Port 80)",
     "homePage": "Inhalt der Startseite (HTML)",
@@ -523,7 +523,13 @@
     "downloadDone": "Download abgeschlossen: {file}",
     "downloadInfo": "{size} Byte in {n} TCP-Segmenten empfangen",
     "backToPage": "← Zur Startseite",
-    "simPaused": "Die Simulation ist pausiert: Oben rechts auf „Abspielen“ oder „Schritt“ drücken (oder auf „Echtzeit“ umschalten), dann laufen die Pakete los."
+    "simPaused": "Die Simulation ist pausiert: Oben rechts auf „Abspielen“ oder „Schritt“ drücken (oder auf „Echtzeit“ umschalten), dann laufen die Pakete los.",
+    "dnsNsHint": "Delegation: Zone NS Nameserver, z. B. „de NS a.nic.de“, dazu die Adresse des Nameservers als eigener Eintrag („a.nic.de 198.51.100.20“, Glue). Fragt jemand nach einem Namen in dieser Zone, verweist der Server dorthin.",
+    "dnsMode": "Unbekannte Namen",
+    "dnsModeForward": "weiterleiten (rekursiv)",
+    "dnsModeIterative": "selbst auflösen (iterativ über Root, TLD, Auth)",
+    "dnsRootHint": "Root-Server (IP)",
+    "dnsIterative": "Der Server fragt zuerst den Root-Server, folgt dessen Verweis zum TLD-Server und dann zum autoritativen Server. Antworten und Verweise merkt er sich im DNS-Cache (Status), bis die Simulation zurückgesetzt wird."
   },
   "examples": {
     "dnsServerName": "Schul-DNS",
@@ -1341,6 +1347,18 @@
       "page": "Dateien zum Herunterladen:",
       "todo": "Datei-Download mit TCP\n1. Simulationsmodus einschalten, Filter auf DNS, TCP und HTTP.\n2. Am PC0 im Browser dateien.schule.lan öffnen und eine Datei anklicken\n    oder in der Eingabeaufforderung:\n    download dateien.schule.lan/bericht.pdf\n3. Zuerst fragt der PC den Schul-DNS nach der Adresse,\n    dann Segmente einzeln verfolgen: Seq, Ack und Len ansehen.",
       "watch": "Worauf achten?\n• DNS: Der Schul-DNS (192.168.1.53) löst\n   dateien.schule.lan zu 192.168.1.20 auf\n• Drei-Wege-Handshake: SYN, SYN/ACK, ACK\n• Die Datei kommt in Segmenten zu 1000 Byte,\n   Seq zählt die Bytes\n• Der PC bestätigt jedes zweite Segment\n   (Ack = nächstes erwartetes Byte)\n• Fenster 2000 Byte: Der Server wartet\n   nach zwei Segmenten auf das ACK\n• Abbau mit FIN, FIN/ACK, ACK"
+    },
+    "idns": {
+      "internet": "Internet",
+      "resolver": "Resolver",
+      "root": "Root-Server",
+      "tld": "TLD {tld}",
+      "auth": "Auth {zone}",
+      "page": "Diese Seite liefert der Webserver {ip}.",
+      "todo": "Iteratives DNS\n1. Simulationsmodus einschalten, Filter auf DNS.\n2. Am PC0: nslookup www.beispiel.de\n3. Verfolgen: PC0 fragt den Resolver (RD gesetzt),\n    der Resolver fragt Root, dann TLD .de, dann Auth beispiel.de.\n4. Danach nslookup www.example.com: anderer TLD, anderer Auth.\n5. Noch einmal www.beispiel.de oder www.schule.de:\n    Was spart der Resolver dank Cache (Status-Reiter)?",
+      "levelRoot": "Root-Ebene",
+      "levelTld": "Top-Level-Domains (TLD)",
+      "levelAuth": "Autoritative Nameserver (Auth)"
     }
   },
   "file": {
@@ -1408,7 +1426,10 @@
     "fileOk": "Datei {file} von {host} heruntergeladen: {size} Byte in {n} TCP-Segmenten",
     "browseBadIp": "„{host}“ ist keine gültige IP-Adresse (jede Zahl 0–255, z. B. 192.168.1.20).",
     "dadOk": "DAD: Keine Antwort auf die Prüfung, {ip} ist eindeutig und wird jetzt benutzt",
-    "dadDuplicate": "IPv6-Adresse {ip} ist doppelt vergeben (DAD), wird nicht benutzt"
+    "dadDuplicate": "IPv6-Adresse {ip} ist doppelt vergeben (DAD), wird nicht benutzt",
+    "nslookupNonAuth": "Nicht autorisierende Antwort:",
+    "nslookupReferral": "*** {server} kennt keine Adresse für {name}, verweist aber auf die Zuständigen für {zone}:",
+    "nslookupBadServer": "*** {server} ist keine gültige IP-Adresse eines DNS-Servers."
   },
   "l3": {
     "taggedNoSubif": "getaggter Frame (VLAN {vlan}): kein Subinterface für dieses VLAN",
@@ -1614,7 +1635,9 @@
     "espNattNote": "NAT-Traversal: Weil unterwegs ein NAT ist, steckt das ESP-Paket in UDP 4500. So kann der NAT-Router es über den Port zuordnen.",
     "fileData": "{file}: Teil {part}/{parts} ({bytes} Byte)",
     "macDst": "Ziel",
-    "macSrc": "Quelle"
+    "macSrc": "Quelle",
+    "dnsReferral": "Verweis {name} → {zone}",
+    "dnsNx": "NXDOMAIN {name}"
   },
   "pdu": {
     "preamble": "Präambel",
@@ -1675,8 +1698,6 @@
     "optIaAddr": "   3 IA_NA, Adresse: {addr}",
     "optIaReq": "   3 IA_NA, Adresse wird angefragt",
     "optOro": "   6 Option Request: DNS-Server (stateless DHCPv6)",
-    "dnsFlagsReply": "0x8180 (Antwort)",
-    "dnsFlagsQuery": "0x0100 (Anfrage)",
     "questions": "Fragen",
     "answers": "Antworten",
     "authority": "Autorität",
@@ -1792,7 +1813,12 @@
     "filterSolicited": "Solicited-Node-Gruppe {group}, gebildet aus {addrs}",
     "filterHit": "Ziel-MAC {mac} steht in der Liste: Der Rahmen wird angenommen und an Schicht 3 weitergegeben.",
     "filterMiss": "Ziel-MAC {mac} steht nicht in der Liste: Der Rahmen wird schon auf Schicht 2 verworfen.",
-    "filterNow": "Die Liste zeigt den aktuellen Stand. Sie ändert sich, sobald das Gerät eine neue IPv6-Adresse bekommt."
+    "filterNow": "Die Liste zeigt den aktuellen Stand. Sie ändert sich, sobald das Gerät eine neue IPv6-Adresse bekommt.",
+    "dnsFlagReply": "Antwort",
+    "dnsFlagQuery": "Anfrage",
+    "dnsFlagIterative": "ohne RD, iterativ",
+    "authorityNs": "Authority: {zone}  NS  {ns}  (TTL 172800)",
+    "additionalGlue": "Additional: {name}  {type}  {ip}  (Glue, TTL 172800)"
   },
   "pkt": {
     "icmp": {
@@ -1901,7 +1927,13 @@
     "l7data": "Schicht 7: Dateidaten (HTTP)",
     "part": "Segment",
     "fileBytes": "Daten der Datei",
-    "fileBytesVal": "{n} von {size} Byte"
+    "fileBytesVal": "{n} von {size} Byte",
+    "dnsReferral": "DNS-Verweis ({type}): {name} → für {zone} ist {ns} zuständig",
+    "dnsRd": "Rekursion gewünscht (RD)",
+    "dnsRdYes": "ja",
+    "dnsRdNo": "nein (iterative Anfrage)",
+    "dnsReferralField": "Verweis (Authority)",
+    "dnsAa": "Autoritativ (AA)"
   },
   "sim": {
     "common": {
@@ -2032,7 +2064,10 @@
       "colSize": "Größe",
       "downloads": "Laufende Downloads",
       "colAcked": "Bestätigt (Byte)",
-      "noFiles": "Keine Dateien vorhanden."
+      "noFiles": "Keine Dateien vorhanden.",
+      "dnsReferral": "DNS: {name} kenne ich nicht selbst, Verweis auf die Zone {zone} ({ns})",
+      "dnsNoRootHint": "DNS: Iterativer Resolver ohne Root-Server (Root Hint), Anfrage nicht auflösbar",
+      "dnsCache": "DNS-Cache (iterativer Resolver)"
     },
     "internet": {
       "unreachableNote": "Ziel {dst} ist im Internet nicht erreichbar, Paket verworfen",
@@ -2181,6 +2216,20 @@
       "svis": "VLAN-Schnittstellen und geroutete Ports",
       "colState": "Zustand",
       "down": "down (kein verbundener Port in diesem VLAN)"
+    },
+    "dns": {
+      "cacheHit": "DNS-Cache: {name} schon bekannt ({answer}), keine Anfrage nötig",
+      "notExisting": "gibt es nicht",
+      "askRoot": "Iterativ: {name} unbekannt, frage den Root-Server {server}",
+      "askKnownZone": "Iterativ: Den zuständigen Server für {zone} kenne ich schon aus dem Cache, frage {server} nach {name}",
+      "tooManySteps": "Iterativ: zu viele Schritte für {name}, Abbruch",
+      "noAnswer": "Iterativ: keine Antwort von {server} zu {name}",
+      "gotAnswer": "Iterativ: {server} antwortet autoritativ: {name} = {ip} (im Cache gemerkt)",
+      "followCname": "Iterativ: {name} ist ein Alias für {target}, suche diesen Namen",
+      "badReferral": "Iterativ: {server} verweist auf {zone}, das bringt nicht weiter (Schleife), Abbruch",
+      "referral": "Iterativ: {server} verweist auf {zone}: zuständig ist {ns} ({ip}), frage dort weiter",
+      "noGlue": "Iterativ: Verweis auf {zone} ohne Adresse, löse zuerst {ns} auf",
+      "nxdomain": "Iterativ: {server} kennt {name} nicht (NXDOMAIN)"
     }
   },
   "simPanel": {
@@ -2542,6 +2591,8 @@
     "exDownload": "Datei-Download mit TCP",
     "exDownloadTitle": "Der Fileserver ist über den Namen dateien.schule.lan erreichbar. Der Schul-DNS löst ihn zu 192.168.1.20 auf. Er zerlegt bericht.pdf (5000 Byte) und foto.jpg (12000 Byte) in TCP-Segmente zu 1000 Byte, der PC bestätigt jedes zweite. Am PC0 im Browser dateien.schule.lan öffnen und eine Datei anklicken oder download dateien.schule.lan/bericht.pdf, im Simulationsmodus DNS, Seq, Ack und Len verfolgen",
     "copyOnSelect": "Markieren kopiert",
-    "copyOnSelectTitle": "Markierter Text (z. B. in der Eingabeaufforderung) kommt sofort in die Zwischenablage. Einfügen mit Strg+V."
+    "copyOnSelectTitle": "Markierter Text (z. B. in der Eingabeaufforderung) kommt sofort in die Zwischenablage. Einfügen mit Strg+V.",
+    "exDnsIterative": "DNS iterativ (Root, TLD, Auth)",
+    "exDnsIterativeTitle": "Der Resolver im LAN fragt Root-Server, TLD-Server (.de oder .com) und den zuständigen autoritativen Server nacheinander. Je nach Name ein anderer Weg, beim zweiten Mal hilft der Cache"
   }
 }

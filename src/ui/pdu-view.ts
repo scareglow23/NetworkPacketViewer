@@ -2,7 +2,7 @@
 import type { App } from './app';
 import { h, makeResizable, zoomOf } from './dom';
 import type { Endpoint } from '../sim/engine';
-import type { EspPacket, Frame, IkeMessage, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
+import type { DnsMessage, EspPacket, Frame, IkeMessage, IpPacket, TcpSegment, UdpDatagram } from '../net/packets';
 import { frameEsp, isNdp, NATT_PORT, shortBridge, summarize } from '../net/packets';
 import { isValidIp } from '../net/addr';
 import type { LogEntry } from '../sim/engine';
@@ -32,6 +32,17 @@ interface Header {
 
 const c = (label: string, value: string | number, bits: number): Cell => ({ label, value: String(value), bits });
 const hex = (n: number, digits: number) => '0x' + n.toString(16).toUpperCase().padStart(digits, '0');
+
+/**
+ * DNS-Flags: QR 0x8000 (Antwort), AA 0x0400 (autoritativ), RD 0x0100 (Rekursion gewünscht),
+ * RA 0x0080 (Rekursion verfügbar, wenn rekursiv beantwortet), RCODE 3 = NXDOMAIN
+ */
+function dnsFlags(m: DnsMessage): string {
+  const rd = m.rd !== false;
+  const v = (m.response ? 0x8000 : 0) | (m.aa ? 0x0400 : 0) | (rd ? 0x0100 : 0) | (m.response && rd ? 0x0080 : 0) | (m.nxdomain ? 3 : 0);
+  const names = [m.response ? t('pdu.dnsFlagReply') : t('pdu.dnsFlagQuery'), m.aa ? 'AA' : '', rd ? 'RD' : t('pdu.dnsFlagIterative'), m.nxdomain ? 'NXDOMAIN' : ''];
+  return `${hex(v, 4)} (${names.filter(Boolean).join(', ')})`;
+}
 
 // ---------- Header-Diagramme ----------
 
@@ -224,14 +235,17 @@ function headers(f: Frame): Header[] {
         title: 'DNS',
         width: 32,
         rows: [
-          [c('ID', hex(m.id, 4), 16), c('Flags', m.response ? t('pdu.dnsFlagsReply') : t('pdu.dnsFlagsQuery'), 16)],
-          [c(t('pdu.questions'), 1, 16), c(t('pdu.answers'), m.response && m.answer ? 1 + (m.cname?.length ?? 0) : 0, 16)],
-          [c(t('pdu.authority'), 0, 16), c(t('pdu.additional'), 0, 16)],
+          [c('ID', hex(m.id, 4), 16), c('Flags', dnsFlags(m), 16)],
+          [c(t('pdu.questions'), 1, 16), c(t('pdu.answers'), m.response ? (m.answer ? 1 : 0) + (m.cname?.length ?? 0) : 0, 16)],
+          [c(t('pdu.authority'), m.response ? m.authority?.length ?? 0 : 0, 16), c(t('pdu.additional'), m.response ? m.additional?.length ?? 0 : 0, 16)],
         ],
         content: [
           t('pdu.question', { name: m.name, type: qt }),
           ...(m.response ? (m.cname ?? []).map((target, i, all) => t('pdu.answerCname', { name: i === 0 ? m.name : all[i - 1], target })) : []),
-          m.response ? (m.answer ? t('pdu.answer', { name: m.cname?.length ? m.cname[m.cname.length - 1] : m.name, type: qt, ip: m.answer }) : t('pdu.noAnswer')) : '',
+          m.response && m.answer ? t('pdu.answer', { name: m.cname?.length ? m.cname[m.cname.length - 1] : m.name, type: qt, ip: m.answer }) : '',
+          ...(m.response ? (m.authority ?? []).map((a) => t('pdu.authorityNs', { zone: a.zone, ns: a.ns })) : []),
+          ...(m.response ? (m.additional ?? []).map((a) => t('pdu.additionalGlue', { name: a.name, type: a.ip.includes(':') ? 'AAAA' : 'A', ip: a.ip })) : []),
+          m.response && !m.answer && !m.authority?.length && !m.cname?.length ? t('pdu.noAnswer') : '',
         ]
           .filter(Boolean)
           .join('\n'),

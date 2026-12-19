@@ -54,7 +54,9 @@ Gerätetypen und Felder (alle optional außer name/type; x/y optional → automa
 - pc | laptop | phone | server:  "ip", "mask", "gateway", "dns", "dhcp": true (DHCP-Client),
                                   "browser": "dateien.schule.lan" (Adresse, die im Browser schon eingetragen ist)
 - server zusätzlich:  "services": { "dhcp": {name,start,count,mask,gateway,dns} | [mehrere Bereiche, je Netz einer] | false,
-                                    "dns": [ {"name":"www.schule.lan","ip":"192.168.1.10"} ] | false,
+                                    "dns": [ {"name":"www.schule.lan","ip":"192.168.1.10"}, {"name":"x.lan","cname":"www.schule.lan"},
+                                             {"name":"de","ns":"a.nic.de"} (Delegation, Adresse von a.nic.de als eigener Eintrag) ] | false,
+                                    "dnsMode": "iterative", "rootHint": "198.51.100.10" (Resolver fragt selbst Root, TLD, Auth),
                                     "http": "<h1>HTML der Startseite</h1>" | false,
                                     "files": [ {"name":"bericht.pdf","size":5000} ] }
   (files: Dateien zum Herunterladen unter http://<server>/<name>, höchstens 20000 Byte; der Download läuft in TCP-Segmenten zu 1000 Byte)

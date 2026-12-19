@@ -149,13 +149,59 @@ export function lookupDns(records: DnsRecord[], name: string, qtype: 'A' | 'AAAA
   return { answer: null, chain };
 }
 
+/** Gehört der Name zur Zone? (www.beispiel.de liegt in beispiel.de und in de) */
+export function inZone(name: string, zone: string): boolean {
+  const n = name.trim().toLowerCase().replace(/\.$/, '');
+  const z = zone.trim().toLowerCase().replace(/\.$/, '');
+  return !!z && (n === z || n.endsWith('.' + z));
+}
+
+export interface DnsDelegation {
+  zone: string;
+  /** Nameserver der Zone (Name oder IP) */
+  ns: string[];
+  /** Adressen der Nameserver (Glue), soweit bekannt */
+  glue: { name: string; ip: string }[];
+}
+
+/**
+ * Delegation suchen: die längste Zone mit NS-Eintrag, in der der Name liegt
+ * (für www.beispiel.de zuerst beispiel.de, dann de). Adressen der Nameserver aus den eigenen A/AAAA-Einträgen.
+ */
+export function lookupDelegation(records: DnsRecord[], name: string): DnsDelegation | null {
+  let best: string | null = null;
+  for (const r of records) {
+    if (r.ns && inZone(name, r.name) && (!best || r.name.trim().length > best.length)) best = r.name.trim().replace(/\.$/, '');
+  }
+  if (!best) return null;
+  const zone = best;
+  const ns = records.filter((r) => r.ns && r.name.trim().replace(/\.$/, '').toLowerCase() === zone.toLowerCase()).map((r) => r.ns!.trim().replace(/\.$/, ''));
+  const glue: { name: string; ip: string }[] = [];
+  for (const n of ns) {
+    if (isValidIp(n) || isValidIp6(n)) continue;
+    for (const qt of ['A', 'AAAA'] as const) {
+      const ip = lookupRecord(records, n, qt);
+      if (ip) glue.push({ name: n, ip });
+    }
+  }
+  return { zone, ns, glue };
+}
+
 /** DNS-Antwort – über IPv4 oder IPv6, je nachdem, wie die Anfrage kam */
-export function replyDns(dev: L3Device, pkt: IpPacket, udp: UdpDatagram, msg: DnsMessage, answer: string | null, cname: string[] = []): void {
+export function replyDns(
+  dev: L3Device,
+  pkt: IpPacket,
+  udp: UdpDatagram,
+  msg: DnsMessage,
+  answer: string | null,
+  cname: string[] = [],
+  extra: Pick<DnsMessage, 'aa' | 'nxdomain' | 'authority' | 'additional'> = {},
+): void {
   dev.reply(pkt, {
     kind: 'UDP',
     srcPort: 53,
     dstPort: udp.srcPort,
-    payload: { kind: 'DNS', id: msg.id, name: msg.name, qtype: msg.qtype ?? 'A', response: true, answer, ...(cname.length ? { cname } : {}) },
+    payload: { kind: 'DNS', id: msg.id, name: msg.name, qtype: msg.qtype ?? 'A', response: true, ...(msg.rd !== undefined ? { rd: msg.rd } : {}), answer, ...(cname.length ? { cname } : {}), ...extra },
   });
 }
 

@@ -11,7 +11,7 @@ const HELP = [
   '  ipconfig /release     DHCP-Adresse freigeben',
   '  ping [-n Anzahl] <Ziel>   Erreichbarkeit testen (IPv4/IPv6-Adresse oder Name)',
   '  tracert [-d] <Ziel>   Weg zum Ziel verfolgen (-d: ohne Gerätenamen)',
-  '  nslookup <Name>       Namen per DNS auflösen',
+  '  nslookup <Name> [Server]  Namen per DNS auflösen (optional bei einem bestimmten Server)',
   '  arp -a                ARP-Tabelle anzeigen',
   '  arp -d                ARP-Tabelle leeren',
   '  download <URL>        Datei per HTTP herunterladen, z. B. download 192.168.1.20/bericht.pdf',
@@ -161,11 +161,11 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
     }
     case 'nslookup':
       if (!args[0]) {
-        print('Syntax: nslookup <Name>');
+        print('Syntax: nslookup <Name> [DNS-Server]');
         break;
       }
       start();
-      dev.nslookup(args[0], print, done);
+      dev.nslookup(args[0], print, done, args[1]);
       break;
     case 'arp': {
       const opt = (args[0] ?? '').toLowerCase();
