@@ -448,7 +448,7 @@ export class HostDevice extends L3Device {
         this.engine.changed();
       }
       // Zum Protokoll NDP: erscheint mit dessen Farbe und verschwindet, wenn NDP im Filter aus ist
-      this.engine.note(this.cfg.id, t('host.dadOk', { ip: addr }), 'NDP', true);
+      this.engine.note(this.cfg.id, t('host.dadOk', { ip: addr }), 'NDP', 'good');
       tn.then?.();
     });
     this.tentative6.set(key, { addr, prefixLen, timer, linkLocal, then });

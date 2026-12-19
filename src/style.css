@@ -296,6 +296,7 @@ svg.net.panning { cursor: grabbing; }
 .log tr.sel { background: var(--accent-soft); }
 .log tr.note td { color: var(--danger); cursor: default; }
 .log tr.note.good td { color: #17803d; }
+.log tr.note.neutral td { color: var(--muted); }
 :root[data-theme='dark'] .log tr.note.good td { color: #6fd795; }
 .log tr.empty td { color: var(--muted); cursor: default; padding: 10px; }
 

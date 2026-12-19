@@ -1,6 +1,6 @@
-import type { Endpoint, Engine } from './engine';
+import type { Endpoint, Engine, NoteTone } from './engine';
 import type { DeviceConfig } from '../model/topology';
-import type { Frame } from '../net/packets';
+import type { Frame, Proto } from '../net/packets';
 
 export interface StatusTable {
   title: string;
@@ -32,8 +32,9 @@ export abstract class SimDevice {
     return this.engine.transmit(this.cfg.id, port, frame);
   }
 
-  note(text: string): void {
-    this.engine.note(this.cfg.id, text);
+  /** Meldung ohne Paket; mit proto wird sie mit dem Protokollfilter ausgeblendet */
+  note(text: string, proto?: Proto, tone?: NoteTone): void {
+    this.engine.note(this.cfg.id, text, proto, tone);
   }
 
   alert(text: string): void {

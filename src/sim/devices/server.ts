@@ -66,7 +66,7 @@ export class ServerDevice extends HostDevice {
       const deleg = lookupDelegation(s.dns.records, local.pending ?? m.name);
       const toSelf = deleg?.ns.some((n) => this.isMine(n)) || deleg?.glue.some((g) => this.isMine(g.ip));
       if (deleg && !toSelf && !local.chain.length) {
-        this.note(t('sim.server.dnsReferral', { name: m.name, zone: deleg.zone, ns: deleg.ns.join(', ') }));
+        this.note(t('sim.server.dnsReferral', { name: m.name, zone: deleg.zone, ns: deleg.ns.join(', ') }), 'DNS', 'neutral');
         replyDns(this, pkt, udp, m, null, [], {
           authority: deleg.ns.map((ns) => ({ zone: deleg.zone, ns })),
           ...(deleg.glue.length ? { additional: deleg.glue } : {}),
@@ -77,7 +77,7 @@ export class ServerDevice extends HostDevice {
       const root = s.dns.rootHint?.trim() ?? '';
       if (rd && s.dns.mode === 'iterative') {
         if (!isValidIp(root) && !isValidIp6(root)) {
-          this.note(t('sim.server.dnsNoRootHint'));
+          this.note(t('sim.server.dnsNoRootHint'), 'DNS');
           replyDns(this, pkt, udp, m, null, local.chain);
           return;
         }

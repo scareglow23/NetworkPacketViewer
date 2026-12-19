@@ -31,6 +31,9 @@ export interface Delivery {
   dropped?: string;
 }
 
+/** Färbung einer Meldung ohne Paket: good = grün, neutral = nur Erklärung; ohne = rot (Problem) */
+export type NoteTone = 'good' | 'neutral';
+
 export interface LogEntry {
   id: number;
   time: number;
@@ -45,6 +48,8 @@ export interface LogEntry {
   link?: { from: Endpoint; to: Endpoint };
   /** Meldung ohne Paket, die etwas Gutes berichtet (grün statt rot) */
   good?: boolean;
+  /** Meldung ohne Paket, die nur erklärt, was passiert (neutral statt rot) */
+  neutral?: boolean;
   /** Der Empfänger hat den Frame verworfen (Grund) */
   dropped?: string;
   /** Ergebnis für die einfache Ereignisliste (Ping erfolgreich, Adresse erhalten …) */
@@ -334,8 +339,9 @@ export class Engine {
     this.timers.delete(id);
   }
 
-  note(device: string, info: string, proto?: Proto, good?: boolean): void {
-    this.pushLog({ time: this.time, at: this.name(device), info, ...(proto ? { proto } : {}), ...(good ? { good } : {}) });
+  /** Meldung ohne Paket; tone: good = grün, neutral = erklärend, sonst rot (Problem) */
+  note(device: string, info: string, proto?: Proto, tone?: NoteTone): void {
+    this.pushLog({ time: this.time, at: this.name(device), info, ...(proto ? { proto } : {}), ...(tone === 'good' ? { good: true } : tone === 'neutral' ? { neutral: true } : {}) });
     this.changed();
   }
 

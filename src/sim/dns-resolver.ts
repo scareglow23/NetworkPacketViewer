@@ -1,6 +1,7 @@
 // Iterativer DNS-Resolver: fragt selbst nacheinander Root-, TLD- und autoritativen Server (ohne Rekursion, rd: false)
 // und merkt sich Antworten und gelernte Delegationen in einem Cache.
-import type { DnsMessage } from '../net/packets';
+import type { DnsMessage, Proto } from '../net/packets';
+import type { NoteTone } from './engine';
 import { isValidIp } from '../net/addr';
 import { isValidIp6, norm6 } from '../net/ipv6';
 import { inZone } from './services';
@@ -9,7 +10,7 @@ import { t } from '../i18n';
 /** Was der Resolver von seinem Gerät braucht (ServerDevice) */
 export interface ResolverHost {
   queryDns(server: string, name: string, qtype: 'A' | 'AAAA', rd: boolean, cb: (msg: DnsMessage | null) => void): void;
-  note(text: string): void;
+  note(text: string, proto?: Proto, tone?: NoteTone): void;
 }
 
 /** Höchstens so viele Anfragen je Auflösung (Schutz vor Schleifen) */
@@ -57,7 +58,7 @@ export class IterativeResolver {
     const start = (n: string, chain: string[]) => {
       const cached = this.answers.get(`${norm(n)}|${qtype}`);
       if (cached) {
-        this.host.note(t('sim.dns.cacheHit', { name: n, answer: cached.ip ?? t('sim.dns.notExisting') }));
+        this.host.note(t('sim.dns.cacheHit', { name: n, answer: cached.ip ?? t('sim.dns.notExisting') }), 'DNS', 'neutral');
         if (cached.ip || !cached.chain.length) {
           done(cached.ip, [...chain, ...cached.chain]);
           return;
@@ -68,10 +69,10 @@ export class IterativeResolver {
       }
       const known = this.closestZone(n);
       if (known) {
-        this.host.note(t('sim.dns.askKnownZone', { zone: known.zone, server: known.ip, name: n }));
+        this.host.note(t('sim.dns.askKnownZone', { zone: known.zone, server: known.ip, name: n }), 'DNS', 'neutral');
         ask(known.ip, n, chain, known.zone);
       } else {
-        this.host.note(t('sim.dns.askRoot', { server: rootHint, name: n }));
+        this.host.note(t('sim.dns.askRoot', { server: rootHint, name: n }), 'DNS', 'neutral');
         ask(rootHint, n, chain, '');
       }
     };
@@ -79,19 +80,19 @@ export class IterativeResolver {
     /** Einen Server fragen; zone = Zone, für die dieser Server zuständig ist ('' = Root) */
     const ask = (server: string, n: string, chain: string[], zone: string) => {
       if (++steps > MAX_STEPS) {
-        this.host.note(t('sim.dns.tooManySteps', { name: n }));
+        this.host.note(t('sim.dns.tooManySteps', { name: n }), 'DNS');
         done(null, chain);
         return;
       }
       this.host.queryDns(server, n, qtype, false, (m) => {
         if (!m) {
-          this.host.note(t('sim.dns.noAnswer', { server, name: n }));
+          this.host.note(t('sim.dns.noAnswer', { server, name: n }), 'DNS');
           done(null, chain);
           return;
         }
         if (m.answer) {
           this.answers.set(`${norm(n)}|${qtype}`, { ip: m.answer, chain: m.cname ?? [] });
-          this.host.note(t('sim.dns.gotAnswer', { server, name: n, ip: m.answer }));
+          this.host.note(t('sim.dns.gotAnswer', { server, name: n, ip: m.answer }), 'DNS', 'good');
           done(m.answer, [...chain, ...(m.cname ?? [])]);
           return;
         }
@@ -99,7 +100,7 @@ export class IterativeResolver {
           // Alias auf einen Namen in einer anderen Zone: mit dem Zielnamen weitersuchen
           this.answers.set(`${norm(n)}|${qtype}`, { ip: null, chain: m.cname });
           const next = m.cname[m.cname.length - 1];
-          this.host.note(t('sim.dns.followCname', { name: n, target: next }));
+          this.host.note(t('sim.dns.followCname', { name: n, target: next }), 'DNS', 'neutral');
           start(next, [...chain, ...m.cname]);
           return;
         }
@@ -107,7 +108,7 @@ export class IterativeResolver {
           const next = m.authority[0].zone;
           // Nur ein Verweis auf eine genauere Zone bringt weiter (sonst Schleife)
           if (zone && (norm(next) === norm(zone) || !inZone(next, zone))) {
-            this.host.note(t('sim.dns.badReferral', { server, zone: next }));
+            this.host.note(t('sim.dns.badReferral', { server, zone: next }), 'DNS');
             done(null, chain);
             return;
           }
@@ -119,13 +120,13 @@ export class IterativeResolver {
           }
           if (servers.length) {
             this.zones.set(norm(next), { servers });
-            this.host.note(t('sim.dns.referral', { server, zone: next, ns: servers[0].name, ip: servers[0].ip }));
+            this.host.note(t('sim.dns.referral', { server, zone: next, ns: servers[0].name, ip: servers[0].ip }), 'DNS', 'neutral');
             ask(servers[0].ip, n, chain, norm(next));
             return;
           }
           // Verweis ohne Adresse (kein Glue): zuerst die Adresse des Nameservers auflösen
           const nsName = m.authority[0].ns;
-          this.host.note(t('sim.dns.noGlue', { zone: next, ns: nsName }));
+          this.host.note(t('sim.dns.noGlue', { zone: next, ns: nsName }), 'DNS', 'neutral');
           this.resolve(rootHint, nsName, 'A', (ip) => {
             if (!ip) {
               done(null, chain);
@@ -138,7 +139,7 @@ export class IterativeResolver {
         }
         // Kein Eintrag und kein Verweis: Name gibt es nicht
         this.answers.set(`${norm(n)}|${qtype}`, { ip: null, chain: [] });
-        this.host.note(t('sim.dns.nxdomain', { server, name: n }));
+        this.host.note(t('sim.dns.nxdomain', { server, name: n }), 'DNS');
         done(null, chain);
       });
     };
