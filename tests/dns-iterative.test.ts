@@ -152,3 +152,38 @@ describe('Iteratives DNS', () => {
     expect(out[3]).toMatch(/Aliases:\s+shop\.beispiel\.de/);
   });
 });
+
+describe('Iteratives DNS mit eigenen Webservern', () => {
+  it('Auth-Server nennen nur die Adresse, die Seite kommt vom eigenen Webserver', async () => {
+    const { createIterativeDnsWebDemo } = await import('../src/model/example');
+    const topo = createIterativeDnsWebDemo();
+    const engine = new Engine(topo);
+    engine.runUntilIdle();
+    const dev = (name: string) => engine.device(topo.devices.find((d) => d.name === name)!.id) as HostDevice;
+    const resolve = (name: string) => {
+      let ip: string | null | undefined;
+      dev('PC0').resolve(name, (x) => (ip = x), 'A');
+      engine.runUntilIdle();
+      return ip;
+    };
+    expect(resolve('www.beispiel.de')).toBe('198.51.100.80');
+    expect(resolve('www.schule.de')).toBe('198.51.100.81');
+    expect(resolve('www.example.com')).toBe('198.51.100.82');
+    expect(resolve('shop.beispiel.de')).toBe('198.51.100.80');
+    // Auth-Server liefern keine Webseiten mehr
+    const auth = topo.devices.find((d) => d.name === t('examples.idns.auth', { zone: 'example.com' }))!;
+    expect(auth.services!.http.enabled).toBe(false);
+    for (const host of ['www.beispiel.de', 'www.schule.de', 'www.example.com']) {
+      let res: { ok: boolean; ip?: string } | undefined;
+      const start = engine.log.length;
+      dev('PC0').browse(host, (r) => (res = r));
+      engine.runUntilIdle();
+      expect(res?.ok).toBe(true);
+      // HTTP-Antwort kommt vom Webserver, nicht vom Auth-Server
+      const web = topo.devices.find((d) => d.name === t('examples.idns.web', { name: host }))!;
+      const http = engine.log.slice(start).filter((e) => e.frame?.payload.kind === 'IPv4' && e.frame.payload.payload.kind === 'TCP' && e.frame.payload.payload.http?.status === 200);
+      expect(http.length).toBeGreaterThan(0);
+      expect(http.every((e) => e.frame!.payload.kind === 'IPv4' && e.frame!.payload.src === web.ports[0].ip)).toBe(true);
+    }
+  });
+});

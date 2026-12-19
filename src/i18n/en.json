@@ -124,7 +124,8 @@
       "one": "{n} note copied. Paste with Ctrl+V",
       "other": "{n} notes copied. Paste with Ctrl+V"
     },
-    "selCopied": "Copied to clipboard"
+    "selCopied": "Copied to clipboard",
+    "breakpointHit": "Breakpoint: a {proto} packet reached {device}. Simulation paused, continue with “Step” or “Play”."
   },
   "canvas": {
     "zoom100": "Zoom to 100 % (key 0)",
@@ -193,7 +194,11 @@
       "red": "Red",
       "purple": "Purple",
       "gray": "Grey"
-    }
+    },
+    "breakpointSet": "● Set breakpoint",
+    "breakpointRemove": "○ Remove breakpoint",
+    "breakpointClearAll": "Remove all breakpoints ({n})",
+    "breakpointBadge": "Breakpoint: the simulation pauses as soon as a visible packet reaches this device"
   },
   "checker": {
     "notFound": "Device “{ref}” not found",
@@ -1358,7 +1363,11 @@
       "todo": "Iterative DNS\n1. Switch on simulation mode, filter DNS.\n2. On PC0: nslookup www.beispiel.de\n3. Follow: PC0 asks the resolver (RD set),\n    the resolver asks root, then TLD .de, then auth beispiel.de.\n4. Then nslookup www.example.com: other TLD, other auth.\n5. Once more www.beispiel.de or www.schule.de:\n    What does the resolver save thanks to its cache (status tab)?",
       "levelRoot": "Root level",
       "levelTld": "Top-level domains (TLD)",
-      "levelAuth": "Authoritative name servers (auth)"
+      "levelAuth": "Authoritative name servers (auth)",
+      "levelWeb": "Web servers",
+      "webSwitch": "Switch web servers",
+      "web": "Web {name}",
+      "todoWeb": "Iterative DNS with web servers\n1. Switch on simulation mode, filter DNS and HTTP.\n2. On PC0 open www.example.com in the browser.\n3. Follow: the resolver asks root, TLD .com\n    and auth example.com for the address.\n4. Auth example.com only gives the address 198.51.100.82,\n    the page then comes from the server “Web www.example.com”.\n5. Compare: nslookup www.beispiel.de 198.51.100.30\n    (authoritative) and nslookup www.beispiel.de (via the resolver)."
     }
   },
   "file": {
@@ -2593,6 +2602,8 @@
     "copyOnSelect": "Copy on select",
     "copyOnSelectTitle": "Selected text (e.g. in the command prompt) is copied to the clipboard right away. Paste with Ctrl+V.",
     "exDnsIterative": "Iterative DNS (root, TLD, auth)",
-    "exDnsIterativeTitle": "The resolver in the LAN asks the root server, a TLD server (.de or .com) and the responsible authoritative server one after another. Each name takes a different path, the second time the cache helps"
+    "exDnsIterativeTitle": "The resolver in the LAN asks the root server, a TLD server (.de or .com) and the responsible authoritative server one after another. Each name takes a different path, the second time the cache helps",
+    "exDnsIterativeWeb": "Iterative DNS with web servers",
+    "exDnsIterativeWebTitle": "Like “Iterative DNS”, but the authoritative servers only do DNS. The web pages come from three separate web servers: first DNS via root, TLD and auth, then HTTP to a completely different server"
   }
 }

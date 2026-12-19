@@ -233,6 +233,8 @@ svg.net.panning { cursor: grabbing; }
 .pkt .wait-icon { font-size: 9px; }
 .pulse { fill: none; stroke-width: 3; pointer-events: none; }
 .pkt .wait-badge { fill: #fff; stroke: #333; stroke-width: 1; }
+.bp-badge circle { fill: #d32f2f; stroke: #fff; stroke-width: 1.5; }
+.bp-badge rect { fill: #fff; }
 
 .port-menu {
   position: absolute;

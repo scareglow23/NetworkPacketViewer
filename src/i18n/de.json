@@ -124,7 +124,8 @@
       "one": "{n} Notiz kopiert. Einfügen mit Strg+V",
       "other": "{n} Notizen kopiert. Einfügen mit Strg+V"
     },
-    "selCopied": "In die Zwischenablage kopiert"
+    "selCopied": "In die Zwischenablage kopiert",
+    "breakpointHit": "Breakpoint: Ein {proto}-Paket hat {device} erreicht. Simulation angehalten, weiter mit „Schritt“ oder „Abspielen“."
   },
   "canvas": {
     "zoom100": "Zoom auf 100 % (Taste 0)",
@@ -193,7 +194,11 @@
       "red": "Rot",
       "purple": "Lila",
       "gray": "Grau"
-    }
+    },
+    "breakpointSet": "● Breakpoint setzen",
+    "breakpointRemove": "○ Breakpoint entfernen",
+    "breakpointClearAll": "Alle Breakpoints entfernen ({n})",
+    "breakpointBadge": "Breakpoint: Die Simulation hält an, sobald ein sichtbares Paket dieses Gerät erreicht"
   },
   "checker": {
     "notFound": "Gerät „{ref}“ nicht gefunden",
@@ -1358,7 +1363,11 @@
       "todo": "Iteratives DNS\n1. Simulationsmodus einschalten, Filter auf DNS.\n2. Am PC0: nslookup www.beispiel.de\n3. Verfolgen: PC0 fragt den Resolver (RD gesetzt),\n    der Resolver fragt Root, dann TLD .de, dann Auth beispiel.de.\n4. Danach nslookup www.example.com: anderer TLD, anderer Auth.\n5. Noch einmal www.beispiel.de oder www.schule.de:\n    Was spart der Resolver dank Cache (Status-Reiter)?",
       "levelRoot": "Root-Ebene",
       "levelTld": "Top-Level-Domains (TLD)",
-      "levelAuth": "Autoritative Nameserver (Auth)"
+      "levelAuth": "Autoritative Nameserver (Auth)",
+      "levelWeb": "Webserver",
+      "webSwitch": "Switch Webserver",
+      "web": "Web {name}",
+      "todoWeb": "Iteratives DNS mit Webservern\n1. Simulationsmodus einschalten, Filter auf DNS und HTTP.\n2. Am PC0 im Browser www.example.com öffnen.\n3. Verfolgen: Der Resolver fragt Root, TLD .com\n    und Auth example.com nach der Adresse.\n4. Auth example.com nennt nur die Adresse 198.51.100.82,\n    die Webseite liefert danach der Server „Web www.example.com“.\n5. Vergleichen: nslookup www.beispiel.de 198.51.100.30\n    (autoritativ) und nslookup www.beispiel.de (über den Resolver)."
     }
   },
   "file": {
@@ -2593,6 +2602,8 @@
     "copyOnSelect": "Markieren kopiert",
     "copyOnSelectTitle": "Markierter Text (z. B. in der Eingabeaufforderung) kommt sofort in die Zwischenablage. Einfügen mit Strg+V.",
     "exDnsIterative": "DNS iterativ (Root, TLD, Auth)",
-    "exDnsIterativeTitle": "Der Resolver im LAN fragt Root-Server, TLD-Server (.de oder .com) und den zuständigen autoritativen Server nacheinander. Je nach Name ein anderer Weg, beim zweiten Mal hilft der Cache"
+    "exDnsIterativeTitle": "Der Resolver im LAN fragt Root-Server, TLD-Server (.de oder .com) und den zuständigen autoritativen Server nacheinander. Je nach Name ein anderer Weg, beim zweiten Mal hilft der Cache",
+    "exDnsIterativeWeb": "DNS iterativ mit Webservern",
+    "exDnsIterativeWebTitle": "Wie „DNS iterativ“, aber die autoritativen Server liefern nur DNS. Die Webseiten kommen von drei eigenen Webservern: erst DNS über Root, TLD und Auth, dann HTTP zu einem ganz anderen Server"
   }
 }

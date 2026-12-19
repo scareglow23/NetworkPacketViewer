@@ -172,6 +172,12 @@ export class App {
   private folderWork: Record<string, FolderWork> = loadFolderWork();
   /** Mehrfachauswahl auf der Arbeitsfläche (Geräte-IDs) */
   selection = new Set<string>();
+  /**
+   * Geräte mit Breakpoint (Rechtsklick → „Breakpoint setzen“): Erreicht ein sichtbares Paket (Protokoll im Filter an)
+   * ein solches Gerät, hält die Simulation an: Echtzeit wechselt in den Simulationsmodus, Abspielen pausiert.
+   * Nur für diese Sitzung, wird nicht mit dem Netz gespeichert.
+   */
+  readonly breakpoints = new Set<string>();
   private clipboard: { devices: DeviceConfig[]; links: LinkConfig[]; notes: NoteConfig[] } | null = null;
   private pasteCount = 0;
   readonly terminals = new Map<string, TerminalState>();
@@ -1383,6 +1389,37 @@ export class App {
 
   // ---------- Simulation ----------
 
+  hasBreakpoint(id: string): boolean {
+    return this.breakpoints.has(id);
+  }
+
+  toggleBreakpoint(id: string): void {
+    if (this.breakpoints.has(id)) this.breakpoints.delete(id);
+    else this.breakpoints.add(id);
+    this.renderAll();
+  }
+
+  /** Alle Breakpoints entfernen */
+  clearBreakpoints(): void {
+    this.breakpoints.clear();
+    this.renderAll();
+  }
+
+  /**
+   * Hat eine der gerade angekommenen Übertragungen ein Gerät mit Breakpoint erreicht? Dann anhalten:
+   * aus Echtzeit in den Simulationsmodus wechseln bzw. das Abspielen pausieren.
+   */
+  private checkBreakpoint(due: Delivery[]): void {
+    if (!this.breakpoints.size || (this.mode !== 'realtime' && !this.playing)) return;
+    const hit = due.find((d) => this.visible(d) && this.breakpoints.has(d.to.device) && this.topo.devices.some((x) => x.id === d.to.device));
+    if (!hit) return;
+    this.mode = 'simulation';
+    this.playing = false;
+    this.stepRequested = false;
+    this.toast(t('app.breakpointHit', { device: this.engine.name(hit.to.device), proto: protoOf(hit.frame) }));
+    this.renderAll();
+  }
+
   setMode(m: 'realtime' | 'simulation'): void {
     this.mode = m;
     this.playing = false;
@@ -1577,9 +1614,11 @@ export class App {
       if (p >= 1) {
         this.anim = null;
         this.stepRequested = false;
+        const due = e.advance();
+        // Breakpoint erreicht: anhalten, bevor die Markierungen gesetzt werden (die bleiben dann stehen)
+        this.checkBreakpoint(due);
         // Einzelschritt: Markierungen bleiben bis zum nächsten Schritt stehen; beim Abspielen und in Echtzeit blenden sie aus
         const sticky = this.mode === 'simulation' && !this.playing;
-        const due = e.advance();
         this.pdu.delivered(due); // offenes Popup: angekommenes Paket → Entkapselung zeigen
         for (const d of due) {
           if (!this.visible(d)) continue;

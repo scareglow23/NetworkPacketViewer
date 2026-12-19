@@ -417,6 +417,7 @@ export class Canvas {
         <title>${esc(title)}</title>
         <rect class="halo" x="-38" y="-32" width="76" height="${76 + (lines.length + macs.length) * 13}" rx="8"/>
         ${deviceIcon(dev.type)}
+        ${!this.exporting && this.app.hasBreakpoint(dev.id) ? `<g class="bp-badge"><title>${esc(t('canvas.breakpointBadge'))}</title><circle cx="-26" cy="-22" r="8"/><rect x="-29" y="-26" width="2.2" height="8"/><rect x="-24.8" y="-26" width="2.2" height="8"/></g>` : ''}
         <text class="name" y="36">${esc(dev.name)}</text>
         ${ipPlate([...lines, ...macs])}
         ${lines.map((l, i) => `<text class="ip" y="${50 + i * 13}">${esc(l)}</text>`).join('')}
@@ -1161,6 +1162,13 @@ export class Canvas {
       const noIp = app.noIpTargets();
       if (noIp.length && noIp.some((d) => !ids.includes(d.id))) {
         entries.push(btn(t('canvas.quickIpAll', { n: noIp.length }), () => app.quickIp(noIp.map((d) => d.id))));
+      }
+      // Breakpoint: Simulation hält an, sobald ein sichtbares Paket dieses Gerät erreicht
+      if (!multi) {
+        entries.push(btn(app.hasBreakpoint(devId) ? t('canvas.breakpointRemove') : t('canvas.breakpointSet'), () => app.toggleBreakpoint(devId)));
+        if (app.breakpoints.size > 1 || (app.breakpoints.size === 1 && !app.hasBreakpoint(devId))) {
+          entries.push(btn(t('canvas.breakpointClearAll', { n: app.breakpoints.size }), () => app.clearBreakpoints()));
+        }
       }
       entries.push(
         btn(t('canvas.copy'), () => {
