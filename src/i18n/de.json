@@ -536,7 +536,9 @@
     "dnsRootHint": "Root-Server (IP)",
     "dnsIterative": "Der Server fragt zuerst den Root-Server, folgt dessen Verweis zum TLD-Server und dann zum autoritativen Server. Antworten und Verweise merkt er sich im DNS-Cache (Status), bis die Simulation zurückgesetzt wird.",
     "leaseTime": "Lease-Dauer (Sekunden)",
-    "leaseHint": "Lease-Dauer leer = 1 Tag (86400 s). Kurze Zeiten ab {min} s zeigen im Echtzeitmodus, wie Clients nach der Hälfte erneuern (T1), nach 87,5 % alle Server fragen (T2) und die Adresse am Ende verlieren."
+    "leaseHint": "Lease-Dauer leer = 1 Tag (86400 s). Kurze Zeiten ab {min} s zeigen im Echtzeitmodus, wie Clients nach der Hälfte erneuern (T1), nach 87,5 % alle Server fragen (T2) und die Adresse am Ende verlieren.",
+    "help": "Hilfe",
+    "helpTitle": "Erklärung anzeigen"
   },
   "examples": {
     "dnsServerName": "Schul-DNS",

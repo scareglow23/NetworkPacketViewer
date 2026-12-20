@@ -1115,3 +1115,10 @@ tr.result.fail td:last-child { color: #8a1c1c; }
 .ub-folder button { flex: 0 0 auto; white-space: nowrap; }
 .ub-actions { display: flex; gap: 6px; margin-top: 6px; }
 .ub-log { max-height: 120px; overflow: auto; margin: 6px 0 0; font-size: 11px; white-space: pre-wrap; }
+
+/* Erklärtexte im Gerätedialog: kleiner „?“-Knopf an der Abschnittsüberschrift, Text im Fenster */
+.help-btn { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; min-width: 0; padding: 0; margin-left: 6px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 1; vertical-align: middle; color: var(--muted); background: var(--surface); border: 1px solid var(--border, #ccc); cursor: pointer; }
+.help-btn:hover { color: var(--accent, #1565c0); border-color: currentColor; }
+.help-row { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; font-size: 12px; }
+.help-row .help-btn { margin-left: 0; }
+.help-text { margin: 0 0 10px; line-height: 1.5; max-width: 60ch; }

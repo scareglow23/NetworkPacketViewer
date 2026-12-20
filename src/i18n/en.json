@@ -536,7 +536,9 @@
     "dnsRootHint": "Root server (IP)",
     "dnsIterative": "The server first asks the root server, follows its referral to the TLD server and then to the authoritative server. It keeps answers and referrals in its DNS cache (status) until the simulation is reset.",
     "leaseTime": "Lease time (seconds)",
-    "leaseHint": "Empty lease time = 1 day (86400 s). Short times from {min} s show in real time how clients renew after half the time (T1), ask all servers after 87.5 % (T2) and lose the address at the end."
+    "leaseHint": "Empty lease time = 1 day (86400 s). Short times from {min} s show in real time how clients renew after half the time (T1), ask all servers after 87.5 % (T2) and lose the address at the end.",
+    "help": "Help",
+    "helpTitle": "Show explanation"
   },
   "examples": {
     "dnsServerName": "School DNS",

@@ -3,6 +3,7 @@ import type { App } from './app';
 import type { DockMode, DockSide } from './dock';
 import { h, makeDraggable, placeBeside, placeInView, select, storageGet, storageSet } from './dom';
 import { abortCommand, executeCommand, promptFor } from './terminal';
+import { openModal } from './modal';
 import {
   DEVICE_LABELS,
   canUseWlan,
@@ -107,6 +108,49 @@ function inlineInput(value: string, onCommit: (v: string) => void, validate?: (v
   });
   check();
   return input;
+}
+
+/**
+ * Erklärtext: steht nicht im Dialog, sondern hinter einem „?“-Knopf an der Überschrift des Abschnitts
+ * (siehe DeviceDialog.collapseHelp). Warnungen und Zustände bleiben sichtbare Absätze.
+ */
+function help(text: string): HTMLElement {
+  return h('p', { class: 'dlg-help' }, text);
+}
+
+/** Erklärtexte (help) einsammeln und durch einen „?“-Knopf an der Überschrift ihres Abschnitts ersetzen */
+function collapseHelp(root: HTMLElement): void {
+  const groups = new Map<Element, { anchor: HTMLElement | null; title: string; texts: string[]; first: HTMLElement }>();
+  for (const el of [...root.querySelectorAll<HTMLElement>('p.dlg-help')]) {
+    const box = el.parentElement?.closest('fieldset:not(.locked), .rip-fields, .section-body') ?? root;
+    const anchor =
+      box.matches('fieldset')
+        ? box.querySelector<HTMLElement>(':scope > legend')
+        : box.matches('.rip-fields')
+          ? box.querySelector<HTMLElement>(':scope > h4')
+          : box.matches('.section-body')
+            ? (box.parentElement?.querySelector<HTMLElement>(':scope > summary .section-title') ?? null)
+            : null;
+    let g = groups.get(box);
+    if (!g) groups.set(box, (g = { anchor, title: anchor?.textContent?.trim() || t('dialog.help'), texts: [], first: el }));
+    g.texts.push(el.textContent ?? '');
+    if (el !== g.first) el.remove();
+  }
+  for (const g of groups.values()) {
+    const open = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation(); // in der Abschnittsüberschrift: nicht auf- oder zuklappen
+      openModal(g.title, g.texts.map((x) => h('p', { class: 'help-text' }, x)), [{ label: 'OK', primary: true }]);
+    };
+    const btn = h('button', { type: 'button', class: 'help-btn', title: t('dialog.helpTitle'), 'aria-label': t('dialog.helpTitle'), onClick: open }, '?');
+    if (g.anchor) {
+      g.anchor.append(btn);
+      g.first.remove();
+    } else {
+      // Ohne Überschrift (z. B. ganz oben im Reiter): kleiner Knopf an der Stelle des Textes
+      g.first.replaceWith(h('div', { class: 'help-row' }, btn, h('span', { class: 'muted' }, t('dialog.helpTitle'))));
+    }
+  }
 }
 
 function checkField(label: string, checked: boolean, onChange: (v: boolean) => void): HTMLElement {
@@ -525,6 +569,7 @@ export class DeviceDialog {
       ];
     }
     this.body.replaceChildren(...nodes);
+    collapseHelp(this.body);
     if (this.tab === 'cmd') this.updateTerminal();
     if (this.tab === 'browser') this.updateBrowser();
   }
@@ -548,7 +593,7 @@ export class DeviceDialog {
       case 'switch':
         return [
           this.nameField(cfg),
-          h('p', { class: 'muted' }, t('dialog.switchInfo')),
+          help(t('dialog.switchInfo')),
           checkField(t('dialog.stp'), cfg.stp !== false, (v) => {
             cfg.stp = v;
             this.commit();
@@ -562,11 +607,7 @@ export class DeviceDialog {
       case 'hub':
         return [
           this.nameField(cfg),
-          h(
-            'p',
-            { class: 'muted' },
-            t('dialog.hubInfo'),
-          ),
+          help(t('dialog.hubInfo')),
         ];
       default:
         return this.hostConfig(cfg);
@@ -578,14 +619,14 @@ export class DeviceDialog {
     const w = (cfg.wlan ??= { ssid: '', key: '' });
     return [
       this.nameField(cfg),
-      h('p', { class: 'muted' }, t('dialog.apInfo')),
+      help(t('dialog.apInfo')),
       h(
         'div',
         { class: 'grid2' },
         textField('SSID', w.ssid, (v) => ((w.ssid = v), this.commit())),
         textField(t('dialog.wlanKey'), w.key, (v) => ((w.key = v), this.commit()), { placeholder: t('dialog.wlanOpen') }),
       ),
-      h('p', { class: 'muted' }, w.key ? t('dialog.wlanWpa2') : t('dialog.wlanOpenInfo')),
+      help(w.key ? t('dialog.wlanWpa2') : t('dialog.wlanOpenInfo')),
     ];
   }
 
@@ -821,11 +862,7 @@ export class DeviceDialog {
       'fieldset',
       {},
       h('legend', {}, 'IPv6'),
-      h(
-        'p',
-        { class: 'muted' },
-        t('dialog.ra6Info'),
-      ),
+      help(t('dialog.ra6Info')),
       h('div', { class: 'v6-grid' }, ...rows),
       textArea(
         t('dialog.routes6'),
@@ -876,7 +913,7 @@ export class DeviceDialog {
             textField(t('dialog.dns6'), pool.dns, (v) => ((pool.dns = v), this.commit()), { validate: isValidIp6 }),
           )
         : null,
-      pool.enabled ? h('p', { class: 'muted' }, note) : null,
+      pool.enabled ? help(note) : null,
     );
   }
 
@@ -928,7 +965,7 @@ export class DeviceDialog {
         this.commit();
         this.renderTab();
       }),
-      h('p', { class: 'muted' }, on ? t('dialog.ripInfoOn') : t('dialog.ripInfo')),
+      help(on ? t('dialog.ripInfoOn') : t('dialog.ripInfo')),
       // Default-Route weitergeben: nur sichtbar, wenn RIP an ist
       on
         ? checkField(t('dialog.ripDefault'), !!cfg.rip?.defaultOriginate, (v) => {
@@ -996,7 +1033,7 @@ export class DeviceDialog {
           },
           t('dialog.routesPh'),
         ),
-        h('p', { class: 'muted' }, t('dialog.routesDefaultHint')),
+        help(t('dialog.routesDefaultHint')),
         this.ripFields(cfg),
       ),
       this.section(
@@ -1035,7 +1072,7 @@ export class DeviceDialog {
     const staticN = (cfg.routes ?? []).length;
     return [
       this.nameField(cfg),
-      h('p', { class: 'muted' }, t('dialog.l3switchInfo')),
+      help(t('dialog.l3switchInfo')),
       this.section(
         'l3switch.ports',
         t('dialog.switchPorts'),
@@ -1069,7 +1106,7 @@ export class DeviceDialog {
           },
           t('dialog.routesPh'),
         ),
-        h('p', { class: 'muted' }, t('dialog.routesDefaultHint')),
+        help(t('dialog.routesDefaultHint')),
         this.ripFields(cfg),
       ),
       this.section(
@@ -1125,7 +1162,7 @@ export class DeviceDialog {
       'fieldset',
       {},
       h('legend', {}, t('dialog.svis')),
-      h('p', { class: 'muted' }, t('dialog.sviInfo')),
+      help(t('dialog.sviInfo')),
       rows.length
         ? ifGrid(t('dialog.colName'), t('dialog.colGwAddr'), t('dialog.colMask'), rows)
         : null,
@@ -1158,7 +1195,7 @@ export class DeviceDialog {
         ? h(
             'div',
             {},
-            h('p', { class: 'muted' }, t('dialog.vpnInfo')),
+            help(t('dialog.vpnInfo')),
             h(
               'div',
               { class: 'grid2' },
@@ -1210,7 +1247,7 @@ export class DeviceDialog {
         ? h(
             'div',
             {},
-            h('p', { class: 'muted' }, t('dialog.raInfo', { wan: cfg.ports[2]?.ip || 'WAN' })),
+            help(t('dialog.raInfo', { wan: cfg.ports[2]?.ip || 'WAN' })),
             h(
               'div',
               { class: 'grid2' },
@@ -1258,7 +1295,7 @@ export class DeviceDialog {
       'fieldset',
       {},
       h('legend', {}, t('dialog.fwdTitle')),
-      h('p', { class: 'muted' }, t('dialog.fwdInfo', { wan })),
+      help(t('dialog.fwdInfo', { wan })),
       list.length
         ? h(
             'table',
@@ -1314,7 +1351,7 @@ export class DeviceDialog {
         ? h(
             'div',
             {},
-            h('p', { class: 'muted' }, t('dialog.fwInfo')),
+            help(t('dialog.fwInfo')),
             h(
               'table',
               { class: 'tbl form fw-rules' },
@@ -1400,11 +1437,7 @@ export class DeviceDialog {
       'fieldset',
       {},
       h('legend', {}, 'VLANs (802.1Q)'),
-      h(
-        'p',
-        { class: 'muted' },
-        l3 ? t('dialog.l3VlanInfo') : t('dialog.vlanInfo'),
-      ),
+      help(l3 ? t('dialog.l3VlanInfo') : t('dialog.vlanInfo')),
       h(
         'table',
         { class: 'tbl form vlan-table' },
@@ -1498,11 +1531,7 @@ export class DeviceDialog {
       'fieldset',
       {},
       h('legend', {}, t('dialog.subifs')),
-      h(
-        'p',
-        { class: 'muted' },
-        t('dialog.subifInfo'),
-      ),
+      help(t('dialog.subifInfo')),
       subs.length ? ifGrid(t('dialog.colName'), t('dialog.colGwAddr'), t('dialog.colMask'), rows) : null,
       h('div', { class: 'task-actions' }, h('button', { onClick: add }, t('dialog.addSubif'))),
     );
@@ -1525,11 +1554,7 @@ export class DeviceDialog {
       'fieldset',
       {},
       h('legend', {}, t('dialog.relay')),
-      h(
-        'p',
-        { class: 'muted' },
-        t('dialog.relayInfo'),
-      ),
+      help(t('dialog.relayInfo')),
       h('table', { class: 'tbl form' }, h('thead', {}, h('tr', {}, h('th', {}, t('dialog.colIface')), h('th', {}, t('dialog.colRelay')), h('th', {}, t('dialog.colDhcpServer')))), h('tbody', {}, ...rows)),
     );
   }
@@ -1544,14 +1569,14 @@ export class DeviceDialog {
     const services = cfg.services;
     return [
       this.nameField(cfg),
-      h('p', { class: 'muted' }, t('dialog.internetInfo')),
+      help(t('dialog.internetInfo')),
       h(
         'div',
         { class: 'grid2' },
         textField(t('dialog.providerIp'), p.ip, (v) => ((p.ip = v), this.commit()), { validate: isValidIp }),
         textField(t('dialog.mask'), p.mask, (v) => ((p.mask = v), this.commit()), { validate: isValidMask }),
       ),
-      h('p', { class: 'muted' }, t('dialog.publicDns', { dns: PUBLIC_DNS, gw: p.ip || t('dialog.gatewayIp') })),
+      help(t('dialog.publicDns', { dns: PUBLIC_DNS, gw: p.ip || t('dialog.gatewayIp') })),
       textArea(
         t('dialog.publicServers'),
         services.dns.records.map(recordLine).join('\n'),
@@ -1605,8 +1630,8 @@ export class DeviceDialog {
           { validate: (v) => /^\d+$/.test(v) && Number(v) >= MIN_LEASE, placeholder: String(DEFAULT_LEASE) },
         ),
       ),
-      h('p', { class: 'muted' }, note),
-      h('p', { class: 'muted' }, t('dialog.leaseHint', { min: MIN_LEASE })),
+      help(note),
+      help(t('dialog.leaseHint', { min: MIN_LEASE })),
     );
   }
 
@@ -1631,7 +1656,7 @@ export class DeviceDialog {
         'server.dhcp',
         'DHCP',
         ranges ? t('dialog.secRanges', { n: ranges }) : off,
-        h('p', { class: 'muted' }, t('dialog.servicesInfo')),
+        help(t('dialog.servicesInfo')),
         ...this.dhcpServiceFields(s, extra, addPool),
       ),
       this.section(
@@ -1654,7 +1679,7 @@ export class DeviceDialog {
           },
           'intranet.lan 192.168.1.50',
         ),
-        h('p', { class: 'muted' }, t('dialog.dnsNsHint')),
+        help(t('dialog.dnsNsHint')),
         h(
           'label',
           { class: 'field' },
@@ -1679,10 +1704,9 @@ export class DeviceDialog {
                 validate: (v) => isValidIp(v) || isValidIp6(v),
                 placeholder: '198.51.100.10',
               }),
-              h('p', { class: 'muted' }, t('dialog.dnsIterative')),
+              help(t('dialog.dnsIterative')),
             ]
-          : [h('p', { class: 'muted' }, t('dialog.dnsForward'))]),
-      ),
+          : [help(t('dialog.dnsForward'))])),
       this.section(
         'server.web',
         t('dialog.webServer'),
@@ -1708,8 +1732,7 @@ export class DeviceDialog {
           },
           'bericht.pdf 5000',
         ),
-        h('p', { class: 'muted' }, t('dialog.filesInfo', { ip: cfg.ports[0]?.ip || '192.168.1.20' })),
-      ),
+        help(t('dialog.filesInfo', { ip: cfg.ports[0]?.ip || '192.168.1.20' }))),
     ];
   }
 
