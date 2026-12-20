@@ -1375,6 +1375,60 @@
     "lease": {
       "server": "DHCP-Server",
       "todo": "DHCP mit Lease-Zeit (2 Minuten)\n1. Echtzeitmodus: Die Clients holen sich eine Adresse.\n    Unter „Alles zurücksetzen“ zeigt die Uhr den nächsten Termin.\n2. PC0: Der Befehl lease zeigt T1, T2 und Ablauf.\n3. Nach 60 s (T1): Jeder Client erneuert per Unicast\n    REQUEST, der Server antwortet mit ACK.\n4. Am DHCP-Server DHCP ausschalten: Das Erneuern\n    bleibt unbeantwortet, nach 105 s (T2) fragt der Client\n    per Broadcast alle Server, nach 120 s ist die Adresse weg.\n5. DHCP wieder einschalten, am PC0: ipconfig /renew\n6. Start des Bereichs auf 192.168.1.200 ändern:\n    Beim nächsten Erneuern antwortet der Server mit NAK.\n7. PC1: ipconfig /release gibt die Adresse zurück (Status).\nIm Simulationsmodus steht die Uhr: „⏭ Vorspulen“."
+    },
+    "xdl": {
+      "title": "DHCP mit Lease-Zeit",
+      "text": "Eine Adresse vom DHCP-Server gehört dem PC nicht für immer. Er leiht sie nur für eine bestimmte Zeit, die Lease. Du stellst eine kurze Lease ein, beobachtest das Erneuern, lässt den Server ausfallen und siehst, wann eine Adresse wieder frei wird.\n\nDie Uhr unter „Alles zurücksetzen“ zeigt, was als Nächstes passiert. In „⏱ Echtzeit“ läuft sie von selbst. Im Simulationsmodus steht sie still, mit „⏭ Vorspulen“ springst du zum nächsten Termin.\n\nDer Befehl lease in der Eingabeaufforderung eines PCs zeigt seine Lease mit allen Zeitpunkten.",
+      "t1": {
+        "title": "1 · Wie lange gilt die Adresse?",
+        "text": "PC1 und PC2 haben ihre Adresse vom DHCP-Server bekommen. Wie lange dürfen sie sie behalten?\n\nVorab: Stelle oben in der Leiste auf „⏱ Echtzeit“.\n\nSchritt 1: Doppelklicke auf PC1, Reiter „Eingabeaufforderung“. Gib lease ein. Lies die Lease-Dauer ab und beantworte die erste Frage.\n\nSchritt 2: Doppelklicke auf den DHCP-Server, Reiter „Dienste“, Abschnitt „DHCP“ aufklappen. Trage bei „Lease-Dauer (Sekunden)“ 120 ein.\n\nSchritt 3: Die PCs haben ihre alte Lease noch. Klicke rechts in der Leiste auf „↺ Alles zurücksetzen“. Dann fragen alle PCs den Server neu und bekommen die kurze Lease.\n\nSchritt 4: Gib an PC1 wieder lease ein. Nach wie vielen Sekunden will PC1 die Lease erneuern (T1)? Wann fragt er alle DHCP-Server (T2)?",
+        "qBefore": "Wie viele Sekunden galt die Lease am Anfang?",
+        "qT1": "T1: Nach wie vielen Sekunden erneuert PC1 die Lease von 120 s?",
+        "qT2": "T2: Nach wie vielen Sekunden fragt PC1 alle DHCP-Server?",
+        "hLease": "DHCP-Server, Reiter „Dienste“, Abschnitt „DHCP“: Lease-Dauer 120.",
+        "hAnswer": "Gib an PC1 lease ein. Ziehe die Uhrzeit „Lease erhalten“ von T1 bzw. T2 ab.",
+        "solved": "Ohne Angabe vergibt der Server Adressen für einen Tag (86400 s). Nach der Hälfte der Zeit (T1, 50 %) versucht der PC, die Lease bei seinem Server zu verlängern. Klappt das nicht, fragt er nach 7/8 der Zeit (T2, 87,5 %) alle DHCP-Server im Netz."
+      },
+      "t2": {
+        "title": "2 · Erneuern bei T1",
+        "text": "Die Lease dauert 120 s. Nach 60 s (T1) erneuert PC1 sie. Schau dir an, wie das abläuft.\n\nSchritt 1: Stelle oben in der Leiste auf „🔍 Simulation“. Die Uhr steht jetzt still. Sie zeigt, wann PC1 die Lease erneuert.\n\nSchritt 2: Klicke auf „⏭ Vorspulen“. Die Uhr springt zu T1 und PC1 schickt ein DHCP-Paket los.\n\nSchritt 3: Klicke auf das Paket an PC1 und sieh dir an, wohin es geht. Ist es ein Broadcast wie beim ersten Mal?\n\nSchritt 4: Gehe mit „Schritt“ weiter, bis die Antwort des Servers bei PC1 ankommt. Klicke sie an.\n\nSchritt 5: Gib an PC1 lease ein. Wie lange gilt die Lease jetzt?",
+        "qDst": "An welche IP-Adresse schickt PC1 das REQUEST bei T1?",
+        "qReply": "Mit welcher DHCP-Nachricht antwortet der Server?",
+        "qSeconds": "Für wie viele Sekunden gilt die Lease nach dem Erneuern?",
+        "hPacket": "Simulationsmodus: „⏭ Vorspulen“, dann das DHCP-Paket an PC1 anklicken.",
+        "hAnswer": "Klicke im Simulationsmodus die DHCP-Pakete an. Ziel-IP und Nachrichtentyp stehen im Paket.",
+        "solved": "Beim Erneuern kennt PC1 seinen Server schon. Er fragt ihn deshalb direkt per Unicast und nicht per Broadcast. Der Server bestätigt mit ACK und die Lease gilt wieder volle 120 s, gerechnet ab jetzt."
+      },
+      "t3": {
+        "title": "3 · Der Server fällt aus",
+        "text": "Was passiert, wenn der DHCP-Server nicht mehr antwortet?\n\nSchritt 1: Doppelklicke auf den DHCP-Server, Reiter „Dienste“, Abschnitt „DHCP“. Nimm den Haken bei „aktiv“ heraus.\n\nSchritt 2: Stelle auf „🔍 Simulation“. Klicke immer wieder auf „⏭ Vorspulen“ und danach auf „Schritt“, bis die Pakete angekommen sind. Achte auf die Ereignisliste und die Uhr:\n  T1: PC1 fragt seinen Server, aber niemand antwortet.\n  T2: Jetzt fragt PC1 auf andere Weise. Klicke dieses Paket an.\n  Am Ende läuft die Lease ab.\n\nSchritt 3: Gib an PC1 ipconfig ein. Welche Adresse hat PC1 jetzt?",
+        "qT2Dst": "An welche IP-Adresse schickt PC1 das REQUEST bei T2?",
+        "qAfter": "Mit welcher DHCP-Nachricht sucht PC1 nach dem Ablauf einen neuen Server?",
+        "qApipa": "Mit welchen zwei Zahlen beginnt die Adresse von PC1 am Ende (z. B. 10.0)?",
+        "hOff": "DHCP-Server, Reiter „Dienste“, Abschnitt „DHCP“: Haken bei „aktiv“ herausnehmen.",
+        "hAnswer": "Spule im Simulationsmodus bis T2 und klicke das DHCP-Paket an. Am Ende hilft ipconfig an PC1.",
+        "solved": "Bei T2 gibt PC1 seinen eigenen Server auf und fragt per Broadcast jeden DHCP-Server im Netz. Antwortet auch keiner, ist die Adresse am Ende der Lease weg. PC1 beginnt von vorn mit DISCOVER und gibt sich ohne Antwort eine APIPA-Adresse (169.254.x.x)."
+      },
+      "t4": {
+        "title": "4 · Ein PC verschwindet",
+        "text": "Der DHCP-Server hat nur 2 Adressen. PC1 und PC2 haben sie, PC3 ist leer ausgegangen. Jetzt wird PC1 abgebaut, ohne sich abzumelden.\n\nVorab: Stelle oben in der Leiste auf „⏱ Echtzeit“.\n\nSchritt 1: Gib an PC3 ipconfig ein. Seine Adresse beginnt mit 169.254, er hat keine bekommen.\n\nSchritt 2: Doppelklicke auf den DHCP-Server, Reiter „Status“. In der Tabelle „DHCP-Vergaben“ steht, welcher MAC-Adresse welche IP-Adresse gehört. Welche MAC-Adresse hat 192.168.1.100?\n\nSchritt 3: Klicke mit der rechten Maustaste auf PC1 und wähle „Löschen“.\n\nSchritt 4: Gib sofort an PC3 ipconfig /renew ein. Bekommt PC3 jetzt eine Adresse? Sieh dir die „DHCP-Vergaben“ am Server noch einmal an.\n\nSchritt 5: Warte, bis beim Server „abgelaufen, Adresse wieder frei“ steht. Das dauert höchstens 2 Minuten. Gib dann an PC3 noch einmal ipconfig /renew ein.",
+        "qMac": "Welche MAC-Adresse steht beim Server bei 192.168.1.100?",
+        "qAtOnce": "Bekommt PC3 sofort nach dem Löschen von PC1 eine Adresse (ja/nein)?",
+        "qIp": "Welche IP-Adresse bekommt PC3 am Ende?",
+        "hRenew": "Lösche PC1, warte, bis seine Lease beim Server abgelaufen ist, und gib an PC3 ipconfig /renew ein.",
+        "hAnswer": "DHCP-Server, Reiter „Status“, Tabelle „DHCP-Vergaben“. An PC3 zeigt ipconfig die Adresse.",
+        "solved": "Der Server weiß nicht, dass PC1 weg ist. Er hält die Adresse für PC1 frei, bis dessen Lease abläuft. Erst dann vergibt er sie neu. Darum sollte eine Lease nicht zu lang sein, wenn oft neue Geräte kommen, etwa in einem Gäste-WLAN."
+      },
+      "t5": {
+        "title": "5 · Sauber abmelden",
+        "text": "Wieder hat der Server nur 2 Adressen und PC3 ist leer ausgegangen. Diesmal gibt PC1 seine Adresse ordentlich zurück.\n\nSchritt 1: Stelle oben in der Leiste auf „🔍 Simulation“.\n\nSchritt 2: Gib an PC1 ipconfig /release ein. Klicke auf „Schritt“ und dann auf das DHCP-Paket an PC1. Welche Nachricht ist das?\n\nSchritt 3: Gehe mit „Schritt“ weiter. Antwortet der Server darauf? Sieh dir die „DHCP-Vergaben“ im Reiter „Status“ des Servers an.\n\nSchritt 4: Gib an PC3 ipconfig /renew ein und klicke auf „▶ Abspielen“. Welche Adresse bekommt PC3?",
+        "qMsg": "Mit welcher DHCP-Nachricht gibt PC1 seine Adresse zurück?",
+        "qServerReply": "Antwortet der Server auf diese Nachricht (ja/nein)?",
+        "qIp": "Welche IP-Adresse bekommt PC3?",
+        "hPacket": "Simulationsmodus: an PC1 ipconfig /release, dann das DHCP-Paket an PC1 anklicken.",
+        "hAnswer": "Klicke im Simulationsmodus die DHCP-Pakete an. An PC3 zeigt ipconfig die Adresse.",
+        "solved": "Mit RELEASE meldet sich PC1 beim Server ab. Der Server gibt die Adresse sofort frei und muss nicht wie in Aufgabe 4 auf das Ende der Lease warten. Eine Antwort schickt er nicht. So machen es PCs, die ordentlich heruntergefahren werden."
+      }
     }
   },
   "file": {
@@ -1446,14 +1500,11 @@
     "nslookupNonAuth": "Nicht autorisierende Antwort:",
     "nslookupReferral": "*** {server} kennt keine Adresse für {name}, verweist aber auf die Zuständigen für {zone}:",
     "nslookupBadServer": "*** {server} ist keine gültige IP-Adresse eines DNS-Servers.",
-    "leaseT1Label": "{name} erneuert die Lease (T1)",
-    "leaseRetryLabel": "{name} versucht es noch einmal",
-    "leaseT2Label": "{name} fragt alle DHCP-Server (T2)",
-    "leaseEndLabel": "Lease von {name} läuft ab",
+    "leaseT1Label": "{name} erneuert die Lease (T1 = 1/2 Lease)",
+    "leaseT2Label": "{name} fragt alle DHCP-Server (T2 = 7/8 Lease)",
+    "leaseEndLabel": "Lease von {name} läuft ab (volle Lease)",
     "leaseRenew": "DHCP: Die Hälfte der Lease ist um (T1). Erneuern per Unicast bei {server}, damit {ip} bleibt (noch {left})",
-    "leaseRenewAgain": "DHCP: {server} hat nicht geantwortet. Neuer Versuch, {ip} zu erneuern (noch {left})",
     "leaseRebind": "DHCP: {server} antwortet nicht (T2). Rebinding: Anfrage per Broadcast an jeden DHCP-Server, damit {ip} bleibt (noch {left})",
-    "leaseRebindAgain": "DHCP: Kein Server hat geantwortet. Letzter Versuch, {ip} zu behalten (noch {left})",
     "leaseExtended": "DHCP: Lease für {ip} verlängert bis {until}",
     "leaseExpired": "DHCP: Lease für {ip} abgelaufen. Die Adresse ist weg, neuer Versuch mit DISCOVER",
     "dhcpNak": "DHCP: Der Server lehnt {ip} ab (NAK). Neuer Versuch mit DISCOVER",
@@ -2343,6 +2394,7 @@
       "nat": "NAT aktiv (Router)",
       "defaultRoute": "Default-Route (Router)",
       "dhcpServer": "DHCP-Server aktiv",
+      "leaseTime": "DHCP-Lease-Dauer (Sekunden)",
       "dnsServer": "DNS-Server-Dienst aktiv",
       "httpServer": "Webserver aktiv",
       "dnsRecord": "DNS-Eintrag vorhanden („Name IP“)",
@@ -2392,6 +2444,7 @@
       "natNo": "{dev}: NAT ist deaktiviert",
       "dhcpSrvYes": "{dev}: DHCP-Server ist aktiv",
       "dhcpSrvNo": "{dev}: DHCP-Server ist aus",
+      "leaseTime": "{dev}: DHCP-Lease-Dauer {value} s",
       "dnsSrvYes": "{dev}: DNS-Server ist aktiv",
       "dnsSrvNo": "{dev}: DNS-Server ist aus",
       "httpYes": "{dev}: Webserver ist aktiv",

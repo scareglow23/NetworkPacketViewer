@@ -16,6 +16,8 @@ export class DhcpServer {
   readonly expires = new Map<string, number>();
   /** Von Clients per DECLINE gemeldete, bereits benutzte Adressen */
   readonly declined = new Set<string>();
+  /** IP → MAC des Clients, der sie zuletzt per RELEASE zurückgegeben hat */
+  private readonly released = new Map<string, string>();
 
   /** now: aktuelle Uhrzeit in Sekunden */
   constructor(readonly now: () => number = () => 0) {}
@@ -51,11 +53,22 @@ export class DhcpServer {
     for (const [m, x] of this.leases) if (x === ip && m !== mac) (this.leases.delete(m), this.expires.delete(m));
     this.leases.set(mac, ip);
     this.expires.set(mac, this.now() + seconds);
+    this.released.delete(ip);
   }
 
   release(mac: string): void {
+    const ip = this.leases.get(mac);
+    if (ip) this.released.set(ip, mac);
     this.leases.delete(mac);
     this.expires.delete(mac);
+  }
+
+  /**
+   * Hatte dieser Client die Adresse von mir (Lease abgelaufen oder zurückgegeben)? Dann ist ein alter ARP-Eintrag
+   * mit seiner MAC kein Zeichen, dass die Adresse noch benutzt wird: Er hat sie mit dem Ende der Lease aufgegeben.
+   */
+  formerHolder(ip: string, mac: string): boolean {
+    return this.leases.get(mac) === ip || this.released.get(ip) === mac;
   }
 
   /** Zeilen für den Status: MAC, IP, Ablauf */
@@ -71,6 +84,7 @@ export class DhcpServer {
     this.leases.clear();
     this.expires.clear();
     this.declined.clear();
+    this.released.clear();
   }
 }
 
@@ -145,7 +159,8 @@ export function serveDhcp(
   const isTaken = (x: string) => {
     if (x === pool.gateway || x === pool.dns || dev.isLocalIp(x)) return true;
     const known = dev.arp.get(x);
-    return !!known && known.mac !== mac;
+    // Alter ARP-Eintrag eines früheren Clients (Gerät entfernt, Lease abgelaufen oder zurückgegeben): Adresse ist frei
+    return !!known && known.mac !== mac && !server.formerHolder(x, known.mac);
   };
   let ip: string | null;
   if (keep) {

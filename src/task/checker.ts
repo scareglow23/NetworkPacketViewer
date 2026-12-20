@@ -4,7 +4,7 @@ import { HostDevice, isApipa } from '../sim/devices/host';
 import { SwitchDevice } from '../sim/devices/switch';
 import { L3SwitchDevice } from '../sim/devices/l3switch';
 import { RouterDevice } from '../sim/devices/router';
-import { defaultRouteOf, isEndDevice, isRouting, parseVlanList, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
+import { DEFAULT_LEASE, defaultRouteOf, isEndDevice, isRouting, parseVlanList, serverPools, type DeviceConfig, type DeviceType, type Topology } from '../model/topology';
 import { answerKey, answerOk, findRef, newId, describeCheck, type Check, type CleanCheck, type ConfigCheck } from '../model/task';
 import { isValidIp, prefixToMask, sameSubnet, networkAddress, prefixLength, isValidMask, parseIp } from '../net/addr';
 import { eq6, isValidIp6, linkLocal } from '../net/ipv6';
@@ -125,6 +125,11 @@ function configValue(d: DeviceConfig, c: ConfigCheck): string {
       return String(!!d.rip?.enabled);
     case 'dhcpServer':
       return String(isRouting(d.type) ? !!d.dhcpPool?.enabled : serverPools(d.services).some((p) => p.enabled));
+    case 'leaseTime': {
+      // Lease-Dauer des (ersten aktiven) DHCP-Bereichs in Sekunden; leer bedeutet 1 Tag
+      const pool = isRouting(d.type) ? d.dhcpPool : (serverPools(d.services).find((p) => p.enabled) ?? serverPools(d.services)[0]);
+      return pool ? String(pool.leaseTime && pool.leaseTime > 0 ? pool.leaseTime : DEFAULT_LEASE) : '';
+    }
     case 'dnsServer':
       return String(!!d.services?.dns.enabled);
     case 'httpServer':

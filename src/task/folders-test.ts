@@ -924,4 +924,125 @@ export function arpFolder(): TaskFolder {
   return folder([t1, t2, t3]);
 }
 
-export const TEST_FOLDERS = [ipBasicsFolder, dhcpStepsFolder, dnsWebFolder, serviceFaultFolder, internetFaultFolder, l3SwitchFolder, ripFolder, wlanFolder, ipv6BasicsFolder, vpnFolder, challengeFolder, vpnChallengeFolder, arpFolder];
+// ---------- DHCP mit Lease-Zeit ----------
+
+/** Feste MAC-Adressen, damit die Antworten in der Checkliste immer stimmen */
+export const LEASE_MAC = {
+  pc1: '00:1A:2B:00:10:01',
+  pc2: '00:1A:2B:00:10:02',
+  pc3: '00:1A:2B:00:10:03',
+};
+export const LEASE_SERVER = '192.168.1.10';
+
+/** DHCP-Server 192.168.1.10 mit Bereich ab 192.168.1.100, Switch, PCs als DHCP-Clients (PC1 bekommt .100, PC2 .101) */
+function leaseNet(count: number, pcCount: number, leaseTime?: number) {
+  const b = builder();
+  const srv = b.host('server', 450, 110, 'DHCP-Server', LEASE_SERVER);
+  srv.services!.http.enabled = false;
+  srv.services!.dhcp = { enabled: true, start: '192.168.1.100', count, mask: M24, gateway: '', dns: '', ...(leaseTime ? { leaseTime } : {}) };
+  const sw = b.add('switch', 450, 270);
+  const macs = [LEASE_MAC.pc1, LEASE_MAC.pc2, LEASE_MAC.pc3];
+  const pcs = Array.from({ length: pcCount }, (_, i) => {
+    const d = b.host('pc', 200 + i * 250, 450, `PC${i + 1}`);
+    d.ports[0].mac = macs[i];
+    d.dhcpClient = true;
+    return d;
+  });
+  b.link(srv, 0, sw, 0);
+  pcs.forEach((p, i) => b.link(p, 0, sw, i + 1));
+  return { topo: b.topo, srv, sw, pcs };
+}
+
+export function dhcpLeaseFolder(): TaskFolder {
+  const { k, make, folder } = kit('xdl');
+  const answer = (n: number, q: string, answers: string): CheckDraft => ({ type: 'answer', question: k(n, q), answers, label: k(n, q), points: 1, hint: k(n, 'hAnswer') });
+  const NET = '192.168.1.0/24';
+
+  // 1: Die Lease gilt einen Tag. Kurze Lease einstellen und T1/T2 mit „lease“ ablesen
+  const n1 = leaseNet(20, 2);
+  const t1 = make(
+    1,
+    n1.topo,
+    [
+      answer(1, 'qBefore', '86400;86400s;1tag;einentag;24h;24stunden;1day;oneday;24hours'),
+      { type: 'config', device: n1.srv.id, field: 'leaseTime', port: 0, value: '120', points: 2, hint: k(1, 'hLease') },
+      answer(1, 'qT1', '60;60s;0:01:00;1min;1minute'),
+      answer(1, 'qT2', '105;105s;0:01:45;1min45s'),
+    ],
+    (s) => (byId(s, n1.srv.id).services!.dhcp.leaseTime = 120),
+    { readonly: [n1.sw.id, ...n1.pcs.map((p) => p.id)] },
+  );
+  t1.task.solvedText = k(1, 'solved');
+
+  // 2: Erneuern bei T1 beobachten: REQUEST per Unicast an den Server, ACK zurück
+  const n2 = leaseNet(20, 2, 120);
+  const t2 = make(
+    2,
+    n2.topo,
+    [
+      { type: 'packet', device: n2.pcs[0].id, proto: 'DHCP', points: 1, hint: k(2, 'hPacket') },
+      answer(2, 'qDst', LEASE_SERVER),
+      answer(2, 'qReply', 'ACK;DHCPACK;DHCP-ACK'),
+      answer(2, 'qSeconds', '120;120s;2min;2minuten;2minutes'),
+    ],
+    () => {},
+    { readonly: n2.topo.devices.map((d) => d.id), observe: true },
+  );
+  t2.task.solvedText = k(2, 'solved');
+
+  // 3: Der Server fällt aus: T1 ohne Antwort, T2 per Broadcast, am Ende ist die Adresse weg
+  const n3 = leaseNet(20, 2, 120);
+  const t3 = make(
+    3,
+    n3.topo,
+    [
+      { type: 'config', device: n3.srv.id, field: 'dhcpServer', port: 0, value: 'false', points: 1, hint: k(3, 'hOff') },
+      answer(3, 'qT2Dst', '255.255.255.255'),
+      answer(3, 'qAfter', 'DISCOVER;DHCPDISCOVER;DHCP-DISCOVER'),
+      answer(3, 'qApipa', '169.254;169.254.'),
+    ],
+    (s) => (byId(s, n3.srv.id).services!.dhcp.enabled = false),
+    { readonly: [n3.sw.id, ...n3.pcs.map((p) => p.id)] },
+  );
+  t3.task.solvedText = k(3, 'solved');
+
+  // 4: Nur 2 Adressen, PC3 geht leer aus. PC1 löschen: Seine Adresse wird erst frei, wenn die Lease abläuft
+  const n4 = leaseNet(2, 3, 120);
+  const [p41, p42, p43] = n4.pcs;
+  const t4 = make(
+    4,
+    n4.topo,
+    [
+      answer(4, 'qMac', macAnswers(LEASE_MAC.pc1)),
+      answer(4, 'qAtOnce', 'nein;no'),
+      { type: 'dhcp', device: p43.id, network: NET, points: 2, hint: k(4, 'hRenew') },
+      answer(4, 'qIp', '192.168.1.100'),
+    ],
+    (s) => {
+      s.devices = s.devices.filter((d) => d.id !== p41.id);
+      s.links = s.links.filter((l) => l.a.device !== p41.id && l.b.device !== p41.id);
+    },
+    { del: true, readonly: [n4.srv.id, n4.sw.id, p42.id, p43.id] },
+  );
+  t4.task.solvedText = k(4, 'solved');
+
+  // 5: Sauber abmelden: ipconfig /release gibt die Adresse sofort zurück
+  const n5 = leaseNet(2, 3, 120);
+  const t5 = make(
+    5,
+    n5.topo,
+    [
+      { type: 'packet', device: n5.pcs[0].id, proto: 'DHCP', points: 1, hint: k(5, 'hPacket') },
+      answer(5, 'qMsg', 'RELEASE;DHCPRELEASE;DHCP-RELEASE'),
+      answer(5, 'qServerReply', 'nein;no'),
+      answer(5, 'qIp', '192.168.1.100'),
+    ],
+    () => {},
+    { readonly: n5.topo.devices.map((d) => d.id), observe: true },
+  );
+  t5.task.solvedText = k(5, 'solved');
+
+  return folder([t1, t2, t3, t4, t5]);
+}
+
+export const TEST_FOLDERS = [ipBasicsFolder, dhcpStepsFolder, dnsWebFolder, serviceFaultFolder, internetFaultFolder, l3SwitchFolder, ripFolder, wlanFolder, ipv6BasicsFolder, vpnFolder, challengeFolder, vpnChallengeFolder, arpFolder, dhcpLeaseFolder];

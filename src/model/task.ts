@@ -11,6 +11,7 @@ export type ConfigField =
   | 'nat'
   | 'defaultRoute'
   | 'dhcpServer'
+  | 'leaseTime'
   | 'dnsServer'
   | 'httpServer'
   | 'dnsRecord'
@@ -22,7 +23,7 @@ export type ConfigField =
   | 'ip6'
   | 'staticRoutes';
 
-const CONFIG_FIELDS: ConfigField[] = ['ip', 'mask', 'gateway', 'dns', 'dhcpClient', 'nat', 'defaultRoute', 'dhcpServer', 'dnsServer', 'httpServer', 'dnsRecord', 'dhcpRelay', 'stpRoot', 'stp', 'rip', 'portVlan', 'ip6', 'staticRoutes'];
+const CONFIG_FIELDS: ConfigField[] = ['ip', 'mask', 'gateway', 'dns', 'dhcpClient', 'nat', 'defaultRoute', 'dhcpServer', 'leaseTime', 'dnsServer', 'httpServer', 'dnsRecord', 'dhcpRelay', 'stpRoot', 'stp', 'rip', 'portVlan', 'ip6', 'staticRoutes'];
 
 /** Anzeigenamen der Konfigurationsfelder (aktuelle Sprache) */
 export const CONFIG_FIELD_LABELS: Readonly<Record<ConfigField, string>> = new Proxy({} as Record<ConfigField, string>, {
@@ -349,6 +350,8 @@ export function describeCheck(c: Check, topo: Topology): string {
           return t(yes ? 'task.d.natYes' : 'task.d.natNo', { dev: dn });
         case 'dhcpServer':
           return t(yes ? 'task.d.dhcpSrvYes' : 'task.d.dhcpSrvNo', { dev: dn });
+        case 'leaseTime':
+          return t('task.d.leaseTime', { dev: dn, value: c.value });
         case 'dnsServer':
           return t(yes ? 'task.d.dnsSrvYes' : 'task.d.dnsSrvNo', { dev: dn });
         case 'httpServer':

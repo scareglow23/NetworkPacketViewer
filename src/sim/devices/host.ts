@@ -901,24 +901,21 @@ export class HostDevice extends L3Device {
         }, label),
       );
     at(t1, () => this.renewLease(l, 'renew'), t('host.leaseT1Label', { name }));
-    at((t1 + t2) / 2, () => this.renewLease(l, 'renew'), t('host.leaseRetryLabel', { name }));
     at(t2, () => this.renewLease(l, 'rebind'), t('host.leaseT2Label', { name }));
-    at((t2 + l.expires) / 2, () => this.renewLease(l, 'rebind'), t('host.leaseRetryLabel', { name }));
     at(l.expires, () => this.leaseExpired(l), t('host.leaseEndLabel', { name }));
   }
 
   /** Lease verlängern: Renew per Unicast an den eigenen Server, Rebind per Broadcast an alle */
   private renewLease(l: DhcpLease, phase: 'renew' | 'rebind'): void {
-    const again = l.phase === phase;
     l.phase = phase;
     l.xid = newXid();
     const msg: DhcpMessage = { kind: 'DHCP', op: 'REQUEST', xid: l.xid, clientMac: this.cfg.ports[0].mac, clientIp: l.ip };
     const left = formatDuration(l.expires - this.engine.clock);
     if (phase === 'renew') {
-      this.note(t(again ? 'host.leaseRenewAgain' : 'host.leaseRenew', { ip: l.ip, server: l.server, left }), 'DHCP', again ? undefined : 'neutral');
+      this.note(t('host.leaseRenew', { ip: l.ip, server: l.server, left }), 'DHCP', 'neutral');
       this.sendIp({ kind: 'IPv4', src: l.ip, dst: l.server, ttl: 128, payload: { kind: 'UDP', srcPort: 68, dstPort: 67, payload: msg } });
     } else {
-      this.note(t(again ? 'host.leaseRebindAgain' : 'host.leaseRebind', { ip: l.ip, server: l.server, left }), 'DHCP');
+      this.note(t('host.leaseRebind', { ip: l.ip, server: l.server, left }), 'DHCP');
       this.sendIp({ kind: 'IPv4', src: l.ip, dst: BROADCAST_IP, ttl: 128, payload: { kind: 'UDP', srcPort: 68, dstPort: 67, payload: msg } }, 0);
     }
     this.engine.changed();
