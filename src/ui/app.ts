@@ -888,6 +888,8 @@ export class App {
         this.folder = s.folder && CATALOG_FOLDERS[s.folder.folder]?.tasks[s.folder.index] ? s.folder : null;
         this.catalogTask = !this.folder && typeof s.catalog === 'number' && CATALOG_TASKS[s.catalog] ? s.catalog : null;
         this.userTests = Array.isArray(s.tests) ? s.tests : [];
+        // Auch nach dem Neuladen geht eine Aufgabe in Echtzeit weiter
+        if (s.mode === 'student') this.mode = 'realtime';
         // Mitgelieferte Aufgabe: Texte in der aktuellen Sprache (z. B. nach dem Sprachwechsel)
         if (s.mode === 'student') {
           const fresh = this.folder ? CATALOG_FOLDERS[this.folder.folder].tasks[this.folder.index].task : this.catalogTask !== null ? CATALOG_TASKS[this.catalogTask].task : null;
@@ -991,6 +993,10 @@ export class App {
     this.taskMode = mode;
     this.userTests = [];
     this.view.taskPanel = true;
+    // Jede Aufgabe beginnt in Echtzeit: DHCP und Uhr laufen sofort, ohne dass man erst umschalten muss
+    this.mode = 'realtime';
+    this.playing = false;
+    this.stepRequested = false;
     // Neue Aufgabe: Abschnitte in den Gerätefenstern starten eingeklappt
     this.dialog.collapseAll();
     this.replaceTopology(work ?? structuredClone(task.start));

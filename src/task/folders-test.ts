@@ -958,16 +958,14 @@ export function dhcpLeaseFolder(): TaskFolder {
   const answer = (n: number, q: string, answers: string): CheckDraft => ({ type: 'answer', question: k(n, q), answers, label: k(n, q), points: 1, hint: k(n, 'hAnswer') });
   const NET = '192.168.1.0/24';
 
-  // 1: Die Lease gilt einen Tag. Kurze Lease einstellen und T1/T2 mit „lease“ ablesen
+  // 1: Die Lease gilt einen Tag. Kurze Lease einstellen und T1 ausrechnen
   const n1 = leaseNet(20, 2);
   const t1 = make(
     1,
     n1.topo,
     [
-      answer(1, 'qBefore', '86400;86400s;1tag;einentag;24h;24stunden;1day;oneday;24hours'),
       { type: 'config', device: n1.srv.id, field: 'leaseTime', port: 0, value: '120', points: 2, hint: k(1, 'hLease') },
       answer(1, 'qT1', '60;60s;0:01:00;1min;1minute'),
-      answer(1, 'qT2', '105;105s;0:01:45;1min45s'),
     ],
     (s) => (byId(s, n1.srv.id).services!.dhcp.leaseTime = 120),
     { readonly: [n1.sw.id, ...n1.pcs.map((p) => p.id)] },
@@ -975,7 +973,10 @@ export function dhcpLeaseFolder(): TaskFolder {
   t1.task.solvedText = k(1, 'solved');
 
   // 2: Erneuern bei T1 beobachten: REQUEST per Unicast an den Server, ACK zurück
+  // Nur PC1 nutzt DHCP: Jedes „Vorspulen“ trifft einen Termin von PC1. PC2 mit fester Adresse zeigt, wer einen Broadcast mitbekommt
   const n2 = leaseNet(20, 2, 120);
+  n2.pcs[1].dhcpClient = false;
+  Object.assign(n2.pcs[1].ports[0], { ip: '192.168.1.20', mask: M24 });
   const t2 = make(
     2,
     n2.topo,
@@ -990,15 +991,13 @@ export function dhcpLeaseFolder(): TaskFolder {
   );
   t2.task.solvedText = k(2, 'solved');
 
-  // 3: Der Server fällt aus: T1 ohne Antwort, T2 per Broadcast, am Ende ist die Adresse weg
-  const n3 = leaseNet(20, 2, 120);
+  // 3: Der Server fällt aus: In Echtzeit warten, bis die Lease abläuft und PC1 eine APIPA-Adresse hat
+  const n3 = leaseNet(20, 1, 120);
   const t3 = make(
     3,
     n3.topo,
     [
       { type: 'config', device: n3.srv.id, field: 'dhcpServer', port: 0, value: 'false', points: 1, hint: k(3, 'hOff') },
-      answer(3, 'qT2Dst', '255.255.255.255'),
-      answer(3, 'qAfter', 'DISCOVER;DHCPDISCOVER;DHCP-DISCOVER'),
       answer(3, 'qApipa', '169.254;169.254.'),
     ],
     (s) => (byId(s, n3.srv.id).services!.dhcp.enabled = false),

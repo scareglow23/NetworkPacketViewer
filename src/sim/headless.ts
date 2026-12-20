@@ -22,7 +22,7 @@ export interface HeadlessResult {
 
 /**
  * Führt Befehle nacheinander in einer Kopie des Netzes aus.
- * Unterstützt: ipconfig, ipconfig /renew, ipconfig /release, lease, wait <Sekunden> (Uhr für DHCP-Leases), ping [-n N] <ziel>, tracert [-d] <ziel>, nslookup <name> [server], arp -a, browse <url>.
+ * Unterstützt: ipconfig, ipconfig /all, ipconfig /renew, ipconfig /release, lease, wait <Sekunden> (Uhr für DHCP-Leases), ping [-n N] <ziel>, tracert [-d] <ziel>, nslookup <name> [server], arp -a, browse <url>.
  */
 export function runCommands(topo: Topology, commands: CommandSpec[], opts: { maxEvents?: number } = {}): HeadlessResult {
   const engine = new Engine(structuredClone(topo));
@@ -62,7 +62,7 @@ export function runCommands(topo: Topology, commands: CommandSpec[], opts: { max
       case 'ipconfig':
         if ((args[0] ?? '').toLowerCase() === '/renew') dev.renew(print, done);
         else if ((args[0] ?? '').toLowerCase() === '/release') dev.release(print);
-        else dev.ipconfigLines().forEach(print);
+        else dev.ipconfigLines((args[0] ?? '').toLowerCase() === '/all').forEach(print);
         break;
       case 'lease':
         dev.leaseLines().forEach(print);
@@ -148,7 +148,7 @@ export function runCommands(topo: Topology, commands: CommandSpec[], opts: { max
         break;
       }
       default:
-        print(`Unbekannter Befehl „${cmdRaw}“. Erlaubt: ipconfig, ipconfig /renew, ipconfig /release, lease, ping, tracert, nslookup, arp -a, browse <url>, download <url>, vpn connect|disconnect, wait <Sekunden>.`);
+        print(`Unbekannter Befehl „${cmdRaw}“. Erlaubt: ipconfig, ipconfig /all, ipconfig /renew, ipconfig /release, lease, ping, tracert, nslookup, arp -a, browse <url>, download <url>, vpn connect|disconnect, wait <Sekunden>.`);
     }
     engine.runUntilIdle();
     return { device: cfg?.name ?? device, command, output };

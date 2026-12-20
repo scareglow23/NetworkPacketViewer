@@ -5,7 +5,7 @@ import { Engine } from '../src/sim/engine';
 import { HostDevice, isApipa } from '../src/sim/devices/host';
 import type { ServerDevice } from '../src/sim/devices/server';
 import type { DhcpMessage, Ipv4Packet } from '../src/net/packets';
-import { t } from '../src/i18n';
+import { setLang, t } from '../src/i18n';
 import { runCommands } from '../src/sim/headless';
 
 const SERVER_IP = '192.168.1.10';
@@ -67,6 +67,25 @@ describe('DHCP mit Lease-Zeit', () => {
     expect(host('PC0').leaseInfo()).toMatchObject({ obtained: 60, expires: 180 });
     expect(host('PC0').leaseLines().join('\n')).toMatch(/Lease läuft ab.*0:03:00/);
     expect(host('PC0').ipconfigLines().join('\n')).not.toContain('Lease');
+    // ipconfig /all wie unter Windows: DHCP aktiviert, Lease erhalten/läuft ab, DHCP-Server
+    const all = host('PC0').ipconfigLines(true).join('\n');
+    expect(all).toMatch(/DHCP aktiviert[ .]*: Ja/);
+    expect(all).toMatch(/Lease erhalten[ .]*: 0:01:00/);
+    expect(all).toMatch(/Lease läuft ab[ .]*: 0:03:00/);
+    expect(all).toMatch(/DHCP-Server[ .]*: 192\.168\.1\.10/);
+    // Auf Englisch mit den Windows-Begriffen
+    setLang('en');
+    try {
+      const en = host('PC0').ipconfigLines(true).join('\n');
+      expect(en).toContain('Windows IP Configuration');
+      expect(en).toMatch(/DHCP Enabled[ .]*: Yes/);
+      expect(en).toMatch(/Lease Obtained[ .]*: 0:01:00/);
+      expect(en).toMatch(/Lease Expires[ .]*: 0:03:00/);
+      expect(en).toMatch(/Default Gateway[ .]*: \(none\)/);
+      expect(en).toMatch(/DHCP Server[ .]*: 192\.168\.1\.10/);
+    } finally {
+      setLang('de');
+    }
   });
 
   it('Server aus: Renew bleibt unbeantwortet, bei T2 Rebind per Broadcast, nach 120 s ist die Adresse weg', () => {

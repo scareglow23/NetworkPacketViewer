@@ -8,7 +8,6 @@ import { byteLength, httpText, tcpLen } from '../../net/packets';
 import { BROADCAST_IP, BROADCAST_MAC, ZERO_MAC, isValidIp } from '../../net/addr';
 import { ALL_ROUTERS, eq6, isValidIp6, multicastMac, norm6, slaacAddress, solicitedNode, stripZone, UNSPECIFIED } from '../../net/ipv6';
 import { t, tDyn } from '../../i18n';
-import type { WlanProblem } from '../../model/wireless';
 import { DEFAULT_LEASE } from '../../model/topology';
 import { formatClock, formatDuration } from '../engine';
 
@@ -100,13 +99,35 @@ interface DhcpLease {
 /** Wartezeit auf eine Antwort auf die ARP-Probe (RFC 5227), bevor die Adresse übernommen wird */
 export const ARP_PROBE_WAIT = 12;
 
-/** Konsolentexte bleiben unübersetzt */
-const WLAN_PROBLEM_DE: Record<WlanProblem, string> = {
-  noSsid: 'keine SSID eingetragen',
-  notFound: 'kein Access Point mit dieser SSID',
-  range: 'außer Reichweite',
-  key: 'falsches Passwort',
-};
+/** Zeile der ipconfig-Ausgabe, noch ohne Auffüllen: Bezeichnung und Wert (formatIpRows richtet alle Zeilen gemeinsam aus) */
+const ROW = '\u0000';
+function ipRow(label: IpconfigLabel, value: string): string {
+  return `${ROW}${t(`ipconfig.${label}`)}${ROW}${value}`;
+}
+
+/**
+ * ipconfig-Zeilen wie unter Windows: Bezeichnung, mit „. “ aufgefüllt, Doppelpunkt, Wert. Die Spalte ist nur so breit,
+ * wie die längste Bezeichnung dieser Ausgabe es braucht (passt so auch in die schmale Seitenleiste).
+ * Die Bezeichnungen stehen in den Sprachdateien (ipconfig.*), damit die Ausgabe auf Englisch die echten Begriffe zeigt.
+ */
+function formatIpRows(lines: string[]): string[] {
+  const head = (label: string) => {
+    const s = `${label} `;
+    return s.length % 2 ? `${s} ` : s;
+  };
+  const rows = lines.map((l) => (l.startsWith(ROW) ? l.slice(1).split(ROW) : null));
+  const width = Math.max(0, ...rows.map((r) => (r ? head(r[0]).length : 0)));
+  return lines.map((l, i) => {
+    const r = rows[i];
+    if (!r) return l;
+    let s = head(r[0]);
+    while (s.length < width) s += '. ';
+    return `   ${s}: ${r[1]}`;
+  });
+}
+type IpconfigLabel =
+  | 'hostName' | 'ssid' | 'media' | 'config' | 'mac' | 'dhcpEnabled' | 'apipa' | 'ipv4' | 'mask' | 'leaseObtained' | 'leaseExpires'
+  | 'gateway' | 'dhcpServer' | 'dns' | 'ip6Config' | 'linkLocal' | 'ipv6' | 'gateway6' | 'dns6' | 'vpnServer' | 'tunnel' | 'natT';
 const DHCP_MAX_ATTEMPTS = 4;
 const newXid = () => Math.floor(Math.random() * 0xffffff) + 1;
 
@@ -220,56 +241,61 @@ export class HostDevice extends L3Device {
   private vpnLines(): string[] {
     const c = this.vpnClient;
     if (c.state === 'down' && !c.error) return [];
-    const st = c.state === 'up' ? 'verbunden (IKEv2)' : c.state === 'failed' ? 'getrennt (Fehler)' : 'wird verbunden …';
+    const st = t(c.state === 'up' ? 'ipconfig.vpnUp' : c.state === 'failed' ? 'ipconfig.vpnFailed' : 'ipconfig.vpnConnecting');
     return [
       '',
-      'PPP-Adapter VPN:',
+      t('ipconfig.vpnAdapter'),
       '',
-      `   Medienstatus  . . . . . . : ${st}`,
-      `   VPN-Server  . . . . . . . : ${c.gateway}`,
+      ipRow('media', st),
+      ipRow('vpnServer', c.gateway),
       ...(c.state === 'up'
         ? [
-            `   IPv4-Adresse  . . . . . . : ${c.virtIp}`,
-            `   Subnetzmaske  . . . . . . : ${c.virtMask}`,
-            `   Durch den Tunnel  . . . . : ${c.remoteNet === '0.0.0.0/0' ? '0.0.0.0/0 (alles, Full Tunnel)' : c.remoteNet}`,
-            `   NAT-Traversal . . . . . . : ${c.natT ? 'ja (UDP 4500)' : 'nein (ESP direkt)'}`,
+            ipRow('ipv4', c.virtIp),
+            ipRow('mask', c.virtMask),
+            ipRow('tunnel', c.remoteNet === '0.0.0.0/0' ? t('ipconfig.fullTunnel') : c.remoteNet),
+            ipRow('natT', t(c.natT ? 'ipconfig.natYes' : 'ipconfig.natNo')),
           ]
         : []),
     ];
   }
 
-  ipconfigLines(): string[] {
+  /** ipconfig bzw. mit all = true ipconfig /all (zusätzlich Hostname, DHCP aktiviert, Lease und DHCP-Server wie unter Windows) */
+  ipconfigLines(all = false): string[] {
     const p = this.cfg.ports[0];
     const w = this.cfg.wlan;
     const st = w ? this.engine.wlan.stations.get(this.cfg.id) : undefined;
-    return [
-      `${w ? 'Drahtlos-LAN-Adapter' : 'Ethernet-Adapter'} ${p.name}:`,
+    const l = all && this.lease && this.lease.ip === p.ip ? this.lease : null;
+    const none = (x: string, k: 'noneF' | 'noneN' | 'noneM' = 'noneF') => x || t(`ipconfig.${k}`);
+    return formatIpRows([
+      ...(all ? [t('ipconfig.title'), '', ipRow('hostName', this.cfg.name), ''] : []),
+      t(w ? 'ipconfig.wlan' : 'ipconfig.ethernet', { name: p.name }),
       '',
       ...(w
         ? [
-            `   SSID  . . . . . . . . . . : ${w.ssid || '(keine)'}`,
-            `   Medienstatus  . . . . . . : ${st?.ap ? `verbunden mit ${this.engine.name(st.ap)}` : `getrennt (${st?.problem ? WLAN_PROBLEM_DE[st.problem] : '–'})`}`,
+            ipRow('ssid', none(w.ssid)),
+            ipRow('media', st?.ap ? t('ipconfig.connectedTo', { ap: this.engine.name(st.ap) }) : t('ipconfig.disconnected', { why: st?.problem ? t(`ipconfig.${st.problem}`) : '?' })),
           ]
         : []),
-      `   Konfiguration . . . . . . : ${this.cfg.dhcpClient ? (isApipa(p.ip) ? 'DHCP (kein Server – APIPA)' : 'DHCP') : 'statisch'}`,
-      `   Physische Adresse . . . . : ${p.mac}`,
-      isApipa(p.ip)
-        ? `   Autokonfiguration IPv4  . : ${p.ip} (APIPA)`
-        : `   IPv4-Adresse  . . . . . . : ${p.ip || '(keine)'}`,
-      `   Subnetzmaske  . . . . . . : ${p.ip ? p.mask : '(keine)'}`,
-      `   Standardgateway . . . . . : ${this.cfg.gateway || '(keines)'}`,
-      `   DNS-Server  . . . . . . . : ${this.cfg.dns || '(keiner)'}`,
+      ipRow('config', t(this.cfg.dhcpClient ? (isApipa(p.ip) ? 'ipconfig.dhcpApipa' : 'ipconfig.dhcp') : 'ipconfig.static')),
+      ipRow('mac', p.mac),
+      ...(all ? [ipRow('dhcpEnabled', t(this.cfg.dhcpClient ? 'ipconfig.yes' : 'ipconfig.no'))] : []),
+      isApipa(p.ip) ? ipRow('apipa', `${p.ip} (APIPA)`) : ipRow('ipv4', none(p.ip)),
+      ipRow('mask', p.ip ? p.mask : t('ipconfig.noneF')),
+      ...(l ? [ipRow('leaseObtained', formatClock(l.obtained)), ipRow('leaseExpires', formatClock(l.expires))] : []),
+      ipRow('gateway', none(this.cfg.gateway, 'noneN')),
+      ...(l ? [ipRow('dhcpServer', l.server)] : []),
+      ipRow('dns', none(this.cfg.dns, 'noneM')),
       ...(this.v6
         ? [
-            `   IPv6-Konfiguration  . . . : ${this.ip6Mode === 'slaac' ? 'automatisch' : 'statisch'}`,
-            `   Verbindungslokale IPv6  . : ${this.linkLocalOf(0)}`,
-            `   IPv6-Adresse  . . . . . . : ${this.global6(0) ? `${this.global6(0)}/${this.prefixLen6(0)}` : '(keine)'}`,
-            `   Standardgateway (IPv6)  . : ${this.cfg.gateway6 || '(keines)'}`,
-            `   DNS-Server (IPv6) . . . . : ${this.cfg.dns6 || '(keiner)'}`,
+            ipRow('ip6Config', t(this.ip6Mode === 'slaac' ? 'ipconfig.auto' : 'ipconfig.static')),
+            ipRow('linkLocal', this.linkLocalOf(0)),
+            ipRow('ipv6', this.global6(0) ? `${this.global6(0)}/${this.prefixLen6(0)}` : t('ipconfig.noneF')),
+            ipRow('gateway6', none(this.cfg.gateway6 ?? '', 'noneN')),
+            ipRow('dns6', none(this.cfg.dns6 ?? '', 'noneM')),
           ]
         : []),
       ...this.vpnLines(),
-    ];
+    ]);
   }
 
   // ---------- ICMP: ping / tracert ----------

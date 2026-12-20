@@ -44,26 +44,34 @@ function run(topo: Topology) {
 }
 
 describe('DHCP mit Lease-Zeit (Sammlung)', () => {
-  it('Teil 1: am Anfang 1 Tag, mit 120 s liegen T1 und T2 bei 60 und 105 s', () => {
+  it('Teil 1: am Anfang 1 Tag, mit 120 s liegt T1 bei 60 s', () => {
     const ex = folder.tasks[0];
     expect(netChecks(0, structuredClone(ex.task.start)).every((r) => r.ok)).toBe(false);
     const solved = ex.solution();
     expect(netChecks(0, solved).every((r) => r.ok)).toBe(true);
-    const before = run(structuredClone(ex.task.start));
-    const [qBefore, qT1, qT2] = answers(0);
-    expect(answerOk(qBefore, String(before.host('PC1').leaseInfo()!.seconds))).toBe(true);
-    expect(answerOk(qBefore, '1 Tag')).toBe(true);
-    const after = run(solved);
-    const l = after.host('PC1').leaseInfo()!;
+    // Nur zwei Regeln: Lease-Dauer am Server und T1
+    expect(ex.task.checks).toHaveLength(2);
+    expect(run(structuredClone(ex.task.start)).host('PC1').leaseInfo()!.seconds).toBe(86400);
+    const [qT1] = answers(0);
+    const l = run(solved).host('PC1').leaseInfo()!;
     expect(answerOk(qT1, String(l.seconds * 0.5))).toBe(true);
-    expect(answerOk(qT2, String(l.seconds * 0.875))).toBe(true);
     expect(answerOk(qT1, '0:01:00')).toBe(true);
   });
 
   it('Teil 2: REQUEST per Unicast an den Server, ACK, danach wieder 120 s', () => {
     const s = run(structuredClone(folder.tasks[1].task.start));
+    const at = (from: number, name: string) => s.engine.log.slice(from).some((e) => e.link && s.engine.name(e.link.to.device) === name && e.frame?.payload.kind === 'IPv4' && e.frame.payload.payload.kind === 'UDP' && e.frame.payload.payload.payload.kind === 'DHCP');
+    // PC2 hat eine feste Adresse: keine eigenen Termine, das „Vorspulen“ trifft T1 von PC1
+    expect(s.host('PC2').leaseInfo()).toBeNull();
+    // ipconfig /renew: DISCOVER per Broadcast, auch bei PC2
+    const from0 = s.engine.log.length;
+    s.renew('PC1');
+    expect(at(from0, 'PC2')).toBe(true);
     const from = s.engine.log.length;
-    s.wait(60);
+    s.engine.skipToNextClockEvent();
+    s.engine.runUntilIdle();
+    // T1: REQUEST per Unicast, PC2 bekommt nichts davon mit
+    expect(at(from, 'PC2')).toBe(false);
     const msgs = s.dhcp(from);
     const req = msgs.find((m) => m.msg.op === 'REQUEST');
     const [qDst, qReply, qSeconds] = answers(1);
@@ -80,15 +88,15 @@ describe('DHCP mit Lease-Zeit (Sammlung)', () => {
     // Wie in der App: erst laufen die Leases, dann wird der Server ausgeschaltet
     const s = run(structuredClone(ex.task.start));
     s.server().cfg.services!.dhcp.enabled = false;
-    const [qT2Dst, qAfter, qApipa] = answers(2);
+    const [qApipa] = answers(2);
+    expect(ex.task.checks).toHaveLength(2);
     s.wait(104);
     const from = s.engine.log.length;
     s.wait(2); // T2 bei 105 s
-    const rebind = s.dhcp(from).find((m) => m.msg.op === 'REQUEST');
-    expect(answerOk(qT2Dst, rebind!.dst)).toBe(true);
+    expect(s.dhcp(from).find((m) => m.msg.op === 'REQUEST')!.dst).toBe('255.255.255.255');
     const from2 = s.engine.log.length;
     s.wait(20); // Ablauf bei 120 s
-    expect(s.dhcp(from2).some((m) => m.msg.op === 'DISCOVER' && answerOk(qAfter, m.msg.op))).toBe(true);
+    expect(s.dhcp(from2).some((m) => m.msg.op === 'DISCOVER')).toBe(true);
     s.engine.runUntilIdle();
     expect(answerOk(qApipa, s.host('PC1').ip.split('.').slice(0, 2).join('.'))).toBe(true);
   });

@@ -7,6 +7,7 @@ import { TCP_MSS } from '../sim/services';
 const HELP = [
   'Verfügbare Befehle:',
   '  ipconfig              IP-Konfiguration anzeigen',
+  '  ipconfig /all         ausführlich, mit DHCP-Server und Lease',
   '  ipconfig /renew       Adresse per DHCP anfordern',
   '  ipconfig /release     DHCP-Adresse freigeben',
   '  lease                 DHCP-Lease anzeigen (Server, T1, T2, Ablauf)',
@@ -127,7 +128,7 @@ export function executeCommand(app: App, id: string, line: string, onDone?: (lin
         dev.release(print);
         app.configChanged(id);
       } else {
-        dev.ipconfigLines().forEach(print);
+        dev.ipconfigLines(opt === '/all').forEach(print);
       }
       break;
     }
