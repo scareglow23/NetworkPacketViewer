@@ -260,9 +260,11 @@ export class Canvas {
     if ((!devs.length && !notes.length) || r.width === 0) {
       this.zoom = { x: 0, y: 0, s: 1 };
     } else {
-      // Notizen: grob geschätzte Größe (ohne Messen), Bereiche mit ihrer Größe
-      const xs = [...devs.flatMap((d) => [d.x - 60, d.x + 60]), ...notes.flatMap((n) => [n.x, n.x + (n.w ?? 160)])];
-      const ys = [...devs.flatMap((d) => [d.y - 50, d.y + 80]), ...notes.flatMap((n) => [n.y, n.y + (n.h ?? 30)])];
+      // Notizen und Bereiche mit ihrer gezeichneten Größe und etwas Rand, damit ihre Kante nicht an der Seitenleiste klebt
+      const PAD = 30;
+      const boxes = notes.map((n) => this.noteBox(n));
+      const xs = [...devs.flatMap((d) => [d.x - 60, d.x + 60]), ...boxes.flatMap((b) => [b.x - PAD, b.x + b.w + PAD])];
+      const ys = [...devs.flatMap((d) => [d.y - 50, d.y + 80]), ...boxes.flatMap((b) => [b.y - PAD, b.y + b.h + PAD])];
       const minX = Math.min(...xs);
       const maxX = Math.max(...xs);
       const minY = Math.min(...ys);
